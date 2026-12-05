@@ -196,12 +196,15 @@ fn typed_text_is_the_shifted_text_when_shift_is_held() {
 #[test]
 fn the_system_keyboard_is_asked_away_once_per_text_focus() {
     let mut vi = VirtualInput::default();
-    assert_eq!(vi.ime_request(true), None, "not while the on-screen keyboard is off");
+    // With the in-app keyboard off, the system keyboard is requested on first text focus.
+    assert_eq!(vi.ime_request(true), Some(true), "request show when in-app keyboard is off");
+    assert_eq!(vi.ime_request(true), None, "same focus, no repeat request");
     vi.set_keyboard(true);
+    // In-app keyboard on: request hide.
     assert_eq!(vi.ime_request(true), Some(false));
-    assert_eq!(vi.ime_request(true), None, "the same focus is not asked again");
-    assert_eq!(vi.ime_request(false), None, "the focus has gone");
-    assert_eq!(vi.ime_request(true), Some(false), "a new focus is asked");
+    assert_eq!(vi.ime_request(true), None, "same focus, no repeat request");
+    assert_eq!(vi.ime_request(false), None, "focus gone, keep hide request");
+    assert_eq!(vi.ime_request(true), None, "focus returns, still hidden (no flip-flop)");
 }
 
 #[test]
@@ -212,9 +215,9 @@ fn the_system_keyboard_comes_back_if_the_on_screen_one_goes_during_a_focus() {
     vi.set_keyboard(false);
     assert_eq!(vi.ime_request(true), Some(true));
     assert_eq!(vi.ime_request(true), None);
-    // Turned off with no focus, nothing is asked.
+    // Turning on the in-app keyboard with no focus requests hide.
     vi.set_keyboard(true);
-    assert_eq!(vi.ime_request(false), None);
+    assert_eq!(vi.ime_request(false), Some(false));
     vi.set_keyboard(false);
     assert_eq!(vi.ime_request(false), None);
 }

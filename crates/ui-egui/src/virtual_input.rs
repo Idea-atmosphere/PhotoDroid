@@ -156,6 +156,9 @@ pub struct VirtualInput {
     ime_away_asked: bool,
     /// The user can suppress the system keyboard independently of the in-app keyboard.
     system_keyboard_disabled: bool,
+    /// The last requested visibility state for the system keyboard (true = show, false = hide).
+    /// Used to avoid redundant requests that cause flip-flop on Android 15.
+    ime_last_requested_show: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -219,11 +222,27 @@ impl VirtualInput {
     /// active focus; the in-app keyboard suppresses it while typing. When suppression ends during
     /// editing, ask the system keyboard back. Never log the text being edited.
     pub fn ime_request(&mut self, typing: bool) -> Option<bool> {
-        if self.system_keyboard_disabled || (self.keyboard && typing) {
-            return (!std::mem::replace(&mut self.ime_away_asked, true)).then_some(false);
+        // Compute the desired system keyboard visibility:
+        // - Show when typing, unless the user disabled it or the in-app keyboard is active.
+        // - Hide when not typing but either disabled or in-app keyboard is on.
+        // - When not typing and not disabled and not in-app keyboard, keep the last requested state
+        //   to avoid flip-flop on Android 15 where layout changes from the keyboard showing/hiding
+        //   would momentarily steal focus and trigger repeated requests.
+        let desired_show = if typing {
+            !self.system_keyboard_disabled && !self.keyboard
+        } else if self.system_keyboard_disabled || self.keyboard {
+            false
+        } else {
+            self.ime_last_requested_show
+        };
+
+        // Only request a change if the desired state differs from what we last requested.
+        if desired_show != self.ime_last_requested_show {
+            self.ime_last_requested_show = desired_show;
+            Some(desired_show)
+        } else {
+            None
         }
-        let was_away = std::mem::replace(&mut self.ime_away_asked, false);
-        (was_away && typing).then_some(true)
     }
 
     /// A key was pressed (and released): queues its events, or changes the modifier, page or language it
