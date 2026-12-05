@@ -20,6 +20,8 @@ use crate::theme::{self, Tokens};
 
 /// Two taps of a modifier this close together (seconds) lock it.
 const LOCK_GAP: f64 = 0.45;
+/// Ignore transient focus loss while Android animates the IME insets (seconds).
+const IME_FOCUS_GRACE: f64 = 0.25;
 /// A key's height, the gap between keys and between rows, and the panel's padding above and below.
 pub const KEY_H: f32 = 42.0;
 const KEY_GAP: f32 = 4.0;
@@ -152,14 +154,14 @@ pub struct VirtualInput {
     shift: HoldState,
     /// The events for the next frame's input.
     queue: Vec<Event>,
-    /// The system keyboard has been asked away for the current text focus (see [`VirtualInput::ime_request`]).
-    ime_away_asked: bool,
     /// The user can suppress the system keyboard independently of the in-app keyboard.
     system_keyboard_disabled: bool,
     /// The last requested visibility state for the system keyboard (true = show, false = hide).
     /// Used to avoid redundant requests that cause flip-flop on Android 15.
     /// None = no request made yet.
     ime_last_requested_show: Option<bool>,
+    /// Start of a potentially transient loss of text focus.
+    ime_idle_since: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -223,27 +225,35 @@ impl VirtualInput {
     /// active focus; the in-app keyboard suppresses it while typing. When suppression ends during
     /// editing, ask the system keyboard back. Never log the text being edited.
     pub fn ime_request(&mut self, typing: bool) -> Option<bool> {
-        // Compute the desired system keyboard visibility:
-        // - Show when typing, unless the user disabled it or the in-app keyboard is active.
-        // - Hide when not typing but either disabled or in-app keyboard is on.
-        // - When not typing and not disabled and not in-app keyboard, keep the last requested state
-        //   to avoid flip-flop on Android 15 where layout changes from the keyboard showing/hiding
-        //   would momentarily steal focus and trigger repeated requests.
-        let desired_show = if typing {
-            !self.system_keyboard_disabled && !self.keyboard
-        } else if self.system_keyboard_disabled || self.keyboard {
-            false
-        } else {
-            self.ime_last_requested_show.unwrap_or(true)
-        };
+        let suppressed = self.system_keyboard_disabled || self.keyboard;
+        // No startup show (or cached show) without an actual editing session.
+        // Explicit suppression must still hide the IME, even without focus.
+        if !typing && !suppressed && self.ime_last_requested_show.is_none() {
+            return None;
+        }
+        let desired_show = typing && !suppressed;
+        if self.ime_last_requested_show == Some(desired_show) {
+            return None;
+        }
+        self.ime_last_requested_show = Some(desired_show);
+        Some(desired_show)
+    }
 
-        // Only request a change if the desired state differs from what we last requested.
-        // None means no previous request, so always request on first call.
-        if self.ime_last_requested_show != Some(desired_show) {
-            self.ime_last_requested_show = Some(desired_show);
-            Some(desired_show)
+    /// Return stable editing focus and whether another frame is needed to finish the grace period.
+    /// An explicit user suppression is never delayed.
+    fn stable_ime_focus(&mut self, typing: bool, now: f64) -> (bool, bool) {
+        if typing || self.system_keyboard_disabled || self.keyboard
+            || self.ime_last_requested_show != Some(true)
+        {
+            self.ime_idle_since = None;
+            return (typing, false);
+        }
+        let since = *self.ime_idle_since.get_or_insert(now);
+        if now - since < IME_FOCUS_GRACE {
+            (true, true)
         } else {
-            None
+            self.ime_idle_since = None;
+            (false, false)
         }
     }
 
@@ -355,7 +365,12 @@ pub fn lift(app: &PhotocraftApp) -> f32 {
 /// Each frame: the system keyboard is asked away from (or back to) a text field, and the keyboard's Persian
 /// letters get their font once it is on.
 pub fn logic(app: &mut PhotocraftApp, ctx: &egui::Context) {
-    if let Some(show) = app.virtual_input.ime_request(ctx.egui_wants_keyboard_input() || app.ui.text_edit.is_some())
+    let typing = ctx.egui_wants_keyboard_input() || app.ui.text_edit.is_some();
+    let (typing, pending) = app.virtual_input.stable_ime_focus(typing, ctx.input(|i| i.time));
+    if pending {
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
+    if let Some(show) = app.virtual_input.ime_request(typing)
         && let Some(ask) = app.services.soft_keyboard.as_mut()
     {
         ask(show);
