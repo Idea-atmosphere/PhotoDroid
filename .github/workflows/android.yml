@@ -72,6 +72,31 @@ jobs:
       - name: Test public folder and font access policy
         run: bash android/tests/user_folders_test.sh
 
+  # The UI crate compiles as a library here, and nothing else in this repository compiles it: the
+  # release job builds the shell, which is outside the workspace. A change to the phone layer that
+  # does not compile, or that breaks a unit test, fails here instead of at the next APK build.
+  check-ui:
+    name: Check the UI crate
+    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: check-ui
+          cache-on-failure: true
+      - name: Type-check the UI crate
+        shell: bash
+        run: |
+          cargo check -p photocraft-ui-egui --all-targets >> "$RUNNER_TEMP/check-ui.log" 2>&1 || {
+            cat "$RUNNER_TEMP/check-ui.log"
+            bash .github/scripts/report-failure.sh "The UI crate does not compile" "$RUNNER_TEMP/check-ui.log"
+            exit 1
+          }
+          tail -n 20 "$RUNNER_TEMP/check-ui.log"
+
   # The Android-only tests that do not need a device: the phone's Type menu option that reaches every
   # type layer, and the diagnostic log's lines for an open. The phone layout's own filters
   # (mobile::, virtual_input::, virtual_mouse::, the touch gestures) return with that layer's rebuild.
