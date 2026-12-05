@@ -97,6 +97,8 @@ public class PhotoCraftActivity extends NativeActivity {
     private static volatile boolean welcomeShownInProcess = false;
     private Dialog welcomeDialog;
     private PhotoCraftIme imeView;
+    // UI-thread generation: a delayed show must not outlive a newer hide request.
+    private int keyboardRequestGeneration;
 
     private final ConcurrentLinkedQueue<String> events = new ConcurrentLinkedQueue<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor(runnable -> {
@@ -1351,12 +1353,13 @@ public class PhotoCraftActivity extends NativeActivity {
             if (imm == null || imeView == null) {
                 return;
             }
+            final int generation = ++keyboardRequestGeneration;
             if (show) {
                 imeView.setVisibility(View.VISIBLE);
                 boolean focused = imeView.requestFocus();
                 keyboardStatus("show requested focus=" + focused);
-                imm.restartInput(imeView);
-                imm.showSoftInput(imeView, 0);
+                // Let Android attach/focus the editor before asking the IME to serve it.
+                imeView.post(() -> requestKeyboardShow(imm, generation, true));
             } else {
                 keyboardStatus("hide requested");
                 imm.hideSoftInputFromWindow(imeView.getWindowToken(), 0);
@@ -1364,6 +1367,25 @@ public class PhotoCraftActivity extends NativeActivity {
                 imeView.setVisibility(View.GONE);
             }
         });
+    }
+
+    private void requestKeyboardShow(InputMethodManager imm, int generation, boolean retry) {
+        if (generation != keyboardRequestGeneration || imeView == null
+                || imeView.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        if (!imeView.hasFocus()) {
+            imeView.requestFocus();
+        }
+        boolean accepted = false;
+        if (imeView.hasFocus() && imeView.hasWindowFocus()) {
+            imm.restartInput(imeView);
+            accepted = imm.showSoftInput(imeView, 0);
+        }
+        if (!accepted && retry) {
+            // A single retry handles a temporarily unattached/unfocused window, not a loop.
+            imeView.postDelayed(() -> requestKeyboardShow(imm, generation, false), 150);
+        }
     }
 
     // ---- System keyboard event bridge (no typed content is logged) ----

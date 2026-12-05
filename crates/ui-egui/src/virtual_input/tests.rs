@@ -252,3 +252,40 @@ fn system_keyboard_can_be_disabled_independently_and_reenabled_while_editing() {
     assert_eq!(vi.ime_request(true), Some(true), "restore while editing");
     assert_eq!(vi.ime_request(true), None);
 }
+
+#[test]
+fn idle_start_does_not_consume_first_keyboard_show() {
+    let mut vi = VirtualInput::default();
+    assert_eq!(vi.ime_request(false), None);
+    assert_eq!(vi.ime_request(false), None);
+    assert_eq!(vi.ime_request(true), Some(true));
+    assert_eq!(vi.ime_request(true), None);
+}
+
+#[test]
+fn transient_focus_loss_does_not_toggle_ime_but_leaving_editor_rearms_it() {
+    let mut vi = VirtualInput::default();
+    assert_eq!(vi.ime_request(true), Some(true));
+    assert_eq!(vi.stable_ime_focus(false, 1.0), (true, true));
+    assert_eq!(vi.ime_request(true), None);
+    assert_eq!(vi.stable_ime_focus(true, 1.1), (true, false));
+    assert_eq!(vi.ime_request(true), None);
+    assert_eq!(vi.stable_ime_focus(false, 2.0), (true, true));
+    assert_eq!(vi.stable_ime_focus(false, 2.1), (true, true));
+    assert_eq!(vi.stable_ime_focus(false, 2.3), (false, false));
+    assert_eq!(vi.ime_request(false), Some(false));
+    assert_eq!(vi.ime_request(false), None);
+    assert_eq!(vi.ime_request(true), Some(true));
+}
+
+#[test]
+fn manual_keyboard_suppression_bypasses_focus_grace() {
+    let mut vi = VirtualInput::default();
+    assert_eq!(vi.ime_request(true), Some(true));
+    assert_eq!(vi.stable_ime_focus(false, 1.0), (true, true));
+    vi.set_system_keyboard_disabled(true);
+    assert_eq!(vi.stable_ime_focus(false, 1.1), (false, false));
+    assert_eq!(vi.ime_request(false), Some(false));
+    vi.set_system_keyboard_disabled(false);
+    assert_eq!(vi.ime_request(true), Some(true));
+}
