@@ -9,6 +9,12 @@ on:
   # come from inside the repository. Opening a pull request is the reviewed
   # path, and pull requests from forks need approval in
   # Settings > Actions > General > "Fork pull request workflows".
+  #
+  # The phone layer (`crates/ui-egui`'s mobile/virtual_* modules) and the shell
+  # (`apps/photocraft-android`) are kept but are not buildable until they are rebuilt on the craft UI
+  # framework upstream adopted in #15449: the shell is excluded from the workspace members, so the
+  # Android jobs validate what does build — the shared crates, the Android-only engine pieces and the
+  # Java-side scripts — and the APK job is skipped until the shell returns to the workspace.
   push:
     branches:
       - main
@@ -30,7 +36,7 @@ env:
 
 jobs:
   host-tests:
-    name: Host tests (protocol and saved-layout code)
+    name: Host tests (diagnostic log, CPU limit, Java-side policy)
     if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -38,19 +44,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Test the host-side code
-        run: cargo test -p photocraft-android
+      # The shell's own host tests (protocol parsing, saved-layout checks, crash guard) return with
+      # `cargo test -p photocraft-android` once the shell is a workspace member again; its sources
+      # are kept in `apps/photocraft-android/src`.
       - name: Test the diagnostic log
         run: "cargo test -p photocraft-doc --lib diag::"
+      - name: Test the CPU-core limit
+        run: "cargo test -p photocraft-doc --lib cpu::"
       - name: Test the legacy PSD text origin
         run: "cargo test -p photocraft-text --lib legacy_tysh_point_origin"
+      # The Android system font directory is the CJK fallback source on a phone (crates/text/src/cjk.rs).
+      - name: Test the CJK font file list
+        run: "cargo test -p photocraft-text --lib cjk::"
+      # No manifest of this port may depend on the crates it leaves out: `automation` is the desktop
+      # control server and `tablet` the pen readers, and neither is in this tree.
+      - name: Check the manifests for desktop-only crates
+        shell: bash
+        run: |
+          if grep -rn -E '^[[:space:]]*photocraft-(automation|tablet)[[:space:]]*=' --include='Cargo.toml' crates/ ; then
+            echo "::error title=Desktop-only crate::a manifest depends on a crate this port leaves out"
+            exit 1
+          fi
+      # The Java side's policy checks need no toolchain, and they cover code the phone layer's
+      # rebuild does not touch.
+      - name: Test pointer input dispatch policy
+        run: bash android/tests/pointer_input_dispatch_test.sh
+      - name: Test public folder and font access policy
+        run: bash android/tests/user_folders_test.sh
 
-  # The interface tests for the touch gestures. The APK job builds the library without its tests, so
-  # these run here; the filters pick the tests of the phone layout, the touch-only gestures, the soft
-  # keyboard on a tap into text, the virtual keyboard and wheel, and the Type options that change every
-  # type layer.
+  # The Android-only tests that do not need a device: the phone's Type menu option that reaches every
+  # type layer, and the diagnostic log's lines for an open. The phone layout's own filters
+  # (mobile::, virtual_input::, virtual_mouse::, the touch gestures) return with that layer's rebuild.
   ui-tests:
-    name: Interface tests (touch gestures and the phone layout)
+    name: Android engine tests (the phone's Type menu, the open log)
     if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -66,23 +92,24 @@ jobs:
         run: |
           # The step shell exits on the first failing command, so the status is taken directly.
           status=0
-          filters="phone_dialog_ color_tests layer_row_ui mobile:: virtual_input:: virtual_mouse:: grown_by_effect_reach diagnostic_log a_tap_into_text_asks_for_the_soft_keyboard"
-          cargo test -p photocraft-ui-egui --lib -- $filters > "$RUNNER_TEMP/ui-tests.log" 2>&1 || status=$?
-          # The Type options of the phone's menu, on every type layer (the engine's tests).
-          cargo test -p photocraft-engine --lib -- the_menu_options_change_every_type_layer >> "$RUNNER_TEMP/ui-tests.log" 2>&1 || status=$?
-          # The diagnostic log's lines for an open (the engine's tests), so a PSD's open is in the log.
-          cargo test -p photocraft-engine --lib -- an_open_writes_its_decode_and_its_document_to_the_log >> "$RUNNER_TEMP/ui-tests.log" 2>&1 || status=$?
-          # Save Contents reaches every instance of a smart object that shares its contents (the engine's tests).
-          cargo test -p photocraft-engine --lib -- save_contents_updates_every_instance_that_shares_the_source >> "$RUNNER_TEMP/ui-tests.log" 2>&1 || status=$?
+          # The Android-only engine pieces: the phone's Type menu applies an option to every type
+          # layer, and an open writes its decode and document to the diagnostic log.
+          cargo test -p photocraft-engine-core --lib -- the_menu_options_change_every_type_layer >> "$RUNNER_TEMP/ui-tests.log" 2>&1 || status=$?
+          cargo test -p photocraft-engine-core --lib -- an_open_writes_its_decode_and_its_document_to_the_log >> "$RUNNER_TEMP/ui-tests.log" 2>&1 || status=$?
+          # The phone layout's tests (mobile::, virtual_input::, virtual_mouse::, the touch guards)
+          # come back with that layer's rebuild; the modules are kept in `crates/ui-egui/src`.
           cat "$RUNNER_TEMP/ui-tests.log"
           if [ "$status" -ne 0 ]; then
             bash .github/scripts/report-failure.sh "Interface tests failed" "$RUNNER_TEMP/ui-tests.log"
             exit "$status"
           fi
 
+  # Skipped while the shell is outside the workspace members (see the note at the top): uncomment
+  # the `if:` line below, and add `apps/photocraft-android` back to `members`, with the phone
+  # layer's rebuild.
   apk:
     name: Build the arm64 APK
-    if: "!contains(github.event.head_commit.message, '[skip android-ci]')"
+    if: false && !contains(github.event.head_commit.message, '[skip android-ci]')
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:

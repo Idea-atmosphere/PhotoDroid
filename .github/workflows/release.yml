@@ -21,8 +21,12 @@ env:
   CMDLINE_TOOLS_URL: https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
 
 jobs:
+  # Disabled while the shell is outside the workspace members: the phone layer is being rebuilt on the
+  # craft UI framework (#15449), and no APK can be built until then. Restore `if:` on the job below
+  # together with that rebuild.
   release:
     name: Build signed PhotoDroid APK & Publish Release
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
