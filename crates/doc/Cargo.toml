@@ -16,3 +16,8 @@ serde_json = { workspace = true }
 # Plain data (the engine holds documents in a `Tracked`): the marker and its derive, without the UI.
 craft-tracked = { workspace = true }
 craft-ui-macros = { workspace = true }
+
+# PhotoDroid: `cpu.rs` runs its parallel work inside a rayon pool sized by the phone menu's CPU-core
+# limit; `install` is the identity when no limit is set.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = { workspace = true }
