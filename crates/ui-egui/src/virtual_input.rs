@@ -158,7 +158,8 @@ pub struct VirtualInput {
     system_keyboard_disabled: bool,
     /// The last requested visibility state for the system keyboard (true = show, false = hide).
     /// Used to avoid redundant requests that cause flip-flop on Android 15.
-    ime_last_requested_show: bool,
+    /// None = no request made yet.
+    ime_last_requested_show: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -233,12 +234,13 @@ impl VirtualInput {
         } else if self.system_keyboard_disabled || self.keyboard {
             false
         } else {
-            self.ime_last_requested_show
+            self.ime_last_requested_show.unwrap_or(true)
         };
 
         // Only request a change if the desired state differs from what we last requested.
-        if desired_show != self.ime_last_requested_show {
-            self.ime_last_requested_show = desired_show;
+        // None means no previous request, so always request on first call.
+        if self.ime_last_requested_show != Some(desired_show) {
+            self.ime_last_requested_show = Some(desired_show);
             Some(desired_show)
         } else {
             None
