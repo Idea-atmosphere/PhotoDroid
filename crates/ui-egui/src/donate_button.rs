@@ -3,6 +3,10 @@
 
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Mesh, Pos2, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
+use craft::behavior::IconId;
+use craft::ui::buttons::IconButton;
+use craft::ui::contract::{Props as _, Show as _};
+
 use crate::PhotocraftApp;
 use crate::theme;
 
@@ -202,14 +206,11 @@ pub(crate) fn donate_status_id() -> egui::Id {
     egui::Id::unique("phone-donate-copy-status")
 }
 
-/// Copy the exact address, never the visually wrapped representation.
-fn copy_donation_address(app: &PhotocraftApp, ctx: &egui::Context, address: &str) -> Result<(), String> {
-    if let Some(copy) = app.services.copy_text.as_ref() {
-        copy(address)
-    } else {
-        ctx.copy_text(address.to_owned());
-        Ok(())
-    }
+/// Copy the exact address, never the visually wrapped representation: egui's clipboard, which the platform host
+/// forwards to the system's.
+fn copy_donation_address(_app: &PhotocraftApp, ctx: &egui::Context, address: &str) -> Result<(), String> {
+    ctx.copy_text(address.to_owned());
+    Ok(())
 }
 
 /// The copy icon stays fixed beside the scrolling address and has a full-size touch target.
@@ -385,7 +386,8 @@ pub(crate) fn donate_dialog(app: &mut PhotocraftApp, ctx: &egui::Context) {
                     });
                 });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if icons::button(ui, "x", TOUCH, false, tl!("Close")).clicked() { close = true; }
+                let close_icon = IconButton::new(IconId::new("x")).label(tl!("Close").to_owned()).tooltip(tl!("Close").to_owned());
+                if close_icon.show(ui).clicked() { close = true; }
             });
         });
         ui.add_space(6.0);
