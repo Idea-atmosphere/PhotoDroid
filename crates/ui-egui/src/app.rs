@@ -323,7 +323,8 @@ impl eframe::App for PhotocraftApp {
         if crate::phone::active(self, ctx) {
             let canvas = self.last_canvas_rect;
             let now = gpu_canvas::now_ms() / 1000.0;
-            let mods = raw_input.modifiers;
+            // The modifiers the keyboard holds: `RawInput` carries none of its own.
+            let mods = ctx.input(|i| i.modifiers);
             let events = std::mem::take(&mut raw_input.events);
             let on_canvas = |at: egui::Pos2| crate::phone::screen_is_canvas(self, at);
             let processed = self.virtual_mouse.process(events, canvas, now, mods, on_canvas);
