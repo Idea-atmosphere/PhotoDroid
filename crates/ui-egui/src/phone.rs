@@ -229,7 +229,7 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (slots, extras) = (app.toolbar_slots.get(&app.session.prefs), app.toolbar_slots.extras(&app.session.prefs));
     let remembered = app.toolbar_slots.remembered(panels::toolbar::last_used(&slots, &extras, &app.ui.group_tools));
     let current = app.ui.tool;
-    let out = ToolRail::new(Label::Empty, &slots, &current, &remembered).extras(&extras).opens(Side::End).show_rail(ui, |_, _| {});
+    let out = ToolRail::new(Label::Empty, &slots, &current, &remembered).extras(Some(&extras)).opens(Side::End).show_rail(ui, |_, _| {});
     // A click reports the tool its command already ran; the report still keeps the tool's own memory, as the desktop
     // rail's does.
     if let Some(tool) = out.select {
@@ -303,22 +303,25 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut picked: Option<(String, Value)> = None;
     let mut go: Option<Vec<String>> = None;
     let mut closed = false;
+    // The level's rows, copied out of the bar: the body closure outlives the borrow of `bar` it would take.
+    let level: Vec<Node> = if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() };
+    let titles: Vec<String> = bar.menus.iter().map(|menu| menu.title.clone()).collect();
     {
         let out = Dialog::new(title)
             .button_place(ButtonPlace::Foot)
             .buttons([FooterButton::new(back, DialogRole::Cancel)])
             .show(ui, |ui, _cx| {
                 if path.is_empty() {
-                    for menu in &bar.menus {
-                        if Button::new(t(&menu.title)).show(ui).clicked() {
-                            go = Some(vec![menu.title.clone()]);
+                    for title in &titles {
+                        if Button::new(t(title)).show(ui).clicked() {
+                            go = Some(vec![title.clone()]);
                         }
                     }
                 } else {
                     if IconButton::new(IconId::new("chevron-left")).label(t("Back").to_owned()).show(ui).clicked() {
                         go = Some(path[..path.len() - 1].to_vec());
                     }
-                    for node in nodes_at(&bar, &path) {
+                    for node in &level {
                         match node {
                             Node::Item(item) => {
                                 let checked = item.kind != ItemKind::Plain && item.kind.checked() == Some(true);
