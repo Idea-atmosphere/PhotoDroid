@@ -194,6 +194,10 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // picture, and a covered pointer presses nothing: it lets its button go where it was, as the old layout had it.
     let covered = app.ui.phone.sheet != Sheet::Closed || !app.framework.dialogs.stack().is_empty();
     app.virtual_mouse.set_covered(covered);
+    // The pointer glides: while it still has to reach where the finger put it, the frames keep coming.
+    if app.virtual_mouse.wants_frames() {
+        ui.ctx().request_repaint();
+    }
     app.virtual_mouse.overlay(&ui.ctx().clone());
     // The donation dialog is over everything, as it is in the old layout.
     crate::donate_button::donate_dialog(app, &ui.ctx().clone());
