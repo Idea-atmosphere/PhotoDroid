@@ -45,7 +45,12 @@ craft-psd = { workspace = true }
 # here so this crate builds on its own (`cargo test -p photocraft-ui-egui`) and in the browser build.
 egui = { workspace = true, features = ["serde"] }
 egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
-eframe = { workspace = true, features = ["wgpu", "accesskit", "clipboard"] }
+# `accesskit` is off on Android: eframe rejects it with the NativeActivity backend, which is how the
+# phone shell starts (apps/photocraft-android). The desktop and the web keep it.
+eframe = { workspace = true, features = ["wgpu", "clipboard"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { workspace = true, features = ["accesskit"] }
 rustc-hash = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
