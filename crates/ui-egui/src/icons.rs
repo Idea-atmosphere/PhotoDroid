@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 
 use craft::behavior::IconId;
 use craft::ui::contract::CommandSet;
-use craft::ui::primitives::{DataColor, IconSpec, paint_icon, register_app_icons};
+use craft::ui::primitives::{IconSpec, paint_icon, register_app_icons};
+use craft::ui::style::DataColor;
 
 use crate::icon_data::PHOTOCRAFT_ICONS;
 use crate::panels::tool_commands::{ToolCommand, command_of};
@@ -40,12 +41,15 @@ pub(crate) fn paint(ui: &egui::Ui, rect: egui::Rect, name: &str, color: egui::Co
 /// Paints the pointer glyph `name` with its tip at `tip`, `side` points wide: the virtual mouse's arrow has to sit
 /// where its tip points rather than be centred in a cell, so the square is laid out from the tip.
 pub(crate) fn cursor(ctx: &egui::Context, name: &str, tip: egui::Pos2, side: f32) {
-    let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("photocraft-cursor-glyph")));
     // The arrow's tip is a little in from the glyph's corner: the square is set back by that much.
     let rect = egui::Rect::from_min_size(tip - egui::vec2(side * 0.15, side * 0.12), egui::vec2(side, side));
-    let env = craft::ui::runtime::env::Env::of(ctx);
+    // The icon painter reads the scope it paints in, and a pointer is drawn from the context alone: a throwaway
+    // `Ui` over the cursor's own layer in the window's scope gives it one.
+    let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("photocraft-cursor-glyph"));
+    let ui = egui::Ui::new(ctx.clone(), egui::Id::unique("photocraft-cursor"), egui::UiBuilder::new().layer_id(layer).max_rect(rect));
+    let env = craft::ui::runtime::env::Env::of(&ui);
     let spec = IconSpec::svg(IconId::new(name)).data_color(DataColor::new(crate::theme::Tokens::get(ctx).text));
-    paint_icon(&painter, &env.tokens, env.direction, rect, &spec);
+    paint_icon(&ui.painter(), &env.tokens, env.direction, rect, &spec);
 }
 
 /// The icon of tool `t`: the one its command names (`ToolCommand`'s `icon` attribute), which the tool rail also draws.
