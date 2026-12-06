@@ -38,6 +38,8 @@ use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton, Panel};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize, Title, TitleBar};
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::i18n::t;
 use crate::state::Tool;
@@ -299,52 +301,54 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     };
     let path = app.ui.phone.menu_path.clone();
     let title = path.last().map_or_else(|| t("Menus").to_owned(), |level| t(level).to_owned());
-    let back = t("Back").to_owned();
-    let mut picked: Option<(String, Value)> = None;
-    let mut go: Option<Vec<String>> = None;
-    let mut closed = false;
-    // The bar's first page and the open level's rows, copied out and moved into the body: the dialog keeps its body
-    // for the pass, and a costing run must not be handed the rows a real run already took. The body takes them once.
+    // The dialog keeps its body for the pass and may run it again to cost itself, so what the body reads is owned and
+    // handed over once, and what it answers lands in a cell the sheet reads after the pass.
     let mut titles: Option<Vec<String>> = Some(bar.menus.iter().map(|menu| menu.title.clone()).collect());
     let mut level: Option<Vec<Node>> =
         Some(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
-    {
-        let out = Dialog::new(title)
-            .button_place(ButtonPlace::Foot)
-            .buttons([FooterButton::new(back, DialogRole::Cancel)])
-            .show(ui, move |ui, _cx| {
+    let ask = Rc::new(RefCell::new(MenuAsk::default()));
+    let out = Dialog::new(title)
+        .button_place(ButtonPlace::Foot)
+        .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
+        .show(ui, {
+            let ask = Rc::clone(&ask);
+            move |ui, _cx| {
+                let mut ask = ask.borrow_mut();
                 if path.is_empty() {
                     for title in titles.take().unwrap_or_default() {
-                        if Button::new(t(&title)).show(ui).clicked() {
-                            go = Some(vec![title]);
+                        // English text is the fallback: the layout above already translated what it could.
+                        if Button::new(t(&title).to_owned()).show(ui).clicked() {
+                            ask.go = Some(vec![title]);
                         }
                     }
                 } else {
                     if IconButton::new(IconId::new("chevron-left")).label(t("Back").to_owned()).show(ui).clicked() {
-                        go = Some(path[..path.len() - 1].to_vec());
+                        ask.go = Some(path[..path.len() - 1].to_vec());
                     }
                     for node in level.take().unwrap_or_default() {
-                        match &node {
+                        match node {
                             Node::Item(item) => {
                                 let checked = item.kind != ItemKind::Plain && item.kind.checked() == Some(true);
-                                let shown = Button::new(t(&item.label))
+                                let label = t(&item.label).to_owned();
+                                let shown = Button::new(label)
                                     .enabled(item.enabled)
                                     .selected(checked)
                                     .chord(ButtonChord::Trailing)
                                     .show(ui);
                                 if shown.clicked() {
-                                    picked = Some((item.command.id.clone(), item.command.params.clone()));
+                                    ask.picked = Some((item.command.id, item.command.params));
                                 }
                             }
                             Node::Submenu { label, enabled, .. } => {
-                                if Button::new(t(label)).enabled(*enabled).show(ui).clicked() {
+                                let shown = t(&label).to_owned();
+                                if Button::new(shown).enabled(enabled).show(ui).clicked() {
                                     let mut next = path.clone();
-                                    next.push(label.clone());
-                                    go = Some(next);
+                                    next.push(label);
+                                    ask.go = Some(next);
                                 }
                             }
                             Node::Heading(text) => {
-                                ui.label(t(text));
+                                ui.label(t(&text).to_owned());
                             }
                             Node::Separator => {
                                 ui.separator();
@@ -354,9 +358,12 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
-            });
-        closed = out.output.closed.is_some();
-    }
+            }
+        });
+    let (go, picked) = {
+        let ask = ask.borrow();
+        (ask.go.clone(), ask.picked.clone())
+    };
     if let Some(next) = go {
         app.ui.phone.menu_path = next;
     } else if let Some((id, params)) = picked {
@@ -364,10 +371,17 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         app.ui.phone.sheet = Sheet::Closed;
         app.ui.phone.menu_path.clear();
         run(app, &id, params);
-    } else if closed {
+    } else if out.output.closed.is_some() {
         app.ui.phone.sheet = Sheet::Closed;
         app.ui.phone.menu_path.clear();
     }
+}
+
+/// What a pass of the menu sheet's body asked for: a page deeper (or shallower), or the command a row runs.
+#[derive(Default)]
+struct MenuAsk {
+    go: Option<Vec<String>>,
+    picked: Option<(String, Value)>,
 }
 
 /// The menu level at `path`: the children of the submenu the path names, or the menus at the top.
