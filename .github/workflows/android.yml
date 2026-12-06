@@ -92,10 +92,10 @@ jobs:
       - name: Type-check the UI crate
         shell: bash
         run: |
-          # Cargo's progress lines (`Checking …`) are noise for an annotation, and the annotation
-          # has a size limit: keep only the diagnostics and their locations.
-          cargo check -p photocraft-ui-egui --lib --profile test --message-format=short > "$RUNNER_TEMP/check-ui.raw" 2>&1 || {
-            if ! grep -E "error(\[|:)|^[[:space:]]*--> " "$RUNNER_TEMP/check-ui.raw" > "$RUNNER_TEMP/check-ui.log"; then
+          # Cargo's progress lines (`Checking …`) are noise for an annotation, and the annotation has
+          # a size limit: keep each diagnostic, where it is, and the notes that say why.
+          CARGO_TERM_COLOR=never cargo check -p photocraft-ui-egui --lib --profile test > "$RUNNER_TEMP/check-ui.raw" 2>&1 || {
+            if ! grep -E "^error|^[[:space:]]*--> |^[[:space:]]*(note|help): " "$RUNNER_TEMP/check-ui.raw" > "$RUNNER_TEMP/check-ui.log"; then
               cp "$RUNNER_TEMP/check-ui.raw" "$RUNNER_TEMP/check-ui.log"
             fi
             cat "$RUNNER_TEMP/check-ui.log"
