@@ -103,6 +103,14 @@ jobs:
             exit 1
           }
           echo "the UI crate compiles"
+          # Warnings still count: they are how an import left behind by a change shows. A notice keeps them in the
+          # checks API, where the same round trip that reads a failure reads them.
+          if grep -q "^warning" "$RUNNER_TEMP/check-ui.raw"; then
+            grep -A2 "^warning" "$RUNNER_TEMP/check-ui.raw" | grep -E "^warning|^[[:space:]]*--> " | head -n 40 \
+              | sed -e 's/%/%25/g' | awk '{ print; print "%0A" }' | tr -d '\n' > "$RUNNER_TEMP/check-ui.warnings"
+            echo "::notice title=Warnings in the UI crate::$(cat "$RUNNER_TEMP/check-ui.warnings")"
+            grep -c "^warning" "$RUNNER_TEMP/check-ui.raw" | sed 's/^/warning count: /'
+          fi
 
   # The Android-only tests that do not need a device: the phone's Type menu option that reaches every
   # type layer, and the diagnostic log's lines for an open. The phone layout's own filters
