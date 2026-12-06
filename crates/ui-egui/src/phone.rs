@@ -270,6 +270,8 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.ctx().request_repaint();
     }
     app.virtual_mouse.overlay(&ui.ctx().clone());
+    // The pointer's own buttons, floating over the picture's foot: its right click and the precise pointer.
+    mouse_bar(app, &ui.ctx().clone());
     // The donation dialog is over everything, as it is in the old layout.
     crate::donate_button::donate_dialog(app, &ui.ctx().clone());
     // The sheets are over the picture.
@@ -364,6 +366,54 @@ fn toggle_button(ui: &mut egui::Ui, icon: &'static str, on: bool, label: &str) -
 /// An icon button for a command the top bar runs itself: greyed when the command's state says it cannot run.
 fn command_button(ui: &mut egui::Ui, icon: &'static str, enabled: bool, label: &str) -> bool {
     IconButton::new(IconId::new(icon)).label(label.to_owned()).tooltip(label.to_owned()).enabled(enabled).show(ui).clicked()
+}
+
+/// The pointer's own two buttons, floating at the picture's foot while the pointer is on: its right click (which
+/// opens the menu where the pointer is) and the precise pointer, which shows whether it is on.
+///
+/// The right click is a switch for the menu it opens: pressed while a menu is open it only closes that menu. The
+/// press may close the menu before the button sees its click (a press outside a menu closes it), so whether one was
+/// open is taken from the frame before the press.
+fn mouse_bar(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    let canvas = app.last_canvas_rect;
+    if !app.virtual_mouse.is_on() || !canvas.is_positive() {
+        return;
+    }
+    let precise = app.virtual_mouse.precise_on();
+    let state = egui::Id::unique("photocraft-phone-mouse-bar-menu");
+    let open_now = egui::Popup::is_any_open(ctx);
+    let (open_before, mut open_at_press): (bool, bool) = ctx.data(|d| d.get_temp(state)).unwrap_or_default();
+    if ctx.input(|i| i.pointer.any_pressed()) {
+        open_at_press = open_before || open_now;
+    }
+    let (mut right, mut fine) = (false, false);
+    egui::Area::new(egui::Id::unique("photocraft-phone-mouse-bar"))
+        .order(egui::Order::Foreground)
+        .pivot(egui::Align2::RIGHT_BOTTOM)
+        .fixed_pos(canvas.right_bottom() - egui::vec2(10.0, 12.0))
+        .show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    right = toggle_button(ui, "ellipsis", false, t("Right Click"));
+                    fine = toggle_button(ui, "scan", precise, t("Precise Pointer"));
+                });
+            });
+        });
+    if right {
+        if open_at_press || egui::Popup::is_any_open(ctx) {
+            egui::Popup::close_all(ctx);
+        } else {
+            app.virtual_mouse.right_click();
+        }
+        open_at_press = false;
+    }
+    // Read before the write: egui's context is locked inside `data_mut`, and asking it anything there hangs.
+    let open_after = egui::Popup::is_any_open(ctx);
+    ctx.data_mut(|d| d.insert_temp(state, (open_after, open_at_press)));
+    if fine {
+        app.virtual_mouse.toggle_precise();
+    }
 }
 
 /// The tool strip: the toolbar's slots as one row of `ToolRail` buttons, with the tools' flyouts on a hold. It reads the
