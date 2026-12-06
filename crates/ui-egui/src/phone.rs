@@ -188,6 +188,8 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let covered = app.ui.phone.sheet != Sheet::Closed || !app.framework.dialogs.stack().is_empty();
     app.virtual_mouse.set_covered(covered);
     app.virtual_mouse.overlay(&ui.ctx().clone());
+    // The donation dialog is over everything, as it is in the old layout.
+    crate::donate_button::donate_dialog(app, &ui.ctx().clone());
     // The sheets are over the picture.
     match app.ui.phone.sheet {
         Sheet::Menu if !home => menu_sheet(app, ui),
@@ -236,9 +238,12 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
         // The phone's settings are the desktop's Preferences, on their General page.
         asked.run = Some("edit.preferences.general");
     }
-    // The donation dialog is app state, not a command: `mobile.rs`'s `donate_dialog` opens it from a flag. Until that
-    // dialog is ported the button holds its place in the bar and asks for nothing.
-    let _ = donate;
+    if donate {
+        // The donation dialog is app state, not a command: its module keeps the flag and draws the dialog.
+        let ctx = app.ctx().clone();
+        ctx.data_mut(|d| d.insert_temp(crate::donate_button::donate_open_id(), true));
+        ctx.data_mut(|d| d.remove::<(usize, bool, f64)>(crate::donate_button::donate_status_id()));
+    }
     if undo {
         asked.run = Some("edit.undo");
     }
