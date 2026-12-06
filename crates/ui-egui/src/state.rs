@@ -228,6 +228,10 @@ impl Default for DocumentSnap {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiState {
     pub tool: Tool,
+    /// The phone layout's own state: the sheet over the picture and how deep into the menus it is. A session's, never
+    /// saved with a document.
+    #[serde(skip)]
+    pub phone: crate::phone::PhoneLayout,
     /// The tools used so far, most recent first and each one once. The first tool of a shortcut
     /// group (the tools sharing a key, [`Tool::key`]) is the one its key brings back, and the first
     /// tool of a toolbar slot is the one the slot shows, as in Photoshop (#2608, #3569). One list
@@ -538,6 +542,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             tool: Tool::Move,
+            phone: crate::phone::PhoneLayout::default(),
             group_tools: Vec::new(),
             spring: None,
             recent_files: Default::default(),

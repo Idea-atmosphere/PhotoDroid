@@ -87,15 +87,17 @@ jobs:
         with:
           key: check-ui
           cache-on-failure: true
+      # The library and its unit tests: the `it` test binary belongs to the desktop build (it holds
+      # `flatpak_updates`, whose source this port does not carry), and nothing here needs it.
       - name: Type-check the UI crate
         shell: bash
         run: |
-          cargo check -p photocraft-ui-egui --all-targets >> "$RUNNER_TEMP/check-ui.log" 2>&1 || {
+          cargo check -p photocraft-ui-egui --lib --profile test >> "$RUNNER_TEMP/check-ui.log" 2>&1 || {
             cat "$RUNNER_TEMP/check-ui.log"
             bash .github/scripts/report-failure.sh "The UI crate does not compile" "$RUNNER_TEMP/check-ui.log"
             exit 1
           }
-          tail -n 20 "$RUNNER_TEMP/check-ui.log"
+          grep -E "^(warning|error)" "$RUNNER_TEMP/check-ui.log" | sort | uniq -c | sort -rn | head -n 20 || true
 
   # The Android-only tests that do not need a device: the phone's Type menu option that reaches every
   # type layer, and the diagnostic log's lines for an open. The phone layout's own filters

@@ -55,6 +55,7 @@ pub mod memory_warning;
 pub mod menu_catalog;
 pub mod menus;
 mod modifier_keys;
+pub mod phone;
 pub mod monitor_status;
 pub mod notices;
 pub mod os_window;
@@ -321,6 +322,10 @@ pub struct PhotocraftApp {
     pub session: Session,
     pub ui: UiState,
     pub services: Services,
+    /// Whether the host wants the phone layout: the Android shell sets it, and the desktop and the web leave it
+    /// off. `phone::active` still checks the window's size, so a phone's window keeps the layout in either
+    /// orientation and a tablet's wide window gets the desktop chrome.
+    pub phone_layout: bool,
     /// Canvas caches per (document, display): CPU textures hold monitor values; the GPU
     /// canvas state is shared (`canvas::GPU_OUTPUT`).
     canvases: HashMap<(DocId, u32), canvas::CanvasCache>,

@@ -221,12 +221,37 @@ impl PhotocraftApp {
         }
         // Home is only the menu bar and the Home content; the saved panel prefs are untouched.
         let home = self.home_screen_up();
+        let phone = crate::phone::active(self, &ctx);
         let panels_on = &self.ui.panels;
-        let (menu_bar, options_bar, status_bar) = (panels_on.menu_bar, panels_on.options_bar, panels_on.status_bar);
+        let (menu_bar, options_bar, status_bar) = (panels_on.menu_bar, panels_on.options_bar, panels_on.status_bar && !phone);
         let window_title = panels::title_bar::window_title(self);
         // The shell binds a copy of the mode, since `show` takes the app too; the copy goes back
         // to the view after the pass.
         let mut mode = self.ui.view.screen_mode;
+        // The phone layout draws its own shell: a top bar, the options and the tool strip at the foot, and the
+        // picture between them. The dock's desktop chrome does not fit a narrow screen.
+        if phone {
+            crate::phone::chrome(self, ui);
+            // The rest of the frame runs the same here: every dialog, the OS windows' contents, and the keys, in the
+            // one order the desktop chrome's pass runs them, so a dialog over the phone layout behaves as it does there.
+            jobs_ui::dialog(self, ui);
+            updates_ui::show(self, &ctx);
+            prefs_ui::show_shortcuts(self, ui);
+            crate::dialogs::run(self, ui);
+            canvas::extra_windows(self, ui);
+            screen_picker::show(self, ui);
+            smart_svg_ui::poll(self, &ctx);
+            if !canvas::start_screen::escape_home(self, &ctx, home_escape_blocked) {
+                crate::shortcuts::escape_keys(self, &ctx);
+            }
+            gpu_status::check(self, &ctx);
+            last_brush::persist(self, &ctx);
+            tool_memory::persist(self, &ctx);
+            view_cmds::persist(self, &ctx);
+            self.automation_input = false;
+            native_menu::sync(self, &ctx);
+            return;
+        }
         // The body is the dock layout whose canvas panel draws the document area, or Home.
         AppShell::new(WindowKey::main())
             .window_title(window_title)
