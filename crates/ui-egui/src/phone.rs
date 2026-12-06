@@ -19,13 +19,18 @@
 //! host's flag ([`PhotocraftApp::phone_layout`], which the Android shell sets) and a window whose shorter side is under
 //! [`PHONE_MAX_SIDE`].
 //!
+//! # The touch layer
+//!
+//! A finger drives the tool through the same events a mouse sends; the pointer takes them first, in
+//! `PhotocraftApp::raw_input_hook`, while [`active`] holds. Two fingers belong to the picture: [`pinching`] gives the
+//! tool no press while they are down and cancels a stroke a second finger interrupts ([`pinch_started`]), so a pinch
+//! never paints the stroke it began. [`held_or_double`] is the second tap a phone cannot make fast enough.
+//!
 //! # What is not here yet
 //!
 //! `mobile.rs`, `touch_guard.rs`, `phone_sheet_layout.rs` and `swipe_cadence.rs` stay in this crate unreferenced: they
-//! are the specification for the touch gestures, the old sheet's own body and the swipe that pages it.
-//! `docs/phone-ui-rebuild.md` maps them and sets the order. The pointer's own floating buttons (`mobile.rs`'s
-//! `mouse_bar`) and the copy of the keys drawn over a dialog are the rest of it; the pointer's events already reach the
-//! frame, from `PhotocraftApp::raw_input_hook` while [`active`] holds.
+//! are the old layout's body, kept as the specification for what the sheets and the strips show. Only the Android
+//! shell (`docs/phone-ui-rebuild.md` §6.9) is left before they can go.
 //!
 //! # The menu sheet
 //!

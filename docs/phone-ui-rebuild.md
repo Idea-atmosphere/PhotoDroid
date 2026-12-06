@@ -9,8 +9,8 @@ rebuild, not the source.
 
 Everything below was read off craft-libs `c421832` (`/home/user/work/craft`) and this tree. Steps 1-6 and 8 of §6 have
 since landed: `crates/ui-egui/src/phone.rs` draws the layout, and `virtual_mouse`, `virtual_input` and `donate_button`
-are modules of the crate again, and the pointer reads the frame's input. What is left is the rest of the touch layer
-(§6.7) and the Android shell (§6.9), and §6 records what each landed step learned.
+are modules of the crate again, the pointer reads the frame's input, and the touch layer is in. What is left is the
+Android shell (§6.9), and §6 records what each landed step learned.
 
 ## 1. What the phone layout must keep
 
@@ -184,16 +184,21 @@ does not rediscover it.
    through the `lib.rs` re-export of `canvas::gpu_canvas`. Still open: `set_covered` while a dialog or a sheet is up,
    the pointer's own floating buttons (`mobile.rs`'s `mouse_bar`), and the raw-input hook that queues the pointer's
    events.
-7. **Touch layer — the decisions are in, the gestures are not.** `phone::touch_screen` and `phone::held_or_double` are
-   the layer's two readings, read from the layout rather than from a flag set each frame; the customize-toolbar letter
-   row takes a hold on a phone, where the second tap of a double click usually comes too late. There is no `row_sense`
-   of our own: craft's list rows already sense `Sense::CLICK` alone and take `Sense::DRAG` only on an explicit drag
-   handle (`ui-widgets/src/list/row/show.rs:330`), and the text editor picks click-only on a touch screen
-   (`ui-contract/runtime/egui/text_edit.rs:448`).
-   *Learned:* the tool rail decides its own double click inside `ToolRail` (`double_clicked: bool` in
-   `rails/flyout.rs:88`), so a hold cannot reach it without a change in craft; `lib.rs` used to call `set_gestures`
-   every frame and that flag is gone in favour of the layout's own state. Still open: `ToolHost::cancel` for a pinch,
-   and the swipe that pages the sheet (`swipe_cadence.rs`).
+7. **Touch layer — done.** `phone::touch_screen` and `phone::held_or_double` are the layer's two readings; the
+   customize-toolbar letter row takes a hold on a phone, where the second tap of a double click usually comes too late.
+   `phone::pinching` gives two fingers the picture: the tool's pass gets `PressState::IDLE` while they are down — the
+   lift's frame included, so a pinch's release is no click — and a second finger landing within `QUICK_SECS` cancels
+   the stroke it interrupted through `tool_changed`, the canvas tools' one cancel path. The pointer's own bar (right
+   click, precise pointer) floats at the picture's foot again, and the keys are drawn above a dialog's dimming.
+   There is no `row_sense` of our own: craft's list rows already sense `Sense::CLICK` alone and take `Sense::DRAG`
+   only on an explicit drag handle (`ui-widgets/src/list/row/show.rs:330`), and the text editor picks click-only on a
+   touch screen (`ui-contract/runtime/egui/text_edit.rs:448`).
+   *Learned:* `touch_guard.rs` and `swipe_cadence.rs` were fossils of the pre-craft tree — neither was a module, and
+   `touch_guard` named fields (`press_stroke`, `app.drag`, `lasso_ui::pinched`) that no longer exist, so its logic was
+   carried over rather than its code. The `ToolRail` decides its own double click inside the framework
+   (`double_clicked: bool` in `rails/flyout.rs:88`), so a hold cannot reach a rail slot without a change in craft.
+   The old sheet never paged by a swipe — the plan said it would, and `mobile.rs` has no such gesture — so there is
+   nothing to port there.
 8. **Donation button — done.** `donate_button.rs` is a module again and owns its own dialog too: the addresses, their
    copy buttons and the copy's status moved out of `mobile.rs` into it, so the phone's top bar opens the same dialog the
    old bar did and anything else can reach it without the old chrome.
