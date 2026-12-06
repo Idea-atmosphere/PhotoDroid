@@ -693,7 +693,7 @@ fn paint_key(ui: &egui::Ui, rect: Rect, resp: &egui::Response, key: &KeyDef, vi:
     painter.rect_filled(rect, t.radius_sm, fill);
     painter.rect_stroke(rect, t.radius_sm, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     if let Some(icon) = key.icon {
-        icons::paint(ui, rect, icon, 20.0, ink);
+        icons::paint(ui, egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0)), icon, ink);
     }
     if !label.is_empty() {
         let size = match key.action {

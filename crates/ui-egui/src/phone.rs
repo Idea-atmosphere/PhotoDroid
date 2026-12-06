@@ -70,6 +70,15 @@ pub fn active(app: &PhotocraftApp, ctx: &egui::Context) -> bool {
     app.phone_layout && fits_phone(ctx.viewport_rect().size())
 }
 
+fn top_bar_rect_id() -> egui::Id {
+    egui::Id::unique("phone-top-bar-rect")
+}
+
+/// The phone's top bar as it was last drawn (`None` before the layout's first frame): the loupe keeps clear of it.
+pub fn top_bar_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp::<egui::Rect>(top_bar_rect_id()))
+}
+
 /// Which sheet is over the picture: none, the dock's groups, or the menus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sheet {
@@ -237,6 +246,8 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
     if panels {
         asked.sheet = Some(sheet.toggled(Sheet::Panels));
     }
+    // Where the bar is, for the loupe that lifts its sample below it.
+    ui.ctx().data_mut(|d| d.insert_temp(top_bar_rect_id(), out.response.rect));
     // The bar never closes the window: File › Exit asks about unsaved work first.
     if out.close_requested {
         asked.run = Some("file.exit");
