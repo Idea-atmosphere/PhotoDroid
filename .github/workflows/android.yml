@@ -92,13 +92,17 @@ jobs:
       - name: Type-check the UI crate
         shell: bash
         run: |
-          # Short messages: the log's error lines go into an annotation, which has a size limit.
-          cargo check -p photocraft-ui-egui --lib --profile test --message-format=short > "$RUNNER_TEMP/check-ui.log" 2>&1 || {
+          # Cargo's progress lines (`Checking …`) are noise for an annotation, and the annotation
+          # has a size limit: keep only the diagnostics and their locations.
+          cargo check -p photocraft-ui-egui --lib --profile test --message-format=short > "$RUNNER_TEMP/check-ui.raw" 2>&1 || {
+            if ! grep -E "error(\[|:)|^[[:space:]]*--> " "$RUNNER_TEMP/check-ui.raw" > "$RUNNER_TEMP/check-ui.log"; then
+              cp "$RUNNER_TEMP/check-ui.raw" "$RUNNER_TEMP/check-ui.log"
+            fi
             cat "$RUNNER_TEMP/check-ui.log"
             bash .github/scripts/report-failure.sh "The UI crate does not compile" "$RUNNER_TEMP/check-ui.log"
             exit 1
           }
-          grep -E "^(warning|error)" "$RUNNER_TEMP/check-ui.log" | sort | uniq -c | sort -rn | head -n 20 || true
+          echo "the UI crate compiles"
 
   # The Android-only tests that do not need a device: the phone's Type menu option that reaches every
   # type layer, and the diagnostic log's lines for an open. The phone layout's own filters
