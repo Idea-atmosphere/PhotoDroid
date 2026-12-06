@@ -1,13 +1,10 @@
 [workspace]
 resolver = "3"
 # crates/*: the shared engine and UI, ported unchanged from storytold/photocraft.
-#
-# The Android shell (apps/photocraft-android) is kept in the tree but is not a member yet: PhotoDroid's
-# phone layer (the phone layout, the virtual mouse and keyboard, the touch guards) is built on the
-# pre-craft egui UI that upstream replaced in #15449, so the shell does not compile against this tree
-# until that layer is rebuilt on the framework. Add it back to `members` with that work.
-members = ["crates/*"]
-exclude = ["apps/photocraft-android"]
+# apps/photocraft-android: the Android shell. It was out of `members` while PhotoDroid's phone layer was
+# still built on the pre-craft egui UI that upstream replaced in #15449; the layer is on the framework now
+# (`crates/ui-egui/src/phone.rs`), so the shell is a member again.
+members = ["crates/*", "apps/photocraft-android"]
 
 [workspace.package]
 version = "0.23.1"
