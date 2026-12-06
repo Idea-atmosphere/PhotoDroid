@@ -4,12 +4,15 @@
 //! column, the status bar — leaves almost no room for the picture on a phone. This layout keeps the same editor and the
 //! same commands, in other places:
 //!
-//! - a **top bar** in the window's title slot: the menus, phone settings, undo, redo and the panels sheet's toggle;
+//! - a **top bar** in the window's title slot: the menus, phone settings, the donation button, undo and redo, and the
+//!   three toggles of the virtual mouse, the magnifier and the virtual keyboard, then the panels sheet's own toggle;
 //! - the **options of the active tool** in the shell's options slot, docked at the bottom (the shell moves that slot
 //!   for [`OptionsBarPlace`]) and sized as a narrow window's;
 //! - the **tool strip** in a bottom slot under it: the same toolbar slots the desktop rail shows, one row, so a
 //!   customized toolbar fits both, with each slot's flyout on a hold;
-//! - the **dock sheet** and the **menu sheet** over the picture: one dock group, or one menu level, at a time.
+//! - the **virtual keyboard** in a bottom slot under the strip, as tall as its keys and shown only while it is on;
+//! - the **dock sheet** and the **menu sheet** over the picture: one dock group, or one menu level, at a time, with the
+//!   pointer and its loupe under them and the donation dialog over them.
 //!
 //! The canvas keeps whatever room those leave. Off the phone none of this runs: the desktop and the web keep their
 //! chrome, their status bar and their mouse, because [`active`] is the only thing that decides, and it needs both the
@@ -18,14 +21,11 @@
 //!
 //! # What is not here yet
 //!
-//! `mobile.rs`, `virtual_input.rs`, `virtual_mouse.rs`, `touch_guard.rs`, `phone_sheet_layout.rs`, `swipe_cadence.rs`
-//! and `donate_button.rs` are kept in this crate unreferenced, and none of them is a module of the crate yet: they are
-//! the specification for the parts of the old layout this one does not draw — the virtual keyboard band over the
-//! picture, the touch gestures, the virtual mouse and its loupe, the donation dialog, and the old sheet's own body.
-//! Each needs its state back on [`PhotocraftApp`] and its drawing ported onto the framework's components;
-//! `docs/phone-ui-rebuild.md` maps them and sets the order, so the old layout's capabilities arrive here one at a time
-//! instead of all at once. The top bar's three toggles for the mouse, the magnifier and the keyboard come with them,
-//! as does the donation button between the phone settings and undo.
+//! `mobile.rs`, `touch_guard.rs`, `phone_sheet_layout.rs` and `swipe_cadence.rs` stay in this crate unreferenced: they
+//! are the specification for the touch gestures, the old sheet's own body and the swipe that pages it.
+//! `docs/phone-ui-rebuild.md` maps them and sets the order. The pointer's own floating buttons (`mobile.rs`'s
+//! `mouse_bar`), the raw-input hook that queues the pointer's events, and the copy of the keys drawn over a dialog are
+//! the rest of it.
 //!
 //! # The menu sheet
 //!

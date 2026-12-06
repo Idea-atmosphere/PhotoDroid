@@ -7,8 +7,10 @@ written against the old interface's internals and does not compile against this 
 declarations removed and the Android shell excluded from the workspace, so it is the **specification** for the
 rebuild, not the source.
 
-Everything below was read off craft-libs `c421832` (`/home/user/work/craft`) and this tree. Steps 1-4 of §6 have since
-landed in `crates/ui-egui/src/phone.rs`; the rest is still a plan, and §6 records what each landed step learned.
+Everything below was read off craft-libs `c421832` (`/home/user/work/craft`) and this tree. Steps 1-6 and 8 of §6 have
+since landed: `crates/ui-egui/src/phone.rs` draws the layout, and `virtual_mouse`, `virtual_input` and `donate_button`
+are modules of the crate again. What is left is the touch layer (§6.7) and the Android shell (§6.9), and §6 records
+what each landed step learned.
 
 ## 1. What the phone layout must keep
 
@@ -187,8 +189,12 @@ does not rediscover it.
    (`ui-widgets/src/list/row/show.rs:330`), and the text editor picks click-only on a touch screen
    (`ui-contract/runtime/egui/text_edit.rs:448`). What is left is `held_or_double` for long-press double clicks and
    `ToolHost::cancel` for pinches.
-8. **Donation button** — not started. `donate_button.rs` is not a module of the crate either; when it is, its button
-   joins the top bar between the phone settings and undo, and the dialog it opens is the one the desktop shows.
+8. **Donation button — done.** `donate_button.rs` is a module again and owns its own dialog too: the addresses, their
+   copy buttons and the copy's status moved out of `mobile.rs` into it, so the phone's top bar opens the same dialog the
+   old bar did and anything else can reach it without the old chrome.
+   *Learned:* the dialog read `mobile.rs`'s `is_set`/`set_flag`, `TOUCH`, `Services::copy_text` and `icons::button`,
+   none of which exist in this tree; it copies through `egui::Context::copy_text` and closes with the framework's
+   `IconButton`.
 9. **Shell back in the workspace** — rebase `shell.rs` (which sets `phone_layout = true` at `:66`), re-enable the APK
    job (`if: false` today), then port the phone's own tests (`mobile::`, `virtual_input::`, `virtual_mouse::`, the touch
    guards in `.github/workflows/android.yml`).
