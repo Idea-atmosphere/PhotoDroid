@@ -167,6 +167,14 @@ craft-imaging = ["default", "screen-testing", "ui"]
 
 # Dependencies carry no debug info: their frames in a backtrace lose file:line, and the target dir
 # and link times shrink. The test profile inherits both settings.
+# The Android build (`cargo build -p photocraft-android --profile android`, see
+# .github/workflows/android.yml). Release optimisation without the fat link step, so CI builds in
+# reasonable time on a hosted runner. Switch to `release` for a size- or speed-tuned library.
+[profile.android]
+inherits = "release"
+lto = false
+codegen-units = 16
+
 [profile.dev.package."*"]
 opt-level = 2
 debug = false
