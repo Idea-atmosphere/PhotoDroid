@@ -387,7 +387,12 @@ pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, view: &mut View, 
         }
         // The tools run after the controls, which take a press first, and before the picture, which shows the stroke
         // or edit they made from this pass's input.
-        if let Some(input) = tool_pass(&body.env) {
+        if let Some(mut input) = tool_pass(&body.env) {
+            // Two fingers on the phone's picture pan and zoom the view: the tool gets no press or drag from them, and
+            // the frame the fingers lift is still the pinch's, so its release is no click (`phone::pinching`).
+            if primary && crate::phone::pinching(app, ui.ctx()) {
+                input.press = craft::behavior::PressState::IDLE;
+            }
             // An ⌥-click the window manager took never arrives; say so (alt_grab.rs). Tools run on the document's own canvas only.
             if primary {
                 let (tool, active) = (app.ui.tool, !app.dialog_open());

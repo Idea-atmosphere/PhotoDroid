@@ -81,6 +81,64 @@ pub fn top_bar_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(top_bar_rect_id()))
 }
 
+/// How long after the first finger a second one still makes a pinch from the start: within it the first finger has
+/// barely painted, and what it started goes.
+pub const QUICK_SECS: f64 = 0.35;
+
+fn guard_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-touch-guard")
+}
+
+#[derive(Clone, Copy, Default)]
+struct Guard {
+    /// When the first finger of the touches came down.
+    since: Option<f64>,
+    /// Two fingers have been down since; the tool gets nothing until they have all lifted.
+    latched: bool,
+}
+
+/// Whether the tool must get nothing this frame, because two fingers are (or were, until every finger has lifted) on
+/// the screen. Calls [`pinch_started`] once, as the second finger lands.
+pub fn pinching(app: &mut PhotocraftApp, ctx: &egui::Context) -> bool {
+    if !active(app, ctx) {
+        return false;
+    }
+    let (touching, multi, now) = ctx.input(|i| (i.any_touches(), i.multi_touch().is_some(), i.time));
+    let mut guard: Guard = ctx.data(|d| d.get_temp(guard_id())).unwrap_or_default();
+    if !touching {
+        // The frame the fingers lift is still the pinch's: its release must not reach the tool as a click.
+        let held = guard.latched;
+        ctx.data_mut(|d| d.insert_temp(guard_id(), Guard::default()));
+        return held;
+    }
+    let since = *guard.since.get_or_insert(now);
+    if multi && !guard.latched {
+        guard.latched = true;
+        if now - since <= QUICK_SECS {
+            pinch_started(app, ctx);
+        }
+    }
+    ctx.data_mut(|d| d.insert_temp(guard_id(), guard));
+    guard.latched
+}
+
+/// A second finger landed on the picture: what the first one started is dropped as if it never happened, and the tool
+/// gets nothing until every finger has lifted — the lift's own release included, so the end of a pinch never clicks.
+///
+/// A pinch's second finger usually lands soon after the first, while the first has barely painted; a gesture that was
+/// already under way when the fingers came (a long stroke, or a canvas tool's own gesture) is kept and simply gets no
+/// more input. The cancel goes through `tool_changed`, the canvas tools' one cancel path.
+pub fn pinch_started(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    if app.virtual_mouse.is_on() {
+        // The pointer handles two fingers itself (`virtual_mouse`).
+        return;
+    }
+    if let Some(index) = app.session.active_index() {
+        let host = crate::canvas::document_display::CanvasHost::primary(app, index);
+        crate::canvas::tools::tool_changed(app, ctx, host);
+    }
+}
+
 /// Is a finger on the phone's screen? egui knows it has a touch screen once it has had a touch and keeps the knowledge.
 /// On one, a list row takes clicks only (`row_sense`): a drag there would take the swipe that scrolls the list.
 pub fn touch_screen(ctx: &egui::Context) -> bool {
