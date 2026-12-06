@@ -525,8 +525,9 @@ pub struct Services {
     pub screen_capture: Option<std::sync::Arc<dyn Fn() -> Box<dyn craft::color_ui::ui::CaptureSource> + Send + Sync>>,
     /// The file service the app's host answers file picks with (`HostBuilder::files`); `None` in tests that install none.
     pub files: Option<std::sync::Arc<dyn craft::host::Files>>,
-    /// The main-thread side of the native file panels, pumped by the app.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The main-thread side of the native file panels, pumped by the app. None on Android, where `craft-dialogs`
+    /// (and `rfd`, which it wraps) has no backend: the shell answers file picks itself.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
     pub file_panels: Option<craft::dialogs::service::FilePanels>,
     /// The opened settings store and what opening it reported; `None` in the web build.
     #[cfg(not(target_arch = "wasm32"))]
