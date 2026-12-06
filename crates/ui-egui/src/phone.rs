@@ -81,6 +81,19 @@ pub fn top_bar_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(top_bar_rect_id()))
 }
 
+/// Is a finger on the phone's screen? egui knows it has a touch screen once it has had a touch and keeps the knowledge.
+/// On one, a list row takes clicks only (`row_sense`): a drag there would take the swipe that scrolls the list.
+pub fn touch_screen(ctx: &egui::Context) -> bool {
+    ctx.input(|i| i.has_touch_screen())
+}
+
+/// Does `resp` ask for its second-tap action? With a mouse that is a double click. A phone's second tap often comes
+/// too late to count as one (egui allows 0.3 s between the two), so a press held down does the same job: egui reports
+/// a long press only for touches, so a mouse keeps the double click alone.
+pub fn held_or_double(resp: &egui::Response) -> bool {
+    resp.double_clicked() || resp.long_touched()
+}
+
 /// Whether a touch at `at` is on the picture: inside the canvas the frame laid out last, and not on a window that
 /// floats over it. The pointer takes a press only there; a touch on the bars, a sheet or a floating window is the
 /// screen's own.

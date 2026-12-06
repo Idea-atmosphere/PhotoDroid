@@ -579,7 +579,10 @@ fn letter_spot(ui: &mut egui::Ui, row: usize, tool: Tool, slot: egui::Rect, cx: 
             let shown = ui.interact(slot, ui.scope_id().with(("customize-toolbar-letter", row)), egui::Sense::click());
             let name = format!("{}: {text}", tl!("Keyboard Shortcut"));
             shown.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{name} {letter}")));
-            if shown.on_hover_text(tl!(LETTER_TIP)).double_clicked() {
+            // A double click opens the letter's editor; on a phone, where the second tap often comes too late to
+            // count as one, holding the row does the same job.
+            let shown = shown.on_hover_text(tl!(LETTER_TIP));
+            if crate::phone::held_or_double(&shown) {
                 cx.out.open = Some(tool);
             }
         }
