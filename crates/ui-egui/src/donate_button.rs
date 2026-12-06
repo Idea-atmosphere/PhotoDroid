@@ -1,7 +1,10 @@
 //! Phone settings Donate button: a gradient capsule and a gently beating heart, and the donation dialog it opens
 //! (the addresses a donation can go to, each with a copy button). No network access or payment data is involved.
 
-use egui::{Color32, CornerRadius, Frame, Margin, Mesh, Pos2, Response, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Mesh, Pos2, Response, RichText, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+
+use crate::PhotocraftApp;
+use crate::theme;
 
 /// Both hearts use the same embedded, anti-aliased SVG rather than a concave triangle fan.
 pub(crate) fn paint_heart(ui: &Ui, center: Pos2, size: f32) {
@@ -179,6 +182,17 @@ const DONATION_ADDRESSES: &[DonationAddress] = &[
         address: "0x272c9eE3b77da2619cA374f771E867268021c756",
     },
 ];
+
+fn is_set(ctx: &egui::Context, id: egui::Id) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false)
+}
+
+fn set_flag(ctx: &egui::Context, id: egui::Id, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(id, on));
+}
+
+/// The phone's normal touch target.
+const TOUCH: f32 = 44.0;
 
 pub(crate) fn donate_open_id() -> egui::Id {
     egui::Id::unique("phone-donate-open")
