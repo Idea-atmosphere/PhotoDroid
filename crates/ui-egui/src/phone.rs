@@ -235,9 +235,12 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .bottom(Slot::new(TOOL_STRIP_SLOT).size(SlotSize::OptionsBar).visible(!home), |_| None, |ui, _cx, app| {
             tool_strip(app, ui);
         })
-        // The keyboard sits at the foot of the screen, under the strip: it is the last band before the picture.
+        // The keyboard sits at the foot of the screen, under the strip: it is the last band before the picture. A
+        // dialog over the screen dims it, so the keys are drawn again above the dimming, where they can still be read
+        // and pressed.
         .bottom(Slot::new(KEYS_SLOT).size(SlotSize::Content).visible(keys_on), |_| None, |ui, _cx, app| {
-            crate::virtual_input::panel(app, ui, false);
+            let covered = !app.framework.dialogs.stack().is_empty();
+            crate::virtual_input::panel(app, ui, covered);
         })
         .body(|ui, cx, app| {
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.
