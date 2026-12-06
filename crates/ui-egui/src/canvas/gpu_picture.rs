@@ -145,7 +145,13 @@ impl GpuPicture {
         AppPaint::new(move |cx, view: CanvasView| {
             let key = if n == 0 { self.params.view_key } else { egui::Id::unique((self.params.view_key, "copy", n)).value() };
             n += 1;
-            crate::gpu_canvas::GpuCanvas::paint(&cx.painter, view.rect, ViewParams { view_key: key, ..self.params(&view) });
+            let params = ViewParams { view_key: key, ..self.params(&view) };
+            // A GPU draw cannot be scaled like a shape, so the loupe paints this same view again at its own scale: the
+            // document's first draw is the one it copies.
+            if n == 1 {
+                crate::virtual_mouse::record_loupe_gpu_for_paint(&cx.painter, view.rect, params);
+            }
+            crate::gpu_canvas::GpuCanvas::paint(&cx.painter, view.rect, params);
         })
     }
 }

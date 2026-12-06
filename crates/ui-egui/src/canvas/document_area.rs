@@ -258,9 +258,13 @@ fn document(app: &mut PhotocraftApp, ui: &mut egui::Ui, rect: Rect) {
     }
     let view = app.ui.views[idx].clone();
     let primary = app.session.active_index() == Some(idx);
+    // The phone's loupe copies this pass's canvas commands, so it starts tracking the layer right before the canvas
+    // draws into it and stops right after: they are the commands the loupe replays, enlarged.
+    let loupe = crate::virtual_mouse::begin_loupe_capture(ui.ctx(), ui.painter(), app.virtual_mouse.active_loupe_point(ui.ctx(), rect));
     // While the active document floats, a press on the main canvas activates the document it shows: the canvas
     // output reports the press, the app activates (as `SplitViews` reports `activated`).
     let (_, output) = canvas_view(app, ui, CanvasHost::main(idx), rect, view, primary);
+    crate::virtual_mouse::finish_loupe_capture(ui.ctx(), ui.painter(), loupe);
     if idx != active && matches!(output.press.phase, PressPhase::Down { .. }) {
         app.session.set_active(idx);
     }

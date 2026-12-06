@@ -651,10 +651,18 @@ struct LoupeFrame {
 
 fn loupe_frame_id() -> Id { Id::unique("virtual-mouse-loupe-frame") }
 fn loupe_gpu_id() -> Id { Id::unique("virtual-mouse-loupe-gpu") }
+fn loupe_capture_id() -> Id { Id::unique("virtual-mouse-loupe-capture") }
 
 /// Start tracking this canvas layer only when a finger actually needs the loupe.
 pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, point: Option<Pos2>) -> Option<(usize, Pos2)> {
-    ctx.data_mut(|d| { d.remove::<std::sync::Arc<LoupeFrame>>(loupe_frame_id()); d.remove::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id()); });
+    ctx.data_mut(|d| {
+        d.remove::<std::sync::Arc<LoupeFrame>>(loupe_frame_id());
+        d.remove::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id());
+        match point {
+            Some(p) => d.insert_temp(loupe_capture_id(), (0usize, p)),
+            None => d.remove::<(usize, Pos2)>(loupe_capture_id()),
+        }
+    });
     point.map(|p| {
         let count = ctx.graphics(|g| g.get(painter.layer_id()).map_or(0, |list| list.all_entries().len()));
         (count, p)
@@ -664,6 +672,16 @@ pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, 
 /// The GPU canvas uses a custom callback which cannot be scaled like ordinary egui shapes.
 pub(crate) fn record_loupe_gpu(ctx: &egui::Context, rect: Rect, params: crate::gpu_canvas::ViewParams) {
     ctx.data_mut(|d| d.insert_temp(loupe_gpu_id(), (rect, params)));
+}
+
+/// Records the document's GPU draw while the loupe is watching the canvas, so the loupe can paint that same view
+/// again at its own scale. A pass with the magnifier off records nothing.
+pub(crate) fn record_loupe_gpu_for_paint(painter: &egui::Painter, rect: Rect, params: crate::gpu_canvas::ViewParams) {
+    let ctx = painter.ctx();
+    // `begin_loupe_capture` records a point only while the loupe is on, so the record is the whole signal.
+    if ctx.data(|d| d.get_temp::<(usize, Pos2)>(loupe_capture_id())).is_some() {
+        record_loupe_gpu(ctx, rect, params);
+    }
 }
 
 /// Custom GPU callbacks have their own coordinate system and cannot be replayed by egui's
