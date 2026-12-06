@@ -27,10 +27,10 @@
 //! instead of all at once. The top bar's three toggles for the mouse, the magnifier and the keyboard come with them.
 
 use craft::behavior::overlay::Side;
-use craft::build::IconId;
+use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::{Bind, Props as _, Show as _};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Row;
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
@@ -222,10 +222,13 @@ fn command_button(ui: &mut egui::Ui, icon: &'static str, enabled: bool, label: &
 /// same slots and the same remembered tools as the desktop rail, so both show the same tools in the same order and a
 /// tool picked in one is the tool both show.
 fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-    // `panels::toolbar::rail` is the desktop palette's own builder: one reading of the slots and of the tools the rail
-    // remembers, so the two never fall out of step. The strip has no room for the palette's footer (the colour chips
-    // and the drawer's button), and it opens its flyouts over the picture, which is what a phone shows.
-    let out = panels::toolbar::rail(app, Side::End).show_rail(ui, |_, _| {});
+    // The strip reads the slots and the tools the rail remembers the way the desktop palette does, so the two never
+    // fall out of step. It has no room for the palette's footer (the colour chips and the drawer's button), and its
+    // flyouts open over the picture, which is what a phone shows.
+    let (slots, extras) = (app.toolbar_slots.get(&app.session.prefs), app.toolbar_slots.extras(&app.session.prefs));
+    let remembered = app.toolbar_slots.remembered(panels::toolbar::last_used(&slots, &extras, &app.ui.group_tools));
+    let current = app.ui.tool;
+    let out = ToolRail::new(Label::Empty, &slots, &current, &remembered).extras(&extras).opens(Side::End).show_rail(ui, |_, _| {});
     // A click reports the tool its command already ran; the report still keeps the tool's own memory, as the desktop
     // rail's does.
     if let Some(tool) = out.select {
@@ -385,6 +388,8 @@ fn here() -> Target {
 /// does.
 fn run(app: &mut PhotocraftApp, id: &str, params: Value) {
     if let Err(reason) = app.run(id, params) {
-        app.ui.status = Some(reason);
+        // A refusal shows in the status line, the way every other refusal does.
+        app.ui.status = reason;
+        app.ui.status_error = true;
     }
 }
