@@ -31,7 +31,8 @@ use craft::behavior::IconId;
 use craft::menu::{ItemKind, MenuBar, Node, Platforms};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
 use craft::ui::contract::{Bind, Props as _, Show as _};
-use craft::ui::dialog::{ButtonPlace, Dialog, DialogRole, FooterButton};
+use craft::ui::dialog::{ButtonPlace, Dialog};
+use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::layout_components::Row;
 use craft::ui::rails::ToolRail;
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
@@ -122,7 +123,7 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .window_title(window_title)
         .screen_mode(Bind::bound(&mut mode))
         .options_place(Bind::given(OptionsBarPlace::new(true, false, None)))
-        .title_bar(|_| Some(panels::region_versions::title_bar(app)), |ui, _cx, app| {
+        .title_bar(|app| Some(panels::region_versions::title_bar(app)), |ui, _cx, app| {
             asked = top_bar(app, ui, sheet);
         })
         .options_bar(!home, |app| Some(panels::region_versions::options_bar(app)), |ui, _cx, app| {
@@ -325,7 +326,9 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         Node::Heading(text) => {
                             ui.label(text.as_str());
                         }
-                        Node::Separator => ui.separator(),
+                        Node::Separator => {
+                            ui.separator();
+                        }
                         // The AppKit items (Services, Zoom, …) belong to macOS; a phone never sees one.
                         Node::Standard { .. } => {}
                     }

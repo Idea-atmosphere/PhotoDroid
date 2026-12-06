@@ -92,7 +92,8 @@ jobs:
       - name: Type-check the UI crate
         shell: bash
         run: |
-          cargo check -p photocraft-ui-egui --lib --profile test >> "$RUNNER_TEMP/check-ui.log" 2>&1 || {
+          # Short messages: the log's error lines go into an annotation, which has a size limit.
+          cargo check -p photocraft-ui-egui --lib --profile test --message-format=short > "$RUNNER_TEMP/check-ui.log" 2>&1 || {
             cat "$RUNNER_TEMP/check-ui.log"
             bash .github/scripts/report-failure.sh "The UI crate does not compile" "$RUNNER_TEMP/check-ui.log"
             exit 1

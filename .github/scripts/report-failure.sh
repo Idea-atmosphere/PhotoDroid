@@ -15,7 +15,13 @@ escape() {
   sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{ print; print "%0A" }' | tr -d '\n'
 }
 
-errors=$(grep -E "(^|: )error(\[|:)" "$log" | head -n 25 | escape | head -c 3500)
+# Each error with the location line under it (`  --> file:line`), so one round trip names every
+# error and where it is. Lines that are not an error or a location are dropped.
+errors=$(awk '
+  /(^|: )error(\[|:)/ { print; want = 1; next }
+  want && /--> / { print; want = 0; next }
+  { want = 0 }
+' "$log" | head -n 60 | escape | head -c 6000)
 if [ -n "$errors" ]; then
   message=$errors
 else
