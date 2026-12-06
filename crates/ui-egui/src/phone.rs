@@ -57,6 +57,8 @@ use crate::{PhotocraftApp, panels};
 pub const PHONE_MAX_SIDE: f32 = 600.0;
 /// The key of the tool strip's slot.
 const TOOL_STRIP_SLOT: SlotKey = "phone-tools";
+/// The key of the virtual keyboard's slot, at the foot of the screen under the strip.
+const KEYS_SLOT: SlotKey = "phone-keys";
 
 /// Does a window of this size get the phone layout? Its shorter side must be under [`PHONE_MAX_SIDE`], in either
 /// orientation. The window's own size is what counts, system bars included, not the room the safe area leaves.
@@ -136,6 +138,9 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let home = app.home_screen_up();
     let window_title = panels::title_bar::window_title(app);
     let sheet = app.ui.phone.sheet;
+    let keys_on = app.virtual_input.keyboard_on();
+    // The system keyboard is asked away from (or back to) a text field, and the keys' script font is loaded once.
+    crate::virtual_input::logic(app, &ui.ctx().clone());
     // The shell binds a copy of the mode, since `show` takes the app too; the copy goes back after the pass.
     let mut mode = app.ui.view.screen_mode;
     let mut asked = TopBar::default();
@@ -151,6 +156,10 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         })
         .bottom(Slot::new(TOOL_STRIP_SLOT).size(SlotSize::OptionsBar).visible(!home), |_| None, |ui, _cx, app| {
             tool_strip(app, ui);
+        })
+        // The keyboard sits at the foot of the screen, under the strip: it is the last band before the picture.
+        .bottom(Slot::new(KEYS_SLOT).size(SlotSize::Content).visible(keys_on), |_| None, |ui, _cx, app| {
+            crate::virtual_input::panel(app, ui, false);
         })
         .body(|ui, cx, app| {
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.
@@ -174,6 +183,8 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if let Some(id) = asked.run {
         run(app, id, json!({}));
     }
+    // The pointer and its loupe are over the picture, under the sheets.
+    app.virtual_mouse.overlay(&ui.ctx().clone());
     // The sheets are over the picture.
     match app.ui.phone.sheet {
         Sheet::Menu if !home => menu_sheet(app, ui),
