@@ -179,19 +179,29 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
     let mut asked = TopBar::default();
     let (can_undo, can_redo) = (crate::menus::is_enabled(app, "edit.undo"), crate::menus::is_enabled(app, "edit.redo"));
+    let (mouse_on, lens_on, keys_on) = (app.virtual_mouse.is_on(), app.virtual_mouse.magnifier_on(), app.virtual_input.keyboard_on());
     let mut menus = false;
     let mut settings = false;
+    let mut donate = false;
     let mut undo = false;
     let mut redo = false;
+    let mut mouse = false;
+    let mut lens = false;
+    let mut keys = false;
     let mut panels = false;
     let out = TitleBar::new().show_titled(
         ui,
         Title::new(String::new()),
         |ui, _cx| {
+            // The old bar's order: menus, settings, the donation button, undo, redo, then the four toggles.
             menus = toggle_button(ui, "menu", sheet == Sheet::Menu, t("Menus"));
             settings = toggle_button(ui, "settings", false, t("Phone settings"));
+            donate = crate::donate_button::button(ui).clicked();
             undo = command_button(ui, "undo-2", can_undo, t("Undo"));
             redo = command_button(ui, "redo-2", can_redo, t("Redo"));
+            mouse = toggle_button(ui, "mouse-pointer-2", mouse_on, t("Virtual mouse"));
+            lens = toggle_button(ui, "search", lens_on, t("Magnifier"));
+            keys = toggle_button(ui, "keyboard", keys_on, t("Virtual keyboard"));
             panels = toggle_button(ui, "layers", sheet == Sheet::Panels, t("Panels"));
         },
         |_, _| {},
@@ -203,11 +213,26 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
         // The phone's settings are the desktop's Preferences, on their General page.
         asked.run = Some("edit.preferences.general");
     }
+    // The donation dialog is app state, not a command: `mobile.rs`'s `donate_dialog` opens it from a flag. Until that
+    // dialog is ported the button holds its place in the bar and asks for nothing.
+    let _ = donate;
     if undo {
         asked.run = Some("edit.undo");
     }
     if redo {
         asked.run = Some("edit.redo");
+    }
+    if mouse {
+        // The canvas the pointer works over: the picture's own rect, as the old bar took it.
+        let canvas = app.last_canvas_rect;
+        app.virtual_mouse.toggle(canvas);
+    }
+    if lens {
+        let canvas = app.last_canvas_rect;
+        app.virtual_mouse.toggle_magnifier(canvas);
+    }
+    if keys {
+        app.virtual_input.toggle_keyboard();
     }
     if panels {
         asked.sheet = Some(sheet.toggled(Sheet::Panels));

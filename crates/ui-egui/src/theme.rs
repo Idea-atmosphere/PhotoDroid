@@ -993,6 +993,11 @@ fn ui_fonts(ctx: &egui::Context, ui_language: &str) -> UiFonts<'static> {
     if let Some(served) = crate::served_fonts::served(ctx) {
         fonts = fonts.served_faces(&served.faces).fetcher(served.fetcher);
     }
+    // A script's face the virtual keyboard read off the device is in every family, after the build's own faces: it
+    // only has to draw the characters the others lack.
+    for (name, data) in crate::cjk_fonts::added_faces() {
+        fonts = fonts.app_face(&name, Arc::unwrap_or_clone(data), &[proportional.clone(), monospace.clone()]);
+    }
     let fonts = faces.into_iter().fold(fonts, |fonts, (name, data, families)| fonts.app_face(&name, data, &families));
     crate::served_fonts::append_loaded(ctx, fonts, ui_language)
 }

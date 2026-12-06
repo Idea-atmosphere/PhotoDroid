@@ -37,6 +37,31 @@ pub fn os_locale() -> Option<&'static str> {
     photocraft_text::cjk::ui_locale()
 }
 
+/// The bytes a face loaded after startup keeps, keyed by the name the keyboard gives it: a script's font read off the
+/// device (the Arabic face a phone's virtual keyboard types with) has to outlive the frame that read it, and the stack
+/// rebuilds from these on every install.
+fn extra_faces() -> &'static std::sync::Mutex<Vec<(String, Arc<egui::FontData>)>> {
+    static EXTRA: std::sync::OnceLock<std::sync::Mutex<Vec<(String, Arc<egui::FontData>)>>> = std::sync::OnceLock::new();
+    EXTRA.get_or_init(|| std::sync::Mutex::new(Vec::new()))
+}
+
+/// Adds `data` as the face `name` and installs the font stack again, so the face reaches every family: what the
+/// virtual keyboard does when it first needs a script the build's faces do not cover. A face whose name is already
+/// loaded is replaced, and installing twice is cheap.
+pub fn add_face(ctx: &egui::Context, name: &str, data: egui::FontData) {
+    {
+        let mut extra = extra_faces().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        extra.retain(|(kept, _)| kept != name);
+        extra.push((name.to_owned(), Arc::new(data)));
+    }
+    crate::theme::install_fonts(ctx);
+}
+
+/// The faces [`add_face`] added, for [`crate::theme`] to put in the stack it builds.
+pub(crate) fn added_faces() -> Vec<(String, Arc<egui::FontData>)> {
+    extra_faces().lock().map(|extra| extra.clone()).unwrap_or_default()
+}
+
 /// The loader that registers an installed system font the first time text needs a script no installed face covers.
 /// Nothing is read on the web, whose candidates are none.
 pub fn on_demand_fonts(ui_language: &str) -> OnDemandFonts {

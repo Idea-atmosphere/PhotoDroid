@@ -56,6 +56,9 @@ pub mod menu_catalog;
 pub mod menus;
 mod modifier_keys;
 pub mod phone;
+pub mod virtual_input;
+pub mod virtual_mouse;
+mod donate_button;
 pub mod monitor_status;
 pub mod notices;
 pub mod os_window;
@@ -326,6 +329,10 @@ pub struct PhotocraftApp {
     /// off. `phone::active` still checks the window's size, so a phone's window keeps the layout in either
     /// orientation and a tablet's wide window gets the desktop chrome.
     pub phone_layout: bool,
+    /// The phone's virtual mouse: a pointer a finger moves like a touchpad's, and the loupe it shows.
+    pub virtual_mouse: virtual_mouse::VirtualMouse,
+    /// The phone's own keyboard, drawn over the canvas: the keys a touch screen has no hardware for.
+    pub virtual_input: virtual_input::VirtualInput,
     /// Canvas caches per (document, display): CPU textures hold monitor values; the GPU
     /// canvas state is shared (`canvas::GPU_OUTPUT`).
     canvases: HashMap<(DocId, u32), canvas::CanvasCache>,

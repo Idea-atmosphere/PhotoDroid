@@ -389,7 +389,7 @@ fn load_script_font(ctx: &egui::Context) {
     }
     ctx.data_mut(|d| d.insert_temp(id, true));
     if let Some(bytes) = script_font_bytes() {
-        crate::cjk_fonts::add_to_all_families(ctx, "system-arabic".to_string(), egui::FontData::from_owned(bytes));
+        crate::cjk_fonts::add_face(ctx, "system-arabic", egui::FontData::from_owned(bytes));
         ctx.request_repaint();
     }
 }

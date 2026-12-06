@@ -646,7 +646,7 @@ struct LoupeFrame {
     point: Pos2,
     sample: Rect,
     shapes: Vec<egui::epaint::ClippedShape>,
-    gpu: Option<(Rect, crate::gpu_canvas::ViewParams)>,
+    gpu: Option<(Rect, crate::canvas::gpu_canvas::ViewParams)>,
 }
 
 fn loupe_frame_id() -> Id { Id::unique("virtual-mouse-loupe-frame") }
@@ -654,7 +654,7 @@ fn loupe_gpu_id() -> Id { Id::unique("virtual-mouse-loupe-gpu") }
 
 /// Start tracking this canvas layer only when a finger actually needs the loupe.
 pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, point: Option<Pos2>) -> Option<(usize, Pos2)> {
-    ctx.data_mut(|d| { d.remove::<std::sync::Arc<LoupeFrame>>(loupe_frame_id()); d.remove::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id()); });
+    ctx.data_mut(|d| { d.remove::<std::sync::Arc<LoupeFrame>>(loupe_frame_id()); d.remove::<(Rect, crate::canvas::gpu_canvas::ViewParams)>(loupe_gpu_id()); });
     point.map(|p| {
         let count = ctx.graphics(|g| g.get(painter.layer_id()).map_or(0, |list| list.all_entries().len()));
         (count, p)
@@ -662,7 +662,7 @@ pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, 
 }
 
 /// The GPU canvas uses a custom callback which cannot be scaled like ordinary egui shapes.
-pub(crate) fn record_loupe_gpu(ctx: &egui::Context, rect: Rect, params: crate::gpu_canvas::ViewParams) {
+pub(crate) fn record_loupe_gpu(ctx: &egui::Context, rect: Rect, params: crate::canvas::gpu_canvas::ViewParams) {
     ctx.data_mut(|d| d.insert_temp(loupe_gpu_id(), (rect, params)));
 }
 
@@ -690,7 +690,7 @@ pub(crate) fn finish_loupe_capture(ctx: &egui::Context, painter: &egui::Painter,
             .filter_map(|clipped| without_callbacks(clipped.shape.clone()).map(|shape| egui::epaint::ClippedShape { shape, ..clipped.clone() }))
             .collect()).unwrap_or_default()
     });
-    let gpu = ctx.data(|d| d.get_temp::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id()));
+    let gpu = ctx.data(|d| d.get_temp::<(Rect, crate::canvas::gpu_canvas::ViewParams)>(loupe_gpu_id()));
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(loupe_frame_id(), std::sync::Arc::new(LoupeFrame { pass, point, sample, shapes, gpu })));
 }
@@ -701,13 +701,12 @@ pub(crate) fn captured_loupe_shapes(ctx: &egui::Context) -> Vec<egui::epaint::Cl
         .map_or_else(Vec::new, |frame| frame.shapes.clone())
 }
 
-fn loupe_gpu_params(mut params: crate::gpu_canvas::ViewParams, canvas: Rect, point: Pos2) -> crate::gpu_canvas::ViewParams {
+fn loupe_gpu_params(mut params: crate::canvas::gpu_canvas::ViewParams, canvas: Rect, point: Pos2) -> crate::canvas::gpu_canvas::ViewParams {
     let offset = (point - canvas.center()) / params.zoom;
     let (sin, cos) = params.rotation.sin_cos();
     params.center[0] += offset.x * cos + offset.y * sin;
     params.center[1] += -offset.x * sin + offset.y * cos;
     params.zoom *= MAGNIFY;
-    params.shadow = false;
     params.view_key = Id::unique(("virtual-mouse-loupe", params.view_key)).value();
     params
 }
@@ -715,13 +714,13 @@ fn loupe_gpu_params(mut params: crate::gpu_canvas::ViewParams, canvas: Rect, poi
 /// Replay the same canvas and tool overlays at loupe scale, keeping their original clips.
 fn draw_loupe_frame(ctx: &egui::Context, frame: &LoupeFrame) {
     let screen = ctx.viewport_rect();
-    let top = crate::mobile::top_bar_rect(ctx).map_or(screen.top(), |r| r.bottom());
+    let top = crate::phone::top_bar_rect(ctx).map_or(screen.top(), |r| r.bottom());
     let loupe = loupe_rect(screen, top, frame.point);
     let painter = ctx.layer_painter(LayerId::new(Order::Debug, Id::unique("virtual-mouse-loupe")));
     painter.rect_filled(loupe, 8.0, Color32::WHITE);
     if let Some((canvas, params)) = frame.gpu {
         let clipped = painter.with_clip_rect(loupe);
-        crate::gpu_canvas::GpuCanvas::paint(&clipped, loupe, loupe_gpu_params(params, canvas, frame.point));
+        crate::canvas::gpu_canvas::GpuCanvas::paint(&clipped, loupe, loupe_gpu_params(params, canvas, frame.point));
     }
     let transform = egui::emath::TSTransform::new(loupe.min.to_vec2() - frame.sample.min.to_vec2() * MAGNIFY, MAGNIFY);
     for clipped in &frame.shapes {
