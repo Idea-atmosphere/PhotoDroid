@@ -149,7 +149,7 @@ jobs:
   # layer's rebuild.
   apk:
     name: Build the arm64 APK
-    if: false && !contains(github.event.head_commit.message, '[skip android-ci]')
+    if: ${{ !contains(github.event.head_commit.message, '[skip android-ci]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     permissions:
