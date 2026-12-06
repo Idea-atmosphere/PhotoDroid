@@ -165,16 +165,28 @@ does not rediscover it.
    `craft::menu::layout(&source, Target::Linux, &options)` drops the AppKit and Win32 rows and tidies the submenus they
    empty; the pages read that laid-out bar, not `MenuModel::source()`. Still open: the search field, which reuses
    `SearchIndex` + `rank`, and `menus::bar::help_entries` for Help.
-5. **Keyboard band** — not started. `virtual_input` has to come back into the build first (it is not a module of the
-   crate at this commit), then its drawing is ported onto the frame's own body seam; PR #36's IME semantics are the
-   specification.
-6. **Touch layer** — not started. `gestures_on`, `held_or_double`, and no `row_sense` of our own: craft's list rows
+5. **Keyboard band — done for the drawing and the IME.** `virtual_input` is a module of the crate again and the app
+   carries its state; the keys take a bottom slot of their own under the tool strip, as tall as their content and shown
+   only while the keyboard is on, and `virtual_input::logic` runs with the frame (the system keyboard asked away from a
+   text field, the Persian face loaded once). The keyboard's script font goes through the new `cjk_fonts::add_face`,
+   which keeps the bytes and installs the font stack again so the face reaches every family.
+   *Learned:* the old `cjk_fonts::add_to_all_families` is gone; `SlotSize::Content` is the slot size that grows with
+   its content. Still open: the modal/floating copy of the keys over a dialog (`mobile.rs:2565`) and the panel's own
+   `covered` handling.
+6. **Virtual mouse and loupe — done for the state, the drawing and the capture.** `virtual_mouse` is a module again; the
+   pointer and the loupe draw over the picture, under the sheets; the document area brackets its canvas pass with
+   `begin_loupe_capture`/`finish_loupe_capture`, and the GPU picture records its first draw through
+   `record_loupe_gpu_for_paint`, so the loupe repaints that view at its own scale (a callback cannot be transformed like
+   a shape). `icons::paint` and `icons::cursor` draw the key and pointer glyphs through the framework's `paint_icon`.
+   *Learned:* `ViewParams` no longer carries `shadow`, `pixel_grid` or `offset`; `crate::gpu_canvas` still resolves
+   through the `lib.rs` re-export of `canvas::gpu_canvas`. Still open: `set_covered` while a dialog or a sheet is up,
+   the pointer's own floating buttons (`mobile.rs`'s `mouse_bar`), and the raw-input hook that queues the pointer's
+   events.
+7. **Touch layer** — not started. `gestures_on`, `held_or_double`, and no `row_sense` of our own: craft's list rows
    already sense `Sense::CLICK` alone and take `Sense::DRAG` only on an explicit drag handle
    (`ui-widgets/src/list/row/show.rs:330`), and the text editor picks click-only on a touch screen
    (`ui-contract/runtime/egui/text_edit.rs:448`). What is left is `held_or_double` for long-press double clicks and
    `ToolHost::cancel` for pinches.
-7. **Virtual mouse and loupe** — not started. Rects from `ShellRegions`; the two toggles then go back into the top bar,
-   where `mobile.rs`'s `top_bar` had them (`:340-395`).
 8. **Donation button** — not started. `donate_button.rs` is not a module of the crate either; when it is, its button
    joins the top bar between the phone settings and undo, and the dialog it opens is the one the desktop shows.
 9. **Shell back in the workspace** — rebase `shell.rs` (which sets `phone_layout = true` at `:66`), re-enable the APK

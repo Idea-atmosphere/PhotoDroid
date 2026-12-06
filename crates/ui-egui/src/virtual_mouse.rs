@@ -718,6 +718,7 @@ pub(crate) fn finish_loupe_capture(ctx: &egui::Context, painter: &egui::Painter,
 }
 
 #[cfg(test)]
+#[allow(dead_code)] // the loupe's shape replay is asserted by the tests that read it
 pub(crate) fn captured_loupe_shapes(ctx: &egui::Context) -> Vec<egui::epaint::ClippedShape> {
     ctx.data(|d| d.get_temp::<std::sync::Arc<LoupeFrame>>(loupe_frame_id()))
         .map_or_else(Vec::new, |frame| frame.shapes.clone())

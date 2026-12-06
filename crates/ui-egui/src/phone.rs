@@ -183,7 +183,10 @@ pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if let Some(id) = asked.run {
         run(app, id, json!({}));
     }
-    // The pointer and its loupe are over the picture, under the sheets.
+    // The pointer and its loupe are over the picture, under the sheets. A sheet, a dialog or the menus cover the
+    // picture, and a covered pointer presses nothing: it lets its button go where it was, as the old layout had it.
+    let covered = app.ui.phone.sheet != Sheet::Closed || !app.ui.dialogs.is_empty();
+    app.virtual_mouse.set_covered(covered);
     app.virtual_mouse.overlay(&ui.ctx().clone());
     // The sheets are over the picture.
     match app.ui.phone.sheet {
