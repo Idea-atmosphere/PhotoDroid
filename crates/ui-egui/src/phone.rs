@@ -81,6 +81,13 @@ pub fn top_bar_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(top_bar_rect_id()))
 }
 
+/// Whether a touch at `at` is on the picture: inside the canvas the frame laid out last, and not on a window that
+/// floats over it. The pointer takes a press only there; a touch on the bars, a sheet or a floating window is the
+/// screen's own.
+pub fn screen_is_canvas(app: &PhotocraftApp, at: egui::Pos2) -> bool {
+    app.last_canvas_rect.contains(at) && !app.ui.document_windows.floating.iter().any(|(_, rect)| rect.contains(at))
+}
+
 /// Which sheet is over the picture: none, the dock's groups, or the menus.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Sheet {

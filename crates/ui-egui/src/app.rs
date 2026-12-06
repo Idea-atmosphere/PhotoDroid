@@ -318,6 +318,17 @@ impl eframe::App for PhotocraftApp {
         // A pen held still is no touch screen's press-and-hold right click (stylus.rs).
         let pen_down = self.stylus.pen_contacts.observe(&raw_input.events);
         stylus::pen_hold_is_no_right_click(ctx, pen_down);
+        // The phone's pointer: a finger's touches on the canvas become the moves and clicks a mouse would send, and
+        // its own queued events go in with them. Off the phone the events pass through untouched.
+        if crate::phone::active(self, ctx) {
+            let canvas = self.last_canvas_rect;
+            let now = gpu_canvas::now_ms() / 1000.0;
+            let mods = raw_input.modifiers;
+            let events = std::mem::take(&mut raw_input.events);
+            let on_canvas = |at: egui::Pos2| crate::phone::screen_is_canvas(self, at);
+            let processed = self.virtual_mouse.process(events, canvas, now, mods, on_canvas);
+            raw_input.events = processed.events;
+        }
         // The OS's moves.
         let moves = raw_input.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_))).count();
         self.perf.stage.start(frame_start, moves);
