@@ -659,8 +659,12 @@ pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, 
         d.remove::<std::sync::Arc<LoupeFrame>>(loupe_frame_id());
         d.remove::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id());
         match point {
-            Some(p) => d.insert_temp(loupe_capture_id(), (0usize, p)),
-            None => d.remove::<(usize, Pos2)>(loupe_capture_id()),
+            Some(p) => {
+                d.insert_temp(loupe_capture_id(), (0usize, p));
+            }
+            None => {
+                d.remove::<(usize, Pos2)>(loupe_capture_id());
+            }
         }
     });
     point.map(|p| {
