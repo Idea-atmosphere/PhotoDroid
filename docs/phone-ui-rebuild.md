@@ -7,7 +7,8 @@ written against the old interface's internals and does not compile against this 
 declarations removed and the Android shell excluded from the workspace, so it is the **specification** for the
 rebuild, not the source.
 
-Everything below was read off craft-libs `c421832` (`/home/user/work/craft`) and this tree. It is a plan, not a port.
+Everything below was read off craft-libs `c421832` (`/home/user/work/craft`) and this tree. Steps 1-4 of §6 have since
+landed in `crates/ui-egui/src/phone.rs`; the rest is still a plan, and §6 records what each landed step learned.
 
 ## 1. What the phone layout must keep
 
@@ -136,19 +137,46 @@ toolbar show the same layout. A single-row phone strip is `show_rail` in a 56 pt
 
 ## 6. Order of work
 
-1. **Layout module** — the four bands over `AppShell`, calling the desktop's own `panels::title_bar` / `options_bar`
-   bodies where they fit, plus a phone top bar of `IconButton`s. Compile-only goal: the phone layout with no sheet,
-   no keyboard, gestures off.
-2. **Sheet** — `sections::Panel` over `registry::PANELS`, one group at a time, group icons on top; `side_sheet` rule
-   from the content rect.
-3. **Menu page** — `AppShell::page` listing `HelpEntry`s from `menus::bar::help_entries`, one level per page, back
-   button; the search field reuses `SearchIndex` + `rank`.
-4. **Keyboard band** — `virtual_input` on the new seams, PR #36's IME semantics baked in; `Services::soft_keyboard`
-   unchanged.
-5. **Touch layer** — `gestures_on`, `held_or_double`, and no `row_sense` of our own: craft's list rows already sense
-   `Sense::CLICK` alone and take `Sense::DRAG` only on an explicit drag handle (`ui-widgets/src/list/row/show.rs:330`),
-   and the text editor picks click-only on a touch screen (`ui-contract/runtime/egui/text_edit.rs:448`). What is left is
-   `held_or_double` for long-press double clicks and `ToolHost::cancel` for pinches.
-6. **Virtual mouse and loupe** — rects from `ShellRegions`.
-7. **Shell back in the workspace** — rebase `shell.rs`, re-enable the APK job, then the phone's own tests
-   (`mobile::`, `virtual_input::`, `virtual_mouse::`, the touch guards in `.github/workflows/android.yml`).
+Step 1 landed and compiles (`crates/ui-egui/src/phone.rs`, wired from `app/frame.rs`'s `ui_body` behind
+`PhotocraftApp::phone_layout`). The rest are still open, with what the port learned written beside them so the next step
+does not rediscover it.
+
+1. **Layout module — done.** The four bands over `AppShell`: the title slot holds the phone's top bar (menus, phone
+   settings, undo, redo, panels sheet), the options bar is docked at the bottom through
+   `OptionsBarPlace::new(true, false, None)`, a `bottom` slot under it holds the tool strip, and the body is the dock's
+   own `panel_docking::show`. The top bar is `TitleBar::show_titled` over `IconButton`s. It compiles and the CI job
+   `Check the UI crate` is green.
+   *Learned:* containers (`Dialog`, `Row`, `Panel`) need `craft::ui::contract::ShowContainer` in scope, not just `Show`;
+   `panels::toolbar::last_used` had to become `pub(crate)` for the strip to read the same remembered tools as the
+   desktop rail; a sheet opens and closes on `DialogOutput::closed` from the footer's Cancel button, since
+   `Dialog::new(..)` starts closed.
+2. **Tool strip — done.** `ToolRail` over `app.toolbar_slots`, drawn with `show_rail` and no footer: the same slots, the
+   same order, and the same remembered tool as the desktop palette, so a customized toolbar fits both.
+   *Learned:* `panels::toolbar::rail` is private and takes the slots itself, so the strip builds the rail from the same
+   three reads; `extras` is an `Arc<Tracked<…>>` and the rail takes it by reference.
+3. **Sheet — done for the dock.** One group of `SHEET_GROUPS` at a time, group icons on a `Row` above, each panel drawn
+   by `panel_docking::body` under a `sections::Panel` title.
+   *Learned:* the dialog's body may run twice (a costing run after the real one), so what the body draws is owned and
+   handed over once; anything the body answers lands in an `Rc<RefCell<…>>` the sheet reads after the pass.
+4. **Menu page — done for one level per page, over the model's menus.** The first page lists the menus; a later page the
+   level's items and submenus; Back returns a level. Every row runs its own command with its own parameters through
+   `PhotocraftApp::run`, and a refusal writes the status line.
+   *Learned:* the model's bar must be laid out for the phone's platform rather than filtered by hand —
+   `craft::menu::layout(&source, Target::Linux, &options)` drops the AppKit and Win32 rows and tidies the submenus they
+   empty; the pages read that laid-out bar, not `MenuModel::source()`. Still open: the search field, which reuses
+   `SearchIndex` + `rank`, and `menus::bar::help_entries` for Help.
+5. **Keyboard band** — not started. `virtual_input` has to come back into the build first (it is not a module of the
+   crate at this commit), then its drawing is ported onto the frame's own body seam; PR #36's IME semantics are the
+   specification.
+6. **Touch layer** — not started. `gestures_on`, `held_or_double`, and no `row_sense` of our own: craft's list rows
+   already sense `Sense::CLICK` alone and take `Sense::DRAG` only on an explicit drag handle
+   (`ui-widgets/src/list/row/show.rs:330`), and the text editor picks click-only on a touch screen
+   (`ui-contract/runtime/egui/text_edit.rs:448`). What is left is `held_or_double` for long-press double clicks and
+   `ToolHost::cancel` for pinches.
+7. **Virtual mouse and loupe** — not started. Rects from `ShellRegions`; the two toggles then go back into the top bar,
+   where `mobile.rs`'s `top_bar` had them (`:340-395`).
+8. **Donation button** — not started. `donate_button.rs` is not a module of the crate either; when it is, its button
+   joins the top bar between the phone settings and undo, and the dialog it opens is the one the desktop shows.
+9. **Shell back in the workspace** — rebase `shell.rs` (which sets `phone_layout = true` at `:66`), re-enable the APK
+   job (`if: false` today), then port the phone's own tests (`mobile::`, `virtual_input::`, `virtual_mouse::`, the touch
+   guards in `.github/workflows/android.yml`).

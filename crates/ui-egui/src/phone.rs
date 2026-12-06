@@ -24,7 +24,15 @@
 //! picture, the touch gestures, the virtual mouse and its loupe, the donation dialog, and the old sheet's own body.
 //! Each needs its state back on [`PhotocraftApp`] and its drawing ported onto the framework's components;
 //! `docs/phone-ui-rebuild.md` maps them and sets the order, so the old layout's capabilities arrive here one at a time
-//! instead of all at once. The top bar's three toggles for the mouse, the magnifier and the keyboard come with them.
+//! instead of all at once. The top bar's three toggles for the mouse, the magnifier and the keyboard come with them,
+//! as does the donation button between the phone settings and undo.
+//!
+//! # The menu sheet
+//!
+//! The sheet draws the menus the model has already laid out for [`here`]'s platform, one level per page. Its rows are
+//! owned copies handed to the dialog's body, and the body answers through a cell, because a dialog may run its body
+//! twice in one pass: once to cost itself and once for real. Anything a row runs goes through [`PhotocraftApp::run`],
+//! the same dispatch the desktop's rows use, so a command that refuses shows its reason in the status line.
 
 use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
@@ -249,37 +257,33 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 /// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
 /// the dock's own body for it, so the sheet and the desktop column never drift apart.
 fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-    let mut chosen = app.ui.phone.group.min(SHEET_GROUPS.len() - 1);
+    let chosen = app.ui.phone.group.min(SHEET_GROUPS.len() - 1);
     let (_, icon, name) = SHEET_GROUPS[chosen];
-    let close = t("Close").to_owned();
-    let mut closed = false;
+    // The group a press of this pass picks; the sheet shows the group it kept until then.
     let mut picked_group = chosen;
-    {
-        let out = Dialog::new(Label::from(name))
-            .title_icon(IconId::new(icon))
-            .button_place(ButtonPlace::Foot)
-            .buttons([FooterButton::new(close, DialogRole::Cancel)])
-            .show(ui, |ui, _cx| {
-                Row::new().show(ui, |ui, _cx| {
-                    for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
-                        if toggle_button(ui, icon, at == chosen, t(name)) {
-                            picked_group = at;
-                        }
-                    }
-                });
-                for id in SHEET_GROUPS[picked_group].0 {
-                    // The panel's own body, under the name the dock's column gives it.
-                    if let Some(entry) = panels::registry::entry(id) {
-                        Panel::new((entry.label)()).titled().show(ui, |ui, _cx| {
-                            crate::panels::panel_docking::body(app, ui, id);
-                        });
+    let out = Dialog::new(Label::from(name))
+        .title_icon(IconId::new(icon))
+        .button_place(ButtonPlace::Foot)
+        .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
+        .show(ui, |ui, _cx| {
+            Row::new().show(ui, |ui, _cx| {
+                for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
+                    if toggle_button(ui, icon, at == chosen, t(name)) {
+                        picked_group = at;
                     }
                 }
             });
-        closed = out.output.closed.is_some();
-    }
+            for id in SHEET_GROUPS[picked_group].0 {
+                // The panel's own body, under the name the dock's column gives it.
+                if let Some(entry) = panels::registry::entry(id) {
+                    Panel::new((entry.label)()).titled().show(ui, |ui, _cx| {
+                        crate::panels::panel_docking::body(app, ui, id);
+                    });
+                }
+            }
+        });
     app.ui.phone.group = picked_group;
-    if closed {
+    if out.output.closed.is_some() {
         app.ui.phone.sheet = Sheet::Closed;
     }
 }
