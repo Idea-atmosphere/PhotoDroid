@@ -24,8 +24,8 @@
 //! `mobile.rs`, `touch_guard.rs`, `phone_sheet_layout.rs` and `swipe_cadence.rs` stay in this crate unreferenced: they
 //! are the specification for the touch gestures, the old sheet's own body and the swipe that pages it.
 //! `docs/phone-ui-rebuild.md` maps them and sets the order. The pointer's own floating buttons (`mobile.rs`'s
-//! `mouse_bar`), the raw-input hook that queues the pointer's events, and the copy of the keys drawn over a dialog are
-//! the rest of it.
+//! `mouse_bar`) and the copy of the keys drawn over a dialog are the rest of it; the pointer's events already reach the
+//! frame, from `PhotocraftApp::raw_input_hook` while [`active`] holds.
 //!
 //! # The menu sheet
 //!
