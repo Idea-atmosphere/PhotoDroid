@@ -164,7 +164,7 @@ pub(crate) fn layout_sections(custom: &ToolbarCustomization) -> Vec<Vec<(usize, 
 
 /// The tool each slot, the Extra Tools slot included, shows when the current tool is not in it: the most recent tool of
 /// `group_tools` (most recent first) that the slot holds.
-fn last_used(slots: &[ToolSlot<Tool>], extras: &ToolSlot<Tool>, group_tools: &[Tool]) -> LastUsed<Tool> {
+pub(crate) fn last_used(slots: &[ToolSlot<Tool>], extras: &ToolSlot<Tool>, group_tools: &[Tool]) -> LastUsed<Tool> {
     let mut last = LastUsed::default();
     for slot in slots.iter().chain(std::iter::once(extras)) {
         if let Some(tool) = group_tools.iter().find(|tool| slot.tools.iter().any(|held| held.id == **tool)) {

@@ -26,13 +26,14 @@
 //! `docs/phone-ui-rebuild.md` maps them and sets the order, so the old layout's capabilities arrive here one at a time
 //! instead of all at once. The top bar's three toggles for the mouse, the magnifier and the keyboard come with them.
 
-use craft::behavior::overlay::Side;
 use craft::behavior::IconId;
+use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Row;
+use craft::ui::rails::ToolRail;
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton, Panel};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize, Title, TitleBar};
@@ -291,7 +292,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         // The model's own layout for the platform the phone reports, so the sheet lists what the desktop's Linux bar
         // lists: no AppKit or Win32 rows, and no submenu left empty by dropping one.
         let label = |text: &'static str| t(text).to_owned();
-        let keys = |chord: &craft::menu::Chord| craft::ui::runtime::commands::holder(app.ctx(), chord);
+        let keys = |chord: &craft::menu::Chord| craft::ui::runtime::commands::holder(&ctx, chord);
         let options = LayoutOptions::new(crate::native_menu::APP_NAME).label(&label).keys(&keys);
         let source = crate::menus::model(app, &ctx).source().clone();
         layout(&source, here(), &options).bar
@@ -343,7 +344,8 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             Node::Separator => {
                                 ui.separator();
                             }
-                            Node::Standard { .. } => {}
+                            // AppKit's own rows, which no phone has, and any node a later model adds.
+                            _ => {}
                         }
                     }
                 }
