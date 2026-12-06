@@ -326,8 +326,10 @@ impl eframe::App for PhotocraftApp {
             // The modifiers the keyboard holds: `RawInput` carries none of its own.
             let mods = ctx.input(|i| i.modifiers);
             let events = std::mem::take(&mut raw_input.events);
-            let on_canvas = |at: egui::Pos2| crate::phone::screen_is_canvas(self, at);
-            let processed = self.virtual_mouse.process(events, canvas, now, mods, on_canvas);
+            // The pointer is taken out for the pass: its `on_canvas` reads the app, which the mouse is a part of.
+            let mut mouse = std::mem::take(&mut self.virtual_mouse);
+            let processed = mouse.process(events, canvas, now, mods, |at| crate::phone::screen_is_canvas(self, at));
+            self.virtual_mouse = mouse;
             raw_input.events = processed.events;
         }
         // The OS's moves.
