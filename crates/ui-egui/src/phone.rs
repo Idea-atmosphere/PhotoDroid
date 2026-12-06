@@ -38,7 +38,6 @@ use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton, Panel};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize, Title, TitleBar};
 use serde_json::{Value, json};
-use std::sync::Once;
 
 use crate::i18n::t;
 use crate::state::Tool;
@@ -230,7 +229,7 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (slots, extras) = (app.toolbar_slots.get(&app.session.prefs), app.toolbar_slots.extras(&app.session.prefs));
     let remembered = app.toolbar_slots.remembered(panels::toolbar::last_used(&slots, &extras, &app.ui.group_tools));
     let current = app.ui.tool;
-    let out = ToolRail::new(Label::Empty, &slots, &current, &remembered).extras(Some(extras.as_ref())).opens(Side::End).show_rail(ui, |_, _| {});
+    let out = ToolRail::new(Label::Empty, &slots, &current, &remembered).extras(extras.as_ref()).opens(Side::End).show_rail(ui, |_, _| {});
     // A click reports the tool its command already ran; the report still keeps the tool's own memory, as the desktop
     // rail's does.
     if let Some(tool) = out.select {
@@ -305,11 +304,10 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut go: Option<Vec<String>> = None;
     let mut closed = false;
     // The bar's first page and the open level's rows, copied out and moved into the body: the dialog keeps its body
-    // for the pass, and a costing run must not be handed the rows a real run already took. A reader returns them once.
-    let titles: Once<Vec<String>> = Once::new();
-    let level: Once<Vec<Node>> = Once::new();
-    titles.set(bar.menus.iter().map(|menu| menu.title.clone()).collect());
-    level.set(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
+    // for the pass, and a costing run must not be handed the rows a real run already took. The body takes them once.
+    let mut titles: Option<Vec<String>> = Some(bar.menus.iter().map(|menu| menu.title.clone()).collect());
+    let mut level: Option<Vec<Node>> =
+        Some(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
     {
         let out = Dialog::new(title)
             .button_place(ButtonPlace::Foot)
