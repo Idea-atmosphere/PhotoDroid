@@ -32,7 +32,7 @@ pub const FOOTER_DELETE: &str = "trash";
 
 /// Paints `name`'s glyph in `color`, centred in `rect` and scaled to the smaller of its sides: the phone's keyboard
 /// keys draw with this, where a component's own `IconButton` would bring its surface with it.
-pub(crate) fn paint(ui: &egui::Ui, rect: egui::Rect, name: &str, color: egui::Color32) {
+pub(crate) fn paint(ui: &egui::Ui, rect: egui::Rect, name: &'static str, color: egui::Color32) {
     let env = craft::ui::runtime::env::Env::of(ui);
     let spec = IconSpec::svg(IconId::new(name)).data_color(DataColor::new(color));
     paint_icon(ui.painter(), &env.tokens, env.direction, rect, &spec);
@@ -40,7 +40,7 @@ pub(crate) fn paint(ui: &egui::Ui, rect: egui::Rect, name: &str, color: egui::Co
 
 /// Paints the pointer glyph `name` with its tip at `tip`, `side` points wide: the virtual mouse's arrow has to sit
 /// where its tip points rather than be centred in a cell, so the square is laid out from the tip.
-pub(crate) fn cursor(ctx: &egui::Context, name: &str, tip: egui::Pos2, side: f32) {
+pub(crate) fn cursor(ctx: &egui::Context, name: &'static str, tip: egui::Pos2, side: f32) {
     // The arrow's tip is a little in from the glyph's corner: the square is set back by that much.
     let rect = egui::Rect::from_min_size(tip - egui::vec2(side * 0.15, side * 0.12), egui::vec2(side, side));
     // The icon painter reads the scope it paints in, and a pointer is drawn from the context alone: a throwaway
