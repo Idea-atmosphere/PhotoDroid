@@ -14,10 +14,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use photocraft_codecs::{ChannelLayout, EncodeOptions, Image};
 use photocraft_doc::Document;
 use photocraft_format::RecoveryStore;
-use photocraft_ui_egui::{ExportSettings, FileDialogAnswer, FileDialogFn, FileDialogReply, FileDialogRequest, Inbox, Recoverable, Services};
+use craft::host::{FileError, Files, PickId, PickRequest, Picked, PendingPick, WriteIntent};
+use photocraft_ui_egui::{ExportSettings, Inbox, Recoverable, Services};
 
 use crate::platform;
 use crate::protocol;
@@ -83,8 +83,12 @@ pub struct Link {
     pub inbox: Inbox,
     messages: Arc<Mutex<Vec<Message>>>,
     picking: Arc<AtomicBool>,
-    /// A Save As dialog waiting for the system create-document picker, with the suggested name.
-    pending_save: Arc<Mutex<Option<(FileDialogReply, String)>>>,
+    /// A Save As pick waiting for the system create-document picker, with the suggested name and
+    /// the ticket its answer goes to.
+    pending_save: Arc<Mutex<Option<(u64, String)>>>,
+    /// The answers the picker gave, each under its ticket; `AndroidFiles::take_answer` drains them.
+    picked: Arc<Mutex<Vec<(u64, Picked)>>>,
+    next_pick: Arc<AtomicU64>,
     /// Display name -> content URI chosen in the Save As picker, so the write that follows the
     /// dialog (and later plain Saves of that name) go to the user's chosen location.
     save_targets: Arc<Mutex<HashMap<String, String>>>,
@@ -101,6 +105,8 @@ impl Link {
             messages: Arc::default(),
             picking: Arc::default(),
             pending_save: Arc::default(),
+            picked: Arc::default(),
+            next_pick: Arc::default(),
             save_targets: Arc::default(),
             keyboard: Arc::default(),
             diagnostic_worker: Arc::default(),
@@ -153,31 +159,31 @@ impl Link {
         self.save_targets.clone()
     }
 
-    /// Ask the activity for a create-document (Save As) picker; the dialog's reply is held
-    /// until the picker answers through [`Self::resolve_save_as`].
-    fn start_save_as(&self, reply: FileDialogReply, suggested: &str) {
+    /// Asks the activity for a create-document (Save As) picker; its answer arrives through
+    /// [`Self::resolve_save_as`] and goes to ticket `id`.
+    fn start_save_as(&self, id: u64, suggested: &str) {
         let name = protocol::file_name(suggested);
-        *locked(&self.pending_save) = Some((reply, name.clone()));
+        *locked(&self.pending_save) = Some((id, name.clone()));
         let argument = protocol::join_fields(&[&name, protocol::mime_type(&name)]);
         if let Err(e) = platform::call("save_as", &argument).and_then(|r| protocol::parse_reply(&r)) {
-            if let Some((reply, _)) = locked(&self.pending_save).take() {
-                reply.send(None);
+            if let Some((id, _)) = locked(&self.pending_save).take() {
+                locked(&self.picked).push((id, Picked::Cancelled));
             }
             self.notify(true, format!("The Save As picker could not be opened: {e}"));
         }
     }
 
-    /// The Save As picker answered: confirm the held dialog with the chosen name (recording
-    /// where writes of that name must go), or cancel it when the user backed out.
+    /// The Save As picker answered: answer ticket `id` with the chosen path (recording where writes
+    /// of that name go), or with a cancel when the user backed out.
     pub fn resolve_save_as(&self, name: String, uri: String) {
-        let Some((reply, suggested)) = locked(&self.pending_save).take() else { return };
+        let Some((id, suggested)) = locked(&self.pending_save).take() else { return };
         if uri.is_empty() {
-            reply.send(None);
+            locked(&self.picked).push((id, Picked::Cancelled));
             return;
         }
         let chosen = if name.is_empty() { suggested } else { protocol::file_name(&name) };
         locked(&self.save_targets).insert(chosen.clone(), uri);
-        reply.send(Some(FileDialogAnswer::SaveTo(chosen)));
+        locked(&self.picked).push((id, Picked::Saved { path: PathBuf::from(chosen), file_type: None }));
     }
 
     fn start_picker(&self) {
@@ -194,33 +200,157 @@ fn locked<T>(queue: &Mutex<T>) -> MutexGuard<'_, T> {
     queue.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The file dialog service (`Services::file_dialog`). Save has no dialog: the suggested name is
-/// used, in Projects or Output under Download/PhotoDroid. File › Open starts the system picker, and the files it picks come
-/// back through the inbox to be opened there, so the dialog is answered as cancelled at once. A
-/// command that reads one file (place, scripts, presets, notes) would otherwise open it as a new
-/// document, so it gets a message instead and is cancelled.
-fn file_dialog(link: Link) -> FileDialogFn {
-    Box::new(move |request: FileDialogRequest, _parent: Option<&eframe::Frame>, reply: FileDialogReply| match request {
-        FileDialogRequest::Save { suggested } => link.start_save_as(reply, &suggested),
-        FileDialogRequest::Open { multiple: true, .. } => {
-            link.start_picker();
-            reply.send(None);
+/// The file service the UI picks through (`Services::files`). The phone has no native panel
+/// (`craft-dialogs` wraps `rfd`, which has no Android backend), so a pick starts the system picker
+/// and its answer comes back here: Open through the activity's own picker into [`Link::inbox`], Save
+/// through the create-document picker (`Link::start_save_as`). Reads and writes go to the shares the
+/// activity hands over, which is where the save targets live.
+pub struct AndroidFiles {
+    link: Link,
+    /// Writes go through the same saver the export path uses, so a Save As target the user placed is
+    /// honoured and exports land in Projects/Output like every other write.
+    saver: SaverHandle,
+}
+
+impl AndroidFiles {
+    pub fn new(link: Link, saver: SaverHandle) -> Self {
+        Self { link, saver }
+    }
+
+    fn next_ticket(&self) -> u64 {
+        self.link.next_pick.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}
+
+impl Files for AndroidFiles {
+    fn pick(&self, request: PickRequest) -> PickId {
+        let id = self.next_ticket();
+        match request.kind {
+            craft::host::PickKind::Save => {
+                let suggested = suggested_name(&request);
+                self.link.start_save_as(id, &suggested);
+            }
+            // Open and Folder: the activity's own picker, and the picked files go to the inbox as a
+            // new document each, the way File > Open has always worked on the phone. The pick itself
+            // is answered as cancelled so nothing waits on a path it cannot get.
+            craft::host::PickKind::Open | craft::host::PickKind::OpenMany | craft::host::PickKind::Folder => {
+                self.link.start_picker();
+                locked(&self.link.picked).push((id, Picked::Cancelled));
+            }
         }
-        FileDialogRequest::Open { multiple: false, .. } | FileDialogRequest::Folder { .. } => {
-            link.notify(false, "Placing files, scripts, presets and notes isn't available on Android yet. Use File › Open.");
-            reply.send(None);
+        PickId(id)
+    }
+
+    fn take_answer(&self, id: PickId) -> Option<Picked> {
+        let mut picked = locked(&self.link.picked);
+        let at = picked.iter().position(|(ticket, _)| *ticket == id.0)?;
+        Some(picked.remove(at).1)
+    }
+
+    fn forget(&self, id: PickId) {
+        locked(&self.link.picked).retain(|(ticket, _)| *ticket != id.0);
+        if locked(&self.link.pending_save).as_ref().is_some_and(|(ticket, _)| *ticket == id.0) {
+            *locked(&self.link.pending_save) = None;
         }
-    })
+    }
+
+    fn pending_pick(&self) -> Option<PendingPick> {
+        None
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>, FileError> {
+        std::fs::read(path).map_err(|e| FileError::Other(e.to_string()))
+    }
+
+    fn write(&self, path: &Path, bytes: &[u8], _intent: WriteIntent) -> Result<bool, FileError> {
+        locked(&self.saver).save(&path.to_string_lossy(), bytes).map(|()| false).map_err(FileError::Other)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn last_folder(&self, _purpose: &str) -> Option<PathBuf> {
+        None
+    }
+
+    fn save(&self, request: PickRequest, _bytes: Vec<u8>) -> PickId {
+        let id = self.next_ticket();
+        let suggested = suggested_name(&request);
+        self.link.start_save_as(id, &suggested);
+        PickId(id)
+    }
+
+    fn can_pick(&self) -> bool {
+        true
+    }
+
+    fn browser_saves(&self) -> bool {
+        false
+    }
+}
+
+/// The settings store's own file access (`craft::settings::SettingsFiles`): plain reads and writes in
+/// the app-private folder, which is the store's `Location::Dir`. The store keeps its rules — a backup
+/// before an overwrite, a damaged file moved aside, owner-only permissions — and asks only for the
+/// operations.
+pub struct AndroidSettingsFiles;
+
+impl craft::settings::SettingsFiles for AndroidSettingsFiles {
+    fn read_bytes(&self, path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+        match std::fs::read(path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn write(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        write_atomic(path, text.as_bytes()).map_err(std::io::Error::other)
+    }
+
+    fn move_aside(&self, path: &Path) -> std::io::Result<PathBuf> {
+        let aside = path.with_extension("damaged");
+        std::fs::rename(path, &aside)?;
+        Ok(aside)
+    }
+
+    fn write_backup(&self, path: &Path, text: &str) -> std::io::Result<()> {
+        let backup = path.with_extension("bak");
+        write_atomic(&backup, text.as_bytes()).map_err(std::io::Error::other)
+    }
+
+    fn create_dir(&self, dir: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)
+    }
+
+    /// Whether the store may write in `dir`: the app-private folder always is. The check the store's
+    /// disk access does (`craft::settings::recovery::check_writable`) is behind the crate's own path
+    /// helpers, so a folder that is there and readable stands for it.
+    fn check_writable(&self, dir: &Path) -> std::io::Result<()> {
+        let meta = std::fs::metadata(dir)?;
+        if meta.is_dir() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(format!("{} is not a folder", dir.display())))
+        }
+    }
 }
 
 /// Builds the services for one launch. `link` is the same one the shell polls.
 pub fn services(dirs: &Dirs, link: &Link) -> Services {
     let store: SharedRecovery = Rc::new(RefCell::new(Some(RecoveryStore::new(dirs.recovery()))));
+    // Preferences and saved memories live in the app-private folder, read and written through the same
+    // files service the picks go through.
+    let settings = craft::settings::SettingsStore::open_with(craft::settings::OpenOptions::new(
+        craft::settings::Location::Dir(dirs.preferences()),
+    ).files(std::sync::Arc::new(AndroidSettingsFiles)));
     let (autosave_store, results_store, flush_store, discard_store, adopt_store) =
         (store.clone(), store.clone(), store.clone(), store.clone(), store);
     let recovery_dir = dirs.recovery();
     // Serialize log writes, exports and log deletion, including the shared MediaStore URI index.
     let saver = Arc::new(Mutex::new(Saver::new(dirs.staging(), dirs.export_index(), link.save_targets())));
+    let files = Arc::new(AndroidFiles::new(link.clone(), saver.clone()));
     let saver_for_debug = saver.clone();
     let worker_saver = saver.clone();
     let generation = Arc::new(AtomicU64::new(0));
@@ -253,7 +383,9 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
             Some(Box::new(move || {
                 let slot = locked(&slot);
                 let worker = slot.as_ref().ok_or("diagnostic writer stopped")?;
-                worker.enqueue(enqueue_generation.load(Ordering::SeqCst)).map_err(str::to_string)
+                // `Ok(false)` is "the writer is busy with one now": the lines stay due and the app asks again next
+                // frame, so a log that keeps changing still gets written.
+                worker.enqueue_latest(enqueue_generation.load(Ordering::SeqCst)).map(|_| ()).map_err(str::to_string)
             }))
         }
         Err(e) => {
@@ -262,7 +394,6 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
         }
     };
     let (debug_root, cpu_root) = (dirs.root().to_path_buf(), dirs.root().to_path_buf());
-    let (prefs_load, prefs_save) = (dirs.preferences(), dirs.preferences());
     let keyboard_link = link.clone();
     Services {
         import: Some(Box::new(|name: &str, bytes: &[u8], opts: &photocraft_io::ImportOptions| {
@@ -271,7 +402,8 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
             })
         })),
         export: Some(Box::new(export_document)),
-        file_dialog: Some(file_dialog(link.clone())),
+        files: Some(files),
+        settings: Some(settings),
         write: Some(Box::new(move |path: &str, bytes: &[u8]| {
             let name = protocol::file_name(path);
             if is_diagnostic_log(&name) {
@@ -305,12 +437,7 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
             crate::crash_report::save_cpu_cores(&cpu_root, cores);
             Ok(())
         })),
-        encode_png: Some(Box::new(encode_png)),
         open_url: Some(Box::new(open_url)),
-        copy_text: Some(Box::new(|text| {
-            let reply = platform::call("copy_text", text)?;
-            protocol::parse_reply(&reply).map(|_| ())
-        })),
         // The activity makes the request explicit (see `softKeyboard` there); a failed request
         // leaves the keyboard as it is.
         soft_keyboard: Some(Box::new(move |show: bool| {
@@ -318,8 +445,6 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
             let _ = platform::call("keyboard", if show { "show" } else { "hide" });
         })),
         inbox: Some(link.inbox.clone()),
-        load_prefs: Some(Box::new(move || std::fs::read_to_string(&prefs_load).ok())),
-        save_prefs: Some(Box::new(move |text: &str| write_atomic(&prefs_save, text.as_bytes()))),
         append_text: Some(Box::new(append_text)),
         // Queued, then written in the background: the queue's refusal is the error returned here, and the
         // outcome of each write comes back through `autosave_results`, which the app polls every frame.
@@ -328,7 +453,6 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
         })),
         // Android must not wait ten minutes for crash recovery: each changed revision is queued
         // on its next upkeep pass, while the incremental background writer coalesces rapid edits.
-        autosave_on_change: true,
         autosave_results: Some(Box::new(move || with_store(&results_store, |s| s.take_completed()).unwrap_or_default())),
         flush_autosaves: Some(Box::new(move || with_store(&flush_store, |s| s.flush()).unwrap_or_default())),
         discard_autosave: Some(Box::new(move |id: u64| {
@@ -358,11 +482,6 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
 fn export_document(doc: &Document, path: &str, settings: &ExportSettings) -> Result<(Vec<u8>, Vec<String>), String> {
     let opts = settings.io_options();
     crate::crash_guard::guard("Export", || photocraft_io::export(doc, path, &opts).map(|r| (r.bytes, r.warnings)).map_err(|e| e.to_string()))
-}
-
-fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
-    let img = Image::from_u8(width, height, ChannelLayout::Rgba, rgba.to_vec()).map_err(|e| e.to_string())?;
-    photocraft_codecs::encode(&img, photocraft_codecs::Format::Png, &EncodeOptions::default()).map_err(|e| e.to_string())
 }
 
 /// Open a web link in the browser (or the app that handles it).
@@ -400,6 +519,14 @@ fn is_diagnostic_log_key(key: &str) -> bool {
 /// diagnostic logs into `log`. It remembers the copy each key was saved to, so a second save
 /// replaces that copy instead of adding "name (1)". Bare document keys also retain the previous
 /// root-level URI within this folder. Log keys have a `log/` prefix to avoid document collisions.
+/// The saver as the file service holds it: the same queue the export path writes through.
+type SaverHandle = Arc<Mutex<Saver>>;
+
+/// The name a Save pick starts with: the request's own, or the app's default when it named none.
+fn suggested_name(request: &PickRequest) -> String {
+    request.file_name.clone().unwrap_or_else(|| "Untitled.png".to_owned())
+}
+
 struct Saver {
     staging: PathBuf,
     index: PathBuf,

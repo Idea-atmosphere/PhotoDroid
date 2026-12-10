@@ -79,8 +79,26 @@ pub fn finish(root: &Path) {
 }
 
 /// Whether Debug (`.txt` log saving) was turned on by the user.
+///
+/// A debug build logs unless the file that switches it off is there. `.txt` is a hidden marker nothing on the phone
+/// shows, so a build that needed one logged nothing and a problem had no log to explain it. A release build keeps the
+/// marker as the switch: its log is the user's to turn on. `PHOTOCRAFT_DEBUG_LOG=0` (or `1`) settles it either way, for
+/// a run someone wants to watch or to keep quiet.
 pub fn debug_enabled(root: &Path) -> bool {
+    match std::env::var("PHOTOCRAFT_DEBUG_LOG").ok().as_deref() {
+        Some("0" | "off" | "no" | "false") => return false,
+        Some(_) => return true,
+        None => {}
+    }
+    if cfg!(debug_assertions) {
+        return true;
+    }
     root.join(DEBUG_ON).exists()
+}
+
+/// The file whose presence switches the release build's log on: written by the Debug toggle.
+pub fn debug_marker(root: &Path) -> std::path::PathBuf {
+    root.join(DEBUG_ON)
 }
 
 /// Persists the Debug toggle in `root`, and clears any saved copies when turned off.

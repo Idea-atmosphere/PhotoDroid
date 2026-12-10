@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use photocraft_doc::diag;
 use photocraft_engine::Session;
-use photocraft_ui_egui::theme::ThemeKind;
+use photocraft_ui_egui::theme::AppTheme;
 use photocraft_ui_egui::{PhotocraftApp, notices};
 use winit::platform::android::activity::AndroidApp;
 
@@ -56,15 +56,31 @@ pub fn run(app: AndroidApp) {
             warm_user_fonts(font_dir.clone(), cc.egui_ctx.clone());
             let font_ctx = cc.egui_ctx.clone();
             let svc = services::services(&dirs, &link);
-            PhotocraftApp::setup_context(&cc.egui_ctx, ThemeKind::Pro);
-            let mut photo = PhotocraftApp::new(Session::new(), svc);
-            // No window decorations on Android: the app's own top bar is the only bar.
-            photo.custom_titlebar = false;
-            photo.integrated_titlebar = false;
+            // No window decorations on Android: the activity owns the window and the app's own top bar is the only
+            // bar, so the frame the shell installs is the undecorated one.
+            let decision = craft::window::policy::Decision {
+                // Decorations off, and no caption buttons: the activity's window has no OS title bar, and the app's
+                // own top bar is the only bar (`photocraft_ui_egui::phone`).
+                frame: craft::window::policy::Frame::Integrated(craft::window::policy::Captions {
+                    family: craft::window::policy::CaptionFamily::Windows,
+                    layout: craft::window::Layout {
+                        left: Vec::new(),
+                        right: Vec::new(),
+                    },
+                }),
+                overridden: None,
+                desktop: craft::window::policy::Desktop {
+                    kind: craft::window::policy::DesktopKind::Other,
+                    ssd: None,
+                    gtk_theme: None,
+                    icon_theme: None,
+                },
+            };
+            PhotocraftApp::setup_window(&cc.egui_ctx, AppTheme::pro(), decision, Some(&dirs.root().join("windows")));
+            let mut photo = PhotocraftApp::with_context(cc.egui_ctx.clone(), Session::new(), svc);
             photo.background_jobs = true;
-            // Phones get the phone layout (`photocraft_ui_egui::mobile`) when the window is narrow.
+            // Phones get the phone layout (`photocraft_ui_egui::phone`) when the window is narrow.
             photo.phone_layout = true;
-            photo.set_theme(&cc.egui_ctx, ThemeKind::Pro);
             // Brush presets load in the background and attach when they arrive.
             photo.services.preset_store = Some(photocraft_engine::preset_store::open_dir_async(dirs.presets()));
             if let Some(render_state) = cc.wgpu_render_state.clone() {
@@ -76,9 +92,12 @@ pub fn run(app: AndroidApp) {
             let debug_on = crash_report::debug_enabled(dirs.root());
             diag::set_enabled(debug_on);
             if debug_on {
-                diag::note(|| {
+                // The commit matters: a log from a phone is the only record of which build made it, and "0.23.1"
+                // covers every build between releases. A build that did not record one says so.
+                let build = photocraft_engine::build_info::short_sha().map_or_else(|| "unrecorded build".to_owned(), |sha| format!("build {sha}"));
+                diag::note(move || {
                     format!(
-                        "PhotoCraft {} started ({})",
+                        "PhotoCraft {} started ({build}; {})",
                         env!("CARGO_PKG_VERSION"),
                         photocraft_doc::cpu::diag_summary()
                     )
@@ -133,7 +152,20 @@ fn warm_user_fonts(dir: PathBuf, ctx: egui::Context) {
         }
         let engine = photocraft_text::shared();
         let mut engine = engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let count = engine.fonts.load_font_dir(&worker_dir);
+        // Every font file in the staged folder, under the family its own name table gives it: the folder is the
+        // activity's copy of Download/PhotoDroid/Fonts, so what the user dropped there is what the Text tool offers.
+        let mut count = 0;
+        if let Ok(entries) = std::fs::read_dir(&worker_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                if let Ok(bytes) = std::fs::read(&path) {
+                    count += engine.fonts.register_font_data(bytes).len();
+                }
+            }
+        }
         drop(engine);
         log::info!("PhotoCraft loaded {count} font candidate(s) from Download/PhotoDroid/Fonts");
         ctx.request_repaint();
@@ -156,7 +188,7 @@ fn record_panic(message: &str) {
 
 /// The UI, plus the platform state it can't ask for itself.
 struct AndroidShell {
-    app: PhotocraftApp,
+    app: Box<PhotocraftApp>,
     link: Link,
     started: Instant,
     /// Frame timing for the diagnostic log (see `perf_log`).
@@ -245,7 +277,8 @@ impl AndroidShell {
             }
         }
         for message in self.link.take_messages() {
-            let _ = notices::post(&mut self.app, "PhotoDroid", vec![message.text], message.error, None);
+            let tone = if message.error { notices::Tone::Bad } else { notices::Tone::Neutral };
+            let _ = notices::post(&mut self.app, "PhotoDroid", vec![message.text], tone, None);
         }
     }
 
@@ -379,7 +412,7 @@ impl eframe::App for AndroidShell {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let began = Instant::now();
         self.frame_started = Some(began);
-        self.app.logic(ctx, frame);
+        eframe::App::logic(&mut self.app, ctx, frame);
         self.frame_work = began.elapsed();
         // Keep frames coming while something is still to arrive: a picker's files, the keyboard's
         // height while text is being typed, a held finger (so long-press gestures and tool flyouts
@@ -400,7 +433,7 @@ impl eframe::App for AndroidShell {
         // Drain before the shared app's hook so system text takes the same route as its internal
         // Persian keyboard and reaches both ordinary TextEdits and the custom Type editor.
         self.pump(raw_input);
-        self.app.raw_input_hook(ctx, raw_input);
+        eframe::App::raw_input_hook(&mut self.app, ctx, raw_input);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -410,12 +443,22 @@ impl eframe::App for AndroidShell {
         let panel = ui.style().visuals.panel_fill;
         ui.painter().rect_filled(ui.max_rect(), 0.0, panel);
         let safe = ui.ctx().content_rect();
-        let _ = ui.scope_builder(egui::UiBuilder::new().max_rect(safe), |inner| self.app.ui(inner, frame));
-        // Suppress eframe/winit's own IME request as well as the explicit Java request. Keep the
-        // text widget focused: the in-app and hardware keyboards can still send it input.
-        if self.app.virtual_input.system_keyboard_disabled() {
-            ui.ctx().output_mut(|output| output.ime = None);
+        // What the touch meant and where it landed: a control's own answer shows up in the next line as the command it
+        // ran, and a tap that ran nothing shows up here as a tap on nothing. That is the difference a report needs.
+        if diag::enabled() {
+            let taps = self.fingerprint_report(ui.ctx());
+            if !taps.is_empty() {
+                diag::note_quiet(move || taps);
+            }
         }
+        // The closure's `inner` is the UI inside the safe area; `app` is taken out first so the closure does not
+        // borrow `self` while the scope runs.
+        let app = &mut self.app;
+        let _ = ui.scope_builder(egui::UiBuilder::new().max_rect(safe), |inner| eframe::App::ui(app, inner, frame));
+        // Android's transparent Java editor owns the native IME. Do not also ask winit
+        // to show/hide it: competing requests can steal focus during inset animations.
+        // The egui text widget retains its logical focus and receives bridged text events.
+        ui.ctx().output_mut(|output| output.ime = None);
         self.frame_work += began.elapsed();
         // The frame's work goes to the diagnostic log: a long frame on its own, a window of slow ones as a summary.
         if let Some(start) = self.frame_started.take() {
@@ -423,5 +466,33 @@ impl eframe::App for AndroidShell {
                 diag::note_quiet(move || line);
             }
         }
+    }
+
+}
+
+impl AndroidShell {
+    fn fingerprint_report(&self, ctx: &egui::Context) -> String {
+        let mut lines: Vec<String> = Vec::new();
+        ctx.input(|i| {
+            for event in &i.events {
+                let (what, x, y) = match event {
+                    egui::Event::Touch { phase, pos, .. } => {
+                        let what = match phase {
+                            egui::TouchPhase::Start => "down",
+                            egui::TouchPhase::Move => continue,
+                            egui::TouchPhase::End => "up",
+                            egui::TouchPhase::Cancel => "cancel",
+                        };
+                        (what, pos.x, pos.y)
+                    }
+                    egui::Event::PointerButton { pos, pressed, .. } if !i.has_touch_screen() => {
+                        (if *pressed { "pointer down" } else { "pointer up" }, pos.x, pos.y)
+                    }
+                    _ => continue,
+                };
+                lines.push(format!("{what} at {x:.0},{y:.0}"));
+            }
+        });
+        lines.join("; ")
     }
 }

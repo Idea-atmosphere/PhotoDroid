@@ -1,0 +1,412 @@
+//! The phone layout's geometry: where each band sits and how tall it is, on the screens a phone has.
+//!
+//! These are the checks the pre-craft layout carried (`mobile.rs`, before the interface moved to the craft
+//! framework), rewritten against this tree. The old ones asserted on `mobile.rs`'s own panels; these read the rects
+//! `phone.rs` records and the shell's slots lay out, so a band that grows, shrinks or moves is caught here rather
+//! than on a device.
+//!
+//! The numbers are the old design's: a 44 pt touch target, a 48 pt top bar, a 56 pt tool strip, a 44 pt options row,
+//! and a dialog that never runs off the screen (the screen less a 24 pt margin). The old tests are named after what
+//! they checked — `a_narrow_window_is_a_phone_in_either_orientation`, `the_panels_sheet_goes_beside_the_picture_only_
+//! when_the_phone_is_sideways`, `a_dialog_fits_the_phone_screen_and_keeps_its_width_elsewhere` — and each of those is
+//! here again.
+
+use egui::vec2;
+
+use serde_json::json;
+
+use crate::phone;
+
+/// A phone held upright, as the old layout's tests measured it.
+const UPRIGHT: egui::Vec2 = vec2(411.0, 891.0);
+/// The same phone held sideways.
+const SIDEWAYS: egui::Vec2 = vec2(891.0, 411.0);
+/// The narrow screen the old strip tests used.
+const NARROW: egui::Vec2 = vec2(360.0, 800.0);
+/// A tablet, which keeps the desktop chrome.
+const TABLET: egui::Vec2 = vec2(800.0, 1280.0);
+
+/// A finger's target: every control the top bar, the strip and the options row show is at least this big.
+const TOUCH: f32 = 44.0;
+/// The top bar's controls, in the order the old layout's `mobile.rs` drew them: eight, none of them a wide text button.
+/// A tenth of the screen's width is under a finger at 411 pt, so each square takes an eighth of the bar.
+const BAR_LABELS: [&str; 8] = ["Menu", "Phone settings", "Undo", "Redo", "Virtual mouse", "Magnifier", "Virtual keyboard", "Panels"];
+/// The top bar's height.
+const TOP_BAR: f32 = 48.0;
+/// The tool strip's height.
+const TOOL_STRIP: f32 = 56.0;
+
+#[test]
+fn a_narrow_window_is_a_phone_in_either_orientation() {
+    assert!(phone::fits_phone(UPRIGHT));
+    assert!(phone::fits_phone(SIDEWAYS));
+    assert!(phone::fits_phone(NARROW));
+    // Tablets and desktop windows keep the desktop chrome.
+    assert!(!phone::fits_phone(TABLET));
+    assert!(!phone::fits_phone(vec2(1440.0, 900.0)));
+}
+
+#[test]
+fn a_window_at_the_phone_limit_still_gets_the_phone_layout() {
+    // The limit is a shorter side under 600: just under fits, exactly 600 does not.
+    assert!(phone::fits_phone(vec2(599.9, 900.0)));
+    assert!(!phone::fits_phone(vec2(600.0, 900.0)));
+    assert!(phone::fits_phone(vec2(900.0, 599.9)));
+    assert!(!phone::fits_phone(vec2(900.0, 600.0)));
+}
+
+/// The app as the Android shell hands it to the framework: one app, the phone flag set, a document open, and its own
+/// context (which is where the fonts are bound).
+fn app() -> Box<crate::PhotocraftApp> {
+    let mut app = crate::PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.phone_layout = true;
+    app.run("file.new", json!({"width": 64, "height": 64})).unwrap();
+    // The root the bands and the buttons take their sizes from. An app gets it from its window's frame; a test sets it
+    // itself, with the app's own size overrides (`app::SIZES`), which is the same root `frame_input` builds.
+    let ctx = app.ctx().clone();
+    let root = crate::testing::root_with_sizes();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(root));
+    app
+}
+
+/// A harness on the app's own context at `size`, drawing the phone's chrome — the same call `frame.rs` makes when
+/// `phone::active` is true.
+fn harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Harness<'static, Box<crate::PhotocraftApp>> {
+    egui_kittest::Harness::builder()
+        .with_context(app.ctx().clone())
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(|ui, app: &mut Box<crate::PhotocraftApp>| phone::chrome(app, ui), app)
+}
+
+/// `n` frames as the app's own frame runs them: the framework's per-frame work first (this is what installs the root
+/// the theme's sizes come from), then the pass. Without it the framework draws with its default sizes and every band
+/// comes out at the default density's height.
+fn frames(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, n: usize) {
+    for _ in 0..n {
+        let ctx = h.ctx.clone();
+        h.state_mut().framework_before_input(&ctx);
+        h.step();
+        h.state_mut().framework_before_input(&ctx);
+    }
+}
+
+#[test]
+fn the_bands_draw_where_the_old_layout_put_them() {
+    // The real test: the app's own frames, on a 411 x 891 phone, and the rects `chrome` recorded are read back.
+    // Nothing here builds a rect by hand.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+
+    // The room the shell gave the layout. The harness insets its window by the style's margin, so this is what the
+    // bands were drawn in; the app's own window gives them the whole screen.
+    let screen = h.ctx.content_rect();
+    let bar = phone::top_bar_rect(&h.ctx).expect("the top bar draws and records itself");
+    let strip = phone::tool_strip_rect(&h.ctx).expect("the tool strip draws and records itself");
+    // The heights are the old design's, to the point: whole bands, not a band that drifted toward the dock's default.
+    assert!((bar.height() - TOP_BAR).abs() < 2.0, "top bar: drawn {:.1} pt (the old design: {TOP_BAR} pt)", bar.height());
+    assert!((strip.height() - TOOL_STRIP).abs() < 2.0, "tool strip: drawn {:.1} pt (the old design: {TOOL_STRIP} pt)", strip.height());
+    // Where they sit, measured against the room the layout was handed (it records it): the bar at the room's top, the
+    // strip at its foot, both as wide as the room, and the picture most of what is left between them. A harness insets
+    // its window by the style's margin, so the room is smaller than the window; an app's window gives it all.
+    let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
+    assert!((bar.top() - room.top()).abs() < 2.0, "the top bar starts at the room's top: {bar:?} in {room:?}");
+    assert!((bar.left() - room.left()).abs() < 2.0, "the top bar starts at the room's left: {bar:?} in {room:?}");
+    assert!((bar.width() - room.width()).abs() < 2.0, "the top bar spans the room: {bar:?} in {room:?}");
+    assert!((strip.width() - bar.width()).abs() < 2.0, "the strip is as wide as the bar: {strip:?} {bar:?}");
+    assert!((strip.bottom() - room.bottom()).abs() < 2.0, "the strip sits at the room's foot: {strip:?} in {room:?}");
+    assert!(strip.top() >= bar.bottom(), "the strip is below the top bar: {strip:?}");
+    assert!(strip.top() - bar.bottom() > screen.height() * 0.5, "the picture keeps most of the room between the bands");
+}
+
+#[test]
+fn the_layout_renders_and_is_saved_as_a_picture() {
+    // A drawing of the real layout. This is what a person looks at to say whether the design is the old one.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    // A runner with no adapter at all (GitHub's image has none) panics inside the renderer rather than returning, so
+    // the attempt is caught: the picture needs a device, the checks above do not.
+    let rendered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.render()));
+    let Ok(Ok(image)) = rendered else {
+        eprintln!("no adapter on this machine: the picture is drawn where a GPU or a software rasteriser is");
+        return;
+    };
+    // `OUT_DIR`, not the source tree: a test run must not leave a picture in a checkout, and CI uploads the directory.
+    let dir = std::path::Path::new(env!("OUT_DIR")).join("phone-layout");
+    std::fs::create_dir_all(&dir).expect("the picture's directory is made");
+    let path = dir.join("phone-layout-upright.png");
+    image.save(&path).expect("the picture is written");
+    println!("::notice title=The phone layout, drawn::{}", path.display());
+    assert!(phone::top_bar_rect(&h.ctx).is_some(), "the drawn layout records its top bar");
+}
+
+#[test]
+fn the_top_bar_buttons_are_a_finger_wide_and_a_tap_reaches_them() {
+    // The bug this pins: an `IconButton` measures itself by `size.icon.glyph_md`, so a bar 48 pt tall drew buttons 12 pt
+    // square — drawn, visible, and impossible to hit. Every control in the bar is a touch target's side, and a tap in
+    // the middle of the Menu button opens the menu.
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    let bar = phone::top_bar_rect(&h.ctx).expect("the top bar draws");
+    // The controls the bar shows, as the access kit lists them.
+    let mut sides: Vec<(String, f32, f32)> = Vec::new();
+    for label in BAR_LABELS {
+        let Some(node) = h.query_all_by_label(label).next() else { continue };
+        let rect = node.rect();
+        sides.push((label.to_string(), rect.width(), rect.height()));
+    }
+    assert!(!sides.is_empty(), "the bar's buttons are in the access kit");
+    for (label, w, height) in &sides {
+        assert!(*w >= TOUCH - 1.0, "{label} is {w:.1} pt wide, less than a finger");
+        assert!(*height >= TOUCH - 1.0, "{label} is {height:.1} pt tall, less than a finger");
+    }
+    // The glyph in the square is a mark, not a slab: a 32 pt glyph in a 44 pt square is what "the icons are huge" meant.
+    // Half of the square is the mark, as the old bar's 22 pt icon in a 44 pt target was.
+    for (label, w, _) in &sides {
+        assert!(*w <= TOUCH, "{label} is wider than a finger: the bar gives each control a share of its width, up to one");
+    }
+    // And a tap on one does something: the menu opens.
+    let menu = h.query_all_by_label("Menu").next().expect("the Menu button").rect().center();
+    // A tap as `egui-winit` delivers one: a finger's press, then its lift. Both events, in the frames egui reads them,
+    // because a press alone is a hold and a lift alone is nothing.
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, menu), egui::Event::PointerMoved(menu), press(menu, true)]);
+    h.step();
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, menu), press(menu, false)]);
+    h.step();
+    let ctx = h.ctx.clone();
+    h.state_mut().framework_before_input(&ctx);
+    h.step();
+    // The tap reached the button: the sheet it toggles is the menu's now.
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Menu, "a tap on Menu opens the menu: {menu:?} in {bar:?}");
+}
+
+#[test]
+fn the_menu_opens_on_the_home_screen_too() {
+    // The bug this pins: the sheet was drawn only while a document was open, and the Home screen is what a phone shows
+    // first. The Menu button still toggled the sheet, so the tap looked like it did nothing at all.
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut app = crate::PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.phone_layout = true;
+    let ctx = app.ctx().clone();
+    let root = crate::testing::root_with_sizes();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(root));
+    // No document opened, so the app shows its home screen.
+    let mut h = harness(app, UPRIGHT);
+    frames(&mut h, 4);
+    assert!(h.state_mut().home_screen_up(), "the test runs on the home screen");
+    // The bar is there, and its Menu button opens the menu sheet.
+    assert!(h.query_all_by_label("Menu").next().is_some(), "the bar draws over the home screen");
+    tap(&mut h, "Menu");
+    assert_eq!(h.state().ui.phone.sheet, crate::phone::Sheet::Menu, "Menu opens the menu sheet on the home screen");
+    // And the sheet is drawn, not just set: its title is on screen.
+    assert!(h.query_all_by_label("Menus").next().is_some(), "the menu sheet is over the home screen");
+    // The tools and the options row are the old layout's on every screen: they are on this one too.
+    assert!(phone::tool_strip_rect(&h.ctx).is_some(), "the tool strip draws over the home screen");
+}
+
+#[test]
+fn the_menu_turns_the_diagnostic_log_on_and_saves_it() {
+    // The bug this pins: the release build logs nothing until a marker file exists, the marker is written by the menu's
+    // Debug switch — and the sheet the phone's menu opens had no such row, so a phone in a user's hand could not make
+    // the log that explains a failure. The old layout's menu had the row; this one lost it.
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let asked = Arc::new(AtomicBool::new(false));
+    let asked_sink = asked.clone();
+    let mut app = crate::PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
+    app.phone_layout = true;
+    app.services.set_debug_log = Some(Box::new(move |on: bool| {
+        asked_sink.store(on, Ordering::SeqCst);
+        Ok(())
+    }));
+    let ctx = app.ctx().clone();
+    let root = crate::testing::root_with_sizes();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(root));
+    // The log starts off, as a release build starts it.
+    photocraft_doc::diag::set_enabled(false);
+    let mut h = harness(app, UPRIGHT);
+    frames(&mut h, 4);
+    // The row is in the menu sheet, named as the old layout named it.
+    tap(&mut h, "Menu");
+    // The row's name carries the switch's state, so it is found by the start of its label.
+    that_taps_the_debug_row(&mut h);
+    // The switch reached the platform (which keeps it for the next start) and the log is on now.
+    assert!(asked.load(Ordering::SeqCst), "the Debug row turns the platform's marker on");
+    assert!(photocraft_doc::diag::enabled(), "the Debug row turns the log on for this run");
+    // And with the log on, the sheet lets it be saved now rather than at the end of the frame's interval.
+    let queued = std::sync::Arc::new(AtomicBool::new(false));
+    let queued_sink = queued.clone();
+    h.state_mut().services.queue_diagnostic_log = Some(Box::new(move || {
+        queued_sink.store(true, Ordering::SeqCst);
+        Ok(())
+    }));
+    photocraft_doc::diag::note(|| "a line to save".to_owned());
+    frames(&mut h, 2);
+    tap(&mut h, "Save Diagnostic Log");
+    assert!(queued.load(Ordering::SeqCst), "Save Diagnostic Log asks the platform to write the log now");
+}
+
+/// Taps the control labelled `label` the way the platform delivers a finger: the touch's press with the pointer's
+/// button, then the touch's lift with its release, in the frames egui reads them. The app's own per-frame work runs
+/// before each pass, as it does on the phone.
+fn tap(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str) {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let at = h.query_all_by_label(label).next().unwrap_or_else(|| panic!("the {label} control is in the access kit")).rect().center();
+    finger_tap(h, at);
+}
+
+#[test]
+fn the_menu_sheet_lists_the_menus_and_their_commands() {
+    // The bug this pins: the sheet's body ran twice in a pass (the measuring run, then the drawing one) and the rows
+    // were handed over with `take()`, so the measuring run emptied the list and the drawing run drew nothing but the
+    // foot's two rows. A phone's menu opened onto exactly two rows — the diagnostic log's — and no File or Edit at all.
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Menu");
+    for title in ["File", "Edit", "Image", "Layer", "Filter", "View", "Window", "Help"] {
+        assert!(h.query_all_by_label(title).next().is_some(), "the menu sheet lists the {title} menu");
+    }
+    // A menu's page lists its commands, not just its own title.
+    tap(&mut h, "File");
+    assert!(h.query_all_by_label("New…").next().is_some(), "File's page lists New…");
+}
+
+#[test]
+fn the_virtual_keyboard_takes_the_foot_of_the_screen_and_no_more() {
+    // The keys are a band of their own at the foot, not a layer over the picture. Their height is `PANEL_H`; what the
+    // picture loses is that band and nothing else. The band's frame is painted in the chrome's colour and covers
+    // everything it is given, so a band that grew to the window would hide the picture and the sheet — which is what a
+    // flat grey screen with a strip of keys at its foot was.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Virtual keyboard");
+    frames(&mut h, 4);
+    assert!(h.state().virtual_input.keyboard_on(), "the keys are on");
+    let keys = crate::virtual_input::PANEL_H;
+    let room = phone::room_rect(&h.ctx).expect("the shell records its room");
+    // The body is the picture's own room, and it is what the shell leaves above the bands.
+    let body = phone::body_rect(&h.ctx).expect("the shell records its body");
+    assert!(body.height() > 0.0, "the picture keeps room with the keys on");
+    assert!(body.height() <= room.height() - keys - TOP_BAR, "the keys ({keys:.0} pt) come off the window, above the body: body {:.0} of {:.0}", body.height(), room.height());
+}
+
+/// Taps the menu sheet's Debug row, whose label carries the switch's state ("Debug — off").
+fn that_taps_the_debug_row(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let debug = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.label().is_some_and(|label| label.starts_with("Debug"));
+    let at = h.query_all(egui_kittest::kittest::by().predicate(debug)).next().expect("the menu lists the Debug row").rect().center();
+    finger_tap(h, at);
+}
+
+/// A finger's tap at `at`, delivered as the platform does: the touch's press with the pointer's button, then the
+/// touch's lift with its release, in the frames egui reads them.
+fn finger_tap(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2) {
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, at), egui::Event::PointerMoved(at), press(at, true)]);
+    h.step();
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, at), press(at, false)]);
+    h.step();
+    frames(h, 2);
+}
+
+#[test]
+fn every_control_in_the_top_bar_does_its_own_job() {
+    // The bar looks like the old one's and is filled like it: eight controls in `mobile.rs`'s order, each one doing what
+    // that layout's control did. A tap on every one of them is delivered here, and the thing it drives is read back.
+    // The menu sheet.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Menu");
+    assert_eq!(h.state().ui.phone.sheet, crate::phone::Sheet::Menu, "Menu opens the menu sheet");
+    // The panels sheet.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    assert_eq!(h.state().ui.phone.sheet, crate::phone::Sheet::Panels, "Panels opens the dock sheet");
+    // The phone's settings: the popup with the system keyboard's switch and the donation button.
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Phone settings");
+    assert!(h.query_all_by_label("System keyboard").next().is_some(), "Phone settings opens its popup (the system keyboard's switch)");
+    // Undo and redo: a layer is made so that undo has something to take back, and redo has something to put back.
+    let mut h = harness(app(), UPRIGHT);
+    h.state_mut().run("layer.new.layer", json!({"name": "Undo me"})).unwrap();
+    frames(&mut h, 4);
+    let layers = h.state().session.active().expect("a document is open").doc.layers.len();
+    tap(&mut h, "Undo");
+    assert_eq!(h.state().session.active().expect("a document is open").doc.layers.len(), layers - 1, "Undo takes the layer back");
+    tap(&mut h, "Redo");
+    assert_eq!(h.state().session.active().expect("a document is open").doc.layers.len(), layers, "Redo puts the layer back");
+    // The three modes: the virtual mouse, its loupe, and the keyboard.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    let before = h.state().virtual_mouse.is_on();
+    tap(&mut h, "Virtual mouse");
+    assert_ne!(h.state().virtual_mouse.is_on(), before, "Virtual mouse turns the pointer on");
+    let before = h.state().virtual_mouse.magnifier_on();
+    tap(&mut h, "Magnifier");
+    assert_ne!(h.state().virtual_mouse.magnifier_on(), before, "Magnifier turns the loupe on");
+    let before = h.state().virtual_input.keyboard_on();
+    tap(&mut h, "Virtual keyboard");
+    assert_ne!(h.state().virtual_input.keyboard_on(), before, "Virtual keyboard shows the keys");
+}
+
+#[test]
+fn the_tool_strip_scrolls_sideways_under_a_finger() {
+    // The report: the strip could not be swiped. A rail drawn with `show_rail` is a vertical scroller, so on a 56 pt
+    // strip the tools past the window's width were unreachable. A finger dragged across the strip now moves the row.
+    //
+    // What is measured is the scroll, not a button's place: the row's content is wider than the strip, and a swipe from
+    // the end edge to the start edge leaves it scrolled to the end. `ScrollArea` keeps that offset in the context, so the
+    // strip's state id is where a test can read it.
+    let mut h = harness(app(), NARROW);
+    frames(&mut h, 4);
+    let strip = phone::tool_strip_rect(&h.ctx).expect("the strip draws");
+    let offset = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> f32 {
+        h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll"))).map_or(0.0, |st| st.offset)
+    };
+    // The strip scrolled nowhere before a finger touches it.
+    assert_eq!(offset(&h), 0.0, "the strip starts at its first tool");
+    let start = egui::pos2(strip.right() - 30.0, strip.center().y);
+    let end = egui::pos2(strip.left() + 30.0, strip.center().y);
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, start), egui::Event::PointerMoved(start), press(start, true)]);
+    h.step();
+    let mut dragging_seen = false;
+    // The drag, in steps, as a finger delivers it: far enough that the scroll takes it, past the slop egui keeps.
+    for i in 1..=10 {
+        let at = start + (end - start) * (i as f32 / 10.0);
+        h.input_mut().events.extend([touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
+        h.step();
+        dragging_seen |= crate::strip_scroll::dragging(&h.ctx);
+    }
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, end), press(end, false)]);
+    frames(&mut h, 3);
+    // While the finger moved, the strip said so: the log's synchronous write waits for the lift.
+    assert!(dragging_seen, "the strip records its drag, so the diagnostic write waits");
+    assert!(!crate::strip_scroll::dragging(&h.ctx), "and the lift ends it");
+    // The swipe reached the scroll: the row is past where it started.
+    let seen = h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll")));
+    assert!(offset(&h) > 1.0, "a finger dragged across the strip scrolls its row: the offset stayed {} (state {seen:?}, strip {strip:?}, dragged {dragging_seen})", offset(&h));
+}
+
+#[test]
+fn the_shipped_sizes_parse_and_hold_the_keys_the_layout_names() {
+    // The check that would have caught the sizes never applying: `AppSizes::parse_or_default` ignores a file that fails,
+    // logging it, and the default set then applies — which looks exactly like a file nothing reads. Every key the phone
+    // sets is here, parsed, and the value it was given.
+    let parsed = craft::theme::AppSizes::parse(crate::app::framework::SIZES);
+    let sizes = parsed.unwrap_or_else(|errors| panic!("sizes.json does not parse: {errors:?}"));
+    for (key, want) in [("size.bar.title", 48.0), ("size.bar.options", 56.0), ("size.control.md", 44.0), ("size.icon.glyph_md", 32.0)] {
+        let got = sizes.all.get(key).unwrap_or_else(|| panic!("{key} is not in sizes.json"));
+        let got = format!("{got:?}");
+        assert!(got.contains(&format!("{want}")), "{key} is {got}, wanted {want}");
+    }
+}

@@ -20,6 +20,8 @@ use crate::theme::{self, Tokens};
 
 /// Two taps of a modifier this close together (seconds) lock it.
 const LOCK_GAP: f64 = 0.45;
+/// Ignore transient focus loss while Android animates the IME insets (seconds).
+const IME_FOCUS_GRACE: f64 = 0.25;
 /// A key's height, the gap between keys and between rows, and the panel's padding above and below.
 pub const KEY_H: f32 = 42.0;
 const KEY_GAP: f32 = 4.0;
@@ -152,10 +154,14 @@ pub struct VirtualInput {
     shift: HoldState,
     /// The events for the next frame's input.
     queue: Vec<Event>,
-    /// The system keyboard has been asked away for the current text focus (see [`VirtualInput::ime_request`]).
-    ime_away_asked: bool,
     /// The user can suppress the system keyboard independently of the in-app keyboard.
     system_keyboard_disabled: bool,
+    /// The last requested visibility state for the system keyboard (true = show, false = hide).
+    /// Used to avoid redundant requests that cause flip-flop on Android 15.
+    /// None = no request made yet.
+    ime_last_requested_show: Option<bool>,
+    /// Start of a potentially transient loss of text focus.
+    ime_idle_since: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -219,11 +225,36 @@ impl VirtualInput {
     /// active focus; the in-app keyboard suppresses it while typing. When suppression ends during
     /// editing, ask the system keyboard back. Never log the text being edited.
     pub fn ime_request(&mut self, typing: bool) -> Option<bool> {
-        if self.system_keyboard_disabled || (self.keyboard && typing) {
-            return (!std::mem::replace(&mut self.ime_away_asked, true)).then_some(false);
+        let suppressed = self.system_keyboard_disabled || self.keyboard;
+        // No startup show (or cached show) without an actual editing session.
+        // Explicit suppression must still hide the IME, even without focus.
+        if !typing && !suppressed && self.ime_last_requested_show.is_none() {
+            return None;
         }
-        let was_away = std::mem::replace(&mut self.ime_away_asked, false);
-        (was_away && typing).then_some(true)
+        let desired_show = typing && !suppressed;
+        if self.ime_last_requested_show == Some(desired_show) {
+            return None;
+        }
+        self.ime_last_requested_show = Some(desired_show);
+        Some(desired_show)
+    }
+
+    /// Return stable editing focus and whether another frame is needed to finish the grace period.
+    /// An explicit user suppression is never delayed.
+    fn stable_ime_focus(&mut self, typing: bool, now: f64) -> (bool, bool) {
+        if typing || self.system_keyboard_disabled || self.keyboard
+            || self.ime_last_requested_show != Some(true)
+        {
+            self.ime_idle_since = None;
+            return (typing, false);
+        }
+        let since = *self.ime_idle_since.get_or_insert(now);
+        if now - since < IME_FOCUS_GRACE {
+            (true, true)
+        } else {
+            self.ime_idle_since = None;
+            (false, false)
+        }
     }
 
     /// A key was pressed (and released): queues its events, or changes the modifier, page or language it
@@ -334,7 +365,16 @@ pub fn lift(app: &PhotocraftApp) -> f32 {
 /// Each frame: the system keyboard is asked away from (or back to) a text field, and the keyboard's Persian
 /// letters get their font once it is on.
 pub fn logic(app: &mut PhotocraftApp, ctx: &egui::Context) {
-    if let Some(show) = app.virtual_input.ime_request(ctx.egui_wants_keyboard_input() || app.ui.text_edit.is_some())
+    // `text_edit_focused` rather than `egui_wants_keyboard_input`: the latter is true whenever anything in the
+    // framework would *take* typing, and a dialog or a sheet asking for focus is enough for it. The keyboard opens for
+    // a field the user is in — egui's own text edit with focus, or the app's Type editor — and not for a panel that
+    // merely took the keys, which is what pulled the system keyboard over the menu sheet.
+    let typing = ctx.text_edit_focused() || app.ui.text_edit.is_some();
+    let (typing, pending) = app.virtual_input.stable_ime_focus(typing, ctx.input(|i| i.time));
+    if pending {
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
+    if let Some(show) = app.virtual_input.ime_request(typing)
         && let Some(ask) = app.services.soft_keyboard.as_mut()
     {
         ask(show);
@@ -353,18 +393,21 @@ fn load_script_font(ctx: &egui::Context) {
     }
     ctx.data_mut(|d| d.insert_temp(id, true));
     if let Some(bytes) = script_font_bytes() {
-        crate::cjk_fonts::add_to_all_families(ctx, "system-arabic".to_string(), egui::FontData::from_owned(bytes));
+        crate::cjk_fonts::add_face(ctx, "system-arabic", egui::FontData::from_owned(bytes));
         ctx.request_repaint();
     }
 }
 
 #[cfg(target_os = "android")]
 fn script_font_bytes() -> Option<Vec<u8>> {
+    /// The most a system font may weigh: a vendor's Noto build is well under this, and anything larger is
+    /// not the Arabic face this is looking for. The reader itself holds the same limit (`text::cjk`).
+    const MAX_FONT_BYTES: u64 = 128 << 20;
     const FILES: [&str; 4] = ["NotoNaskhArabic-Regular.ttf", "NotoNaskhArabicUI-Regular.ttf", "NotoSansArabic-Regular.ttf", "DroidSansArabic.ttf"];
     FILES.iter().find_map(|file| {
         let path = std::path::Path::new("/system/fonts").join(file);
         let meta = std::fs::metadata(&path).ok()?;
-        if !meta.is_file() || meta.len() == 0 || meta.len() > crate::cjk_fonts::MAX_FONT_BYTES {
+        if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FONT_BYTES {
             return None;
         }
         std::fs::read(&path).ok()
@@ -657,7 +700,7 @@ fn paint_key(ui: &egui::Ui, rect: Rect, resp: &egui::Response, key: &KeyDef, vi:
     painter.rect_filled(rect, t.radius_sm, fill);
     painter.rect_stroke(rect, t.radius_sm, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     if let Some(icon) = key.icon {
-        icons::paint(ui, rect, icon, 20.0, ink);
+        icons::paint(ui, egui::Rect::from_center_size(rect.center(), vec2(20.0, 20.0)), icon, ink);
     }
     if !label.is_empty() {
         let size = match key.action {
@@ -682,13 +725,19 @@ pub fn panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, covered: bool) {
     let now = ui.input(|i| i.time);
     let mut outer: Option<Rect> = None;
     let mut picked = None;
-    egui::Panel::bottom("phone-keys")
-        .exact_size(PANEL_H)
-        .frame(Frame::NONE.fill(t.chrome).inner_margin(Margin::symmetric(4, 6)))
-        .show(ui, |ui| {
+    // A plain band, not an `egui::Panel::bottom`: the phone's shell slot is sized by its content, and a panel reports
+    // the rect *left over* after its bar — zero in a slot that is exactly the bar's height. The shell then kept a zero
+    // measure, drew the slot at nothing, and the frame's `fill` covered the picture and the sheet with chrome: the
+    // screen went grey, with the keys a strip at its foot. A band reports the rect it drew in, which is `PANEL_H`.
+    let band = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), PANEL_H));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(band), |ui| {
+        Frame::NONE.fill(t.chrome).inner_margin(Margin::symmetric(4, 6)).show(ui, |ui| {
             outer = Some(ui.max_rect().expand2(vec2(4.0, PAD)));
             picked = body(app, ui);
         });
+    });
+    // The band is the slot's content: the slot measures it, and the picture starts above it.
+    ui.expand_to_include_rect(band);
     if let Some(r) = outer.filter(|_| covered) {
         let mut above = None;
         egui::Area::new(egui::Id::unique("virtual-keys-over-screen"))

@@ -1,10 +1,12 @@
 *~
 /plan/
 /target
+target/
+/dist
 /corpus
 /log
-/temp
 /secrets
+
 # Android build output and the native library copied in by the build (see README.md)
 /android/.gradle/
 /android/build/

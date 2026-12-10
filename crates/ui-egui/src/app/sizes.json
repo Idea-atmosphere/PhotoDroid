@@ -1,0 +1,18 @@
+{
+  "all": {
+    "size.dock.column": 290,
+    "size.bar.title": 48,
+    "size.bar.options": 56,
+    "size.bar.tab": 48,
+    "size.control.md": 44,
+    "size.control.sm": 36,
+    "size.icon.md": 32,
+    "size.icon.sm": 32,
+    "size.icon.glyph_md": 32,
+    "size.icon.glyph_sm": 32,
+    "size.icon.lg": 32,
+    "size.hit.target": 32
+  },
+  "compact": { "space.pad.dialog": 16, "typography.label.size": 12, "typography.mono.size": 12 },
+  "comfortable": { "space.pad.dialog": 24 }
+}
