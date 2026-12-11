@@ -320,3 +320,49 @@ inside a shrinking panel (or reports a leftover rect) measures zero and the slot
 still fills the window. A `SlotSize::Content` band reports the rect it drew in. And a log without a build id is a log
 about an unknown app.
 
+### 6.13 A finger that scrolls, a menu that comes back, and five icons that were not there
+
+The build from §6.12 ran on the phone. Three reports came back, and each one had a single cause.
+
+*"بعضی آیکون‌های نوار بالا نیست" — some icons of the top bar are absent.* Not a drawing problem and not a missing
+asset: the bar names its glyphs after the SVGs in `assets/icons/`, and `align-justify`, `undo-2` and
+`mouse-pointer-2` were in **no** icon set. `icons::paint` draws nothing for a name nothing registers, and logs nothing,
+so the bar drew five controls of eight and looked merely thin. The catalog's own spellings are `undo`, `redo` and
+`mouse_pointer_2`; the app's set now registers the three hyphenated names the bar asks for, and
+`every_glyph_the_phone_chrome_asks_for_is_drawn` fails if a name the chrome draws ever stops resolving. The same check
+found the dock sheet's Properties square: `SHEET_GROUPS` named `sliders-horizontal`, which is a file name, while the
+catalog calls that icon `adjustments`.
+
+*"منو دوباره باز نمی‌شود" — the menu never reopened.* A `Dialog` with no `open` binding keeps its state in its
+**opener's** slot (`contract/body/open.rs`, `open_now`), and the sheet's opener is the bar's Menu button. Closing the
+sheet — its Back button, or a press outside — wrote `closed` into that slot; the next pass read the slot again, and the
+bar's press had already been spent, so the sheet read itself open once more. The button then closed what looked
+closed: with the state stuck, Menu was a dead control. Both sheets bind `opened` to the app's own `PhoneLayout::sheet`
+now, so the bar is the only owner of that state and a close sticks.
+
+*"اسکرول کار نمی‌کند، خیلی جاهای دیگه هم نمی‌شد اسکرول کنی" — scrolling did not work, in many other places too.* The
+framework's scroll regions move with a wheel, a bar's thumb or track, the scroll strips and a drag in an edge band —
+and never with a finger dragged across their content (8.6: scrolling is scroll parts; `egui::ScrollArea`, the one thing
+with drag-to-scroll, is refused by the design lint). A phone sends no wheel at all, so every region the phone showed
+was frozen. The new `phone_scroll` reads a pass's events before egui does (`raw_input_hook`, after the virtual mouse)
+and turns a finger's drag over a region the chrome names as scrollable into the wheel those regions take: past an 8 pt
+slop the press ends off-screen — so a swipe does not also click the row it began on, and a drag that never leaves the
+slop is a tap and passes untouched — and every later step is the finger's own travel. The regions are the Home page's
+room (which is where the phone boots, and where the old screenshot's scrollbar was) and the whole room while a sheet
+is up. A document's canvas is deliberately not one: there a drag is the tool's, and the virtual mouse's.
+
+The two `ScrollArea`s the phone layout still used went with this, both of them against the contract:
+
+- the **tool strip** lays its row out past its own edge in a clipped child and moves the row by the finger's travel
+  (`strip_scroll_track`, which already existed for exactly this reason and was fighting egui's own drag); the travel
+  is counted from the squares, not measured from the child's `min_rect`;
+- the **dock sheet** scrolls no region at all. It had a vertical `Stack`, and the Layers tree is a collection: 16.3
+  refuses a collection shown in a body that scrolls along its rows, which the Panels check caught as a panic inside
+  `contract/items/hooks.rs`. A panel owns its own scroll; the finger over the sheet moves the panel under it.
+
+*Learned:* a name that resolves to nothing is invisible twice over — nothing is drawn and nothing is said, so a
+`has_icon` check per name the chrome draws is the only thing that catches it. A framework container's open state lives
+with its **opener**, not with the app, so an owner that keeps its own state must bind it. And on a touch screen with no
+wheel, "the region scrolls" and "a finger over it scrolls it" are two different sentences.
+
+Run `48695297489` is green in all five jobs (`PhotoDroid-apk`).
