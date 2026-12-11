@@ -249,7 +249,8 @@ impl PhotocraftApp {
             // the panels, the keyboard, the documents, the status line and the bands' rects.
             let pass = self.frame;
             let now = crate::avatar::snapshot(self, &ctx, pass);
-            let before = ctx.data(|d| d.get_temp::<crate::avatar::Snapshot>(avatar_id())).unwrap_or(None);
+            // The stored value is the whole `Option`, so a pass with no earlier snapshot reads one shape, not two.
+            let before = ctx.data(|d| d.get_temp::<Option<crate::avatar::Snapshot>>(avatar_id())).unwrap_or(None);
             crate::avatar::write(&now, before.as_ref());
             ctx.data_mut(|d| d.insert_temp(avatar_id(), Some(now)));
             // A frame that took long enough for a finger to feel it says so, with the fps and the commands it ran.
