@@ -258,7 +258,8 @@ const SHEET_GROUPS: [(&[&str], &str, &str); 7] = [
     (&["layers", "channels", "paths"], "layers", "Layers"),
     (&["history", "actions", "layerComps"], "clock", "History"),
     (&["color", "swatches", "gradients", "patterns"], "palette", "Color & Swatches"),
-    (&["properties", "adjustments"], "sliders-horizontal", "Properties"),
+    // The catalog's name for the sliders glyph is `adjustments`; `sliders-horizontal` is its file, not an icon name.
+    (&["properties", "adjustments"], "adjustments", "Properties"),
     (&["navigator", "histogram", "info"], "navigation", "Navigator"),
     (&["character", "paragraph"], "type", "Type"),
     (&["brushes"], "brush", "Brushes"),
@@ -638,8 +639,10 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         }
         let _ = group_end;
     }
-    let content = row.min_rect().width();
-    // How far the row can travel: its content less the width the strip shows.
+    // How far the row can travel: what the squares take, less the width the strip shows. Counted rather than measured
+    // from the row's `min_rect`, so the travel does not depend on how egui accounts for a clipped child.
+    let wire = 3.0 + 1.0 + 3.0;
+    let content = squares.len() as f32 * FINGER + squares.iter().filter(|square| square.2).count() as f32 * wire;
     st.max = (content - strip.width()).max(0.0);
     st.offset = st.offset.clamp(0.0, st.max);
     ui.ctx().data_mut(|d| d.insert_temp(state_id, st));

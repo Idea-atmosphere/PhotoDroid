@@ -135,6 +135,9 @@ jobs:
             # assertion's left and right; those few lines are what a reader needs, and they fit an annotation.
             failing=$(grep -E "^test .* FAILED|^failures:$" -A6 "$RUNNER_TEMP/phone.log" | head -n 12 | tr '\n' ' ')
             echo "::error title=A phone layout check fails::${failing:-see the job log}"
+            # The panic's own words: the assertion and its left/right, which the names above do not carry.
+            panic=$(grep -E "^---- |panicked at|assertion|^  left:|^ right:|^test result" "$RUNNER_TEMP/phone.log" | head -n 40 | tr '\n' ' ' | sed -e 's/%/%25/g' | head -c 3000)
+            echo "::error title=Why the phone layout check fails::${panic:-no panic line}"
             bash .github/scripts/report-failure.sh "A phone layout check fails" "$RUNNER_TEMP/phone.log" || true
             exit 1
           }

@@ -28,11 +28,12 @@ errors=$(strip_ansi < "$log" | awk '
   want && /--> / { print; want = 0; next }
   { want = 0 }
 ' "$log" | head -n 60 | escape | head -c 6000)
-if [ -n "$errors" ]; then
+# A failing test says more than cargo's summary line does (`error: test failed, to rerun pass …`), so the
+# tests are read first: their names and the panic's own words, which is what a reader needs.
+if grep -qE "^test .* FAILED|panicked at" <(strip_ansi < "$log"); then
+  message=$(strip_ansi < "$log" | grep -E "^test .* FAILED|^---- |panicked at|assertion|^  left|^ right|^test result" | head -n 40 | escape | head -c 3500)
+elif [ -n "$errors" ]; then
   message=$errors
-elif grep -qE "^test .* FAILED|panicked at" <(strip_ansi < "$log"); then
-  # A failed test: its name, then the panic's own words (the assertion's left/right, the message).
-  message=$(strip_ansi < "$log" | grep -E "^test .* FAILED|^---- |panicked at|assertion|^  left|^ right|^test result" | head -n 30 | escape | head -c 3500)
 else
   # No `error` line: a link failure, a missing tool, a warning that says why. The end of the log is
   # where that lives, and `head -c` would keep its beginning, so take the tail's last characters.
