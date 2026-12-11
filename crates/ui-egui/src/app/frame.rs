@@ -164,7 +164,6 @@ impl PhotocraftApp {
         i18n::set_current(i18n::Lang::from_pref(&self.session.prefs().interface.language));
         let t0 = gpu_canvas::now_ms();
         self.perf.stage.ui_start(t0, frame.info().cpu_usage);
-        let mut avatar_pass = None;
         // A software adapter or CPU mode chosen at startup is every document's reason.
         crate::render_path::frame(self);
         // Every frame that started its stage record closes it, whichever way `ui_body` returns.
@@ -176,9 +175,6 @@ impl PhotocraftApp {
             self.input_queued_for = Some(self.input_target());
         }
         let ui_ms = gpu_canvas::now_ms() - t0;
-        if let Some(pass) = avatar_pass {
-            crate::avatar::write_slow_frame(pass, ui_ms, self.fps, self.commands_run);
-        }
         // A GPU measurement lands a frame or two after the refresh it belongs to. Refreshes
         // carry them out, but the last refresh before the app settles has none following it, so
         // drain the timer here too or its number is never reported. Drain it either way: a
@@ -245,6 +241,8 @@ impl PhotocraftApp {
             // What the pass's input was, in the log, before a widget reads it: every press, drag and key with where it
             // went and what it was over (`avatar`). A report of "the button does nothing" then says whether the press
             // reached the button at all.
+            // The pass's own clock, from here to the end of the phone's shell: a frame a finger would feel.
+            let shell_began = gpu_canvas::now_ms();
             crate::avatar::write_input(self, &ctx);
             crate::phone::chrome(self, ui);
             // What the pass changed in the interface, in the same log, once the chrome has run: the tool, the sheet,
@@ -254,8 +252,9 @@ impl PhotocraftApp {
             let before = ctx.data(|d| d.get_temp::<crate::avatar::Snapshot>(avatar_id())).unwrap_or(None);
             crate::avatar::write(&now, before.as_ref());
             ctx.data_mut(|d| d.insert_temp(avatar_id(), Some(now)));
-            // A frame that took long enough for a finger to feel it is written once the pass is costed, below.
-            avatar_pass = Some(pass);
+            // A frame that took long enough for a finger to feel it says so, with the fps and the commands it ran.
+            let took = gpu_canvas::now_ms() - shell_began;
+            crate::avatar::write_slow_frame(pass, took, self.fps, self.commands_run);
             // The rest of the frame runs the same here: every dialog, the OS windows' contents, and the keys, in the
             // one order the desktop chrome's pass runs them, so a dialog over the phone layout behaves as it does there.
             jobs_ui::dialog(self, ui);
