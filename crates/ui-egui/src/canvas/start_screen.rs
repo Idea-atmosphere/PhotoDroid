@@ -167,12 +167,9 @@ pub(crate) fn phone_start_screen(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         crate::home_recent_ui::act(app, &StartAction::Open);
     }
     // A command's ask (the page's own row, a recent file) runs here, after the page: the same door every other ask takes.
-    match asked {
-        Some(StartAction::New) => crate::new_doc_ui::open(app),
-        Some(action) => {
-            crate::home_recent_ui::act(app, &action);
-        }
-        None => {}
+    // One arm, so both doors' return values end here rather than as a match of two shapes.
+    if let Some(action) = asked {
+        run_page_ask(app, &action);
     }
     // Escape leaves Home, as the desktop page's does.
     if !app.session.documents().is_empty()
@@ -182,6 +179,16 @@ pub(crate) fn phone_start_screen(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         && crate::window_keys::take_escape(&ctx)
     {
         app.ui.chrome.home = None;
+    }
+}
+
+/// Runs the page's ask: `New` is the new-document dialog, and everything else (`Open`, `OpenRecent`) the door the desktop
+/// page's rows take, so the phone and the desktop answer a row with one behaviour.
+fn run_page_ask(app: &mut PhotocraftApp, action: &StartAction) {
+    if matches!(action, StartAction::New) {
+        crate::new_doc_ui::open(app);
+    } else {
+        crate::home_recent_ui::act(app, action);
     }
 }
 

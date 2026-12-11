@@ -56,6 +56,25 @@ fn drag_id() -> egui::Id {
     egui::Id::unique("photocraft-phone-scroll-drag")
 }
 
+/// The id the swipe's own line is kept under: where it began, and how far it has gone.
+fn trail_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-scroll-trail")
+}
+
+/// Adds one step of the finger's travel to the swipe's line — the origin it began at, and the travel so far.
+fn carry(ctx: &egui::Context, at: Pos2, travel: Vec2) {
+    ctx.data_mut(|d| {
+        let (origin, total) = d.get_temp::<(Pos2, Vec2)>(trail_id()).unwrap_or((at, Vec2::ZERO));
+        d.insert_temp(trail_id(), (origin, total + travel));
+    });
+}
+
+/// The swipe that just happened, once: where it began and how far it went. The log reads it (`avatar`), and nothing
+/// else does; reading it here rather than in `fold` keeps one writer per line, so a swipe is in the file exactly once.
+pub(crate) fn taken(ctx: &egui::Context) -> Option<(Pos2, Vec2)> {
+    ctx.data_mut(|d| d.remove_temp::<(Pos2, Vec2)>(trail_id()))
+}
+
 /// The id the scrollable regions are kept under.
 fn regions_id() -> egui::Id {
     egui::Id::unique("photocraft-phone-scroll-regions")
@@ -115,8 +134,6 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
             Event::Touch { phase: TouchPhase::Start, pos, .. } | Event::PointerButton { pos, pressed: true, .. } => {
                 if drag.origin.is_none() && scrolls_at(regions, pos) {
                     drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false };
-                    // A new gesture: the log's line for the last swipe is written, and this one starts from zero.
-                    ctx.data_mut(|d| d.insert_temp(trail_id(), (pos, Vec2::ZERO)));
                 }
                 out.push(event);
             }
@@ -150,16 +167,8 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
         }
     }
     if lift {
-        if drag.dragging {
-            // One line per swipe, in the log: how far it went and where it started — the answer to "the scroll does
-            // nothing" in the file itself, without a finger on the phone.
-            let carried = ctx.data(|d| d.get_temp::<(Pos2, Vec2)>(trail_id()));
-            if let Some((origin, travelled)) = carried {
-                crate::diag_line(move || {
-                    format!("ui: a swipe from {:.0},{:.0} travelled {:.0},{:.0}", origin.x, origin.y, travelled.x, travelled.y)
-                });
-            }
-        }
+        // The swipe's own line is written by the log reader (`phone_scroll::taken`), once, from the trail the steps
+        // left: this pass's `avatar` line says where the swipe began and how far it went.
         drag = Drag::default();
     }
     ctx.data_mut(|d| d.insert_temp(drag_id(), drag));

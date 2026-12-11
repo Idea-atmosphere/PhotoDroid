@@ -252,7 +252,8 @@ pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
         let (x, y) = (wheel_sum.x, wheel_sum.y);
         crate::diag_line(move || format!("ui: the wheel {x:.0},{y:.0} scrolled"));
     }
-    // The phone's own drag bridge: what a swipe scrolled, and where.
+    // The phone's own drag bridge: what a swipe scrolled, and where — the answer to "the scroll does nothing" in the
+    // file itself, without a finger on the phone. The origin says the region; the travel says whether a wheel was made.
     if let Some((at, travel)) = crate::phone_scroll::taken(ctx) {
         let over_what = over(at);
         let (x, y) = (travel.x, travel.y);
