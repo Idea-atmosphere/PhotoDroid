@@ -450,3 +450,69 @@ mistakes here were all the same shape: a helper the log calls that the module ne
 `carry`, `taken`), and a state a closure owned that the code below it read (`avatar_pass`). The `diag_line` one is worth
 keeping: `photocraft_doc::diag::note` takes a closure precisely so a line costs nothing when the log is off, and every
 caller in the interface now reaches it through **one** door in `lib.rs`.
+
+## 6.15 The swipe that never became a drag, and the page that was no scroll region
+
+A build (`48834073225`, commit `9f513ba`) went to a phone with two claims in its hands — that the log records everything,
+and that a swipe scrolls. The log it came back with was excellent and proved both claims false.
+
+### 6.15.1 What the log said
+
+109 gestures in six minutes, and **not one `a swipe` line**. Every drag wrote its presses and moves (`ui: 2 finger
+move(s) in this frame`), but the bridge's own line — which is written when a gesture becomes a scroll — never appeared.
+That is not a scroll that moved the wrong amount; it is a scroll that was never made.
+
+The cause is four lines of `fold`:
+
+```rust
+Event::Touch { phase: TouchPhase::Move, pos, .. } if drag.origin.is_some() => {
+    if drag.dragging { advance(...) } else { out.push(event) }
+}
+```
+
+`advance` is where the `SLOP` test lives, and `dragging` is what that test sets. The branch only called `advance` when
+`dragging` was **already** true — which it could never be, because nothing else ever set it. Every gesture sat armed at
+its origin and passed its moves straight through, so no wheel was ever built and the page never moved. A one-character
+inversion of the condition, and the whole feature was dead in a build whose tests were green:
+
+```rust
+// The move that passes the slop is what makes the press a scroll, so the armed gesture goes to `advance` too.
+Event::Touch { phase: TouchPhase::Move, pos, .. } if drag.origin.is_some() => advance(...),
+```
+
+**Why the tests did not catch it.** `phone_scroll`'s unit tests existed, tested exactly this, and **never ran**: the CI's
+phone job asked for `phone_layout_tests::` and nothing else, so the only tests of the swipe bridge were the ones nothing
+invoked. The job now runs `phone_scroll::` in the same step, with two `cargo test` calls and one log (`cargo test` takes
+one filter, and `--lib a:: b::` silently means `a::`). The new test walks a **slow** drag — eight moves of 3 pt, the way
+a thumb makes one — because every existing test moved 40 pt in a single pass and would have passed either way.
+
+### 6.15.2 The second reason it would still not have scrolled
+
+Fixing `advance` makes a wheel, and a wheel needs a **taker**. The framework splits the wheel among the takers
+registered in the *previous* pass, at the layer under the pointer. The phone's page was **not a scroll region at all** —
+§6.14 removed the `Stack::scroll` it had, on the argument that the body's own region would catch the drag. The body is
+not a scroll region either: it is a slot of the shell. So the page registered no taker, the wheel was split among
+nobody, and the page would have sat still however correctly the finger's travel became a wheel.
+
+The page is a real scroll region again — `Stack::fill().scroll(Scroll::vertical())` filling the body's room, with no
+padding, so the rect it registers is the rect the chrome records as scrollable and the two agree about where a swipe
+counts. §6.14's worry (a region inset inside the body's region is a case the wheel's split cannot place) was about a
+region *smaller* than the body; this one is the body.
+
+### 6.15.3 The log's own gaps, closed
+
+The three lines a report of "the scroll does not work" needs, and the log did not have:
+
+- **a gesture that ended without scrolling.** A press that armed and then lifted after crossing the screen used to be
+  silent. It now writes `a swipe of -0,-365 from 149,662 scrolled nothing` — the line that would have named §6.15.1 in
+  the first minute, without a build.
+- **the options row's rect.** A tap at `y = 662` was logged `over a bar` while the picture's room was `91…823`; nothing
+  in the file said which band that was. The row records its rect where it is drawn, the snapshot writes it beside the
+  top bar's, the picture's and the strip's, and the log names it: `over the options row`.
+- **what a swipe was over.** The line already says the travel; it now comes with its origin, so the region is named
+  rather than inferred from the numbers.
+
+*A pattern worth naming:* this is the third round in a row where the failing thing was not the design but a single
+condition that made the design unreachable — §6.13's off-screen release, §6.14's unregistered taker, and now a branch
+that could not be entered. The log has to say *what was attempted*, not only what happened, or the next one of these
+will be just as quiet.

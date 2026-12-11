@@ -138,6 +138,16 @@ fn tool_strip_rect_id() -> egui::Id {
     egui::Id::unique("phone-tool-strip-rect")
 }
 
+fn options_rect_id() -> egui::Id {
+    egui::Id::unique("phone-options-bar-rect")
+}
+
+/// The options row's rect as it was last drawn (`None` while it draws nothing). A tap over the picture's room that the
+/// log calls "over a bar" is the options row standing in the way — the one band the old layout kept above the strip.
+pub fn options_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp::<egui::Rect>(options_rect_id()))
+}
+
 /// The tool strip's rect as it was last drawn (`None` before the strip's first pass).
 pub fn tool_strip_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(tool_strip_rect_id()))
@@ -340,6 +350,9 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             tool_strip(app, ui);
         })
         .options_bar(true, |app| Some(panels::region_versions::options_bar(app)), |ui, _cx, app| {
+            // Where the row stands, for the log: a tap the log calls "over a bar" inside the picture's room is this row,
+            // and the rect says so instead of the reader guessing.
+            ui.ctx().data_mut(|d| d.insert_temp(options_rect_id(), ui.max_rect()));
             panels::options_bar(app, ui);
         })
         .body(|ui, cx, app| {

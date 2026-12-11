@@ -129,7 +129,15 @@ jobs:
       - name: Test the phone layout's geometry
         shell: bash
         run: |
-          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_layout_tests:: > "$RUNNER_TEMP/phone.log" 2>&1 || {
+          # The swipe bridge's own tests run here too. They are in the same crate's unit tests and nothing else in
+          # this repository runs them; a `phone_scroll` bug in a release build (a swipe that scrolled nothing at all,
+          # run 48834073225) got past a CI where they never ran.
+          # Two filters, two runs, one log: `cargo test` takes a single filter, and a second one would be a second
+          # compile of nothing but the same binary.
+          status=0
+          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_layout_tests:: > "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
+          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_scroll:: >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
+          if [ "$status" -ne 0 ]; then
             cat "$RUNNER_TEMP/phone.log"
             # Which test, and what it saw. Cargo prints the failing test's name, then the panic with the
             # assertion's left and right; those few lines are what a reader needs, and they fit an annotation.
@@ -140,7 +148,7 @@ jobs:
             echo "::error title=Why the phone layout check fails::${panic:-no panic line}"
             bash .github/scripts/report-failure.sh "A phone layout check fails" "$RUNNER_TEMP/phone.log" || true
             exit 1
-          }
+          fi
           # The numbers, in the job's own summary: what each band measured and what the checks saw.
           grep -E "^test |^running |^test result|^phone |^top bar |^tool strip |^picture " "$RUNNER_TEMP/phone.log" || true
           # The drawing of the layout, to look at: a person says whether the design is the old one from the picture.

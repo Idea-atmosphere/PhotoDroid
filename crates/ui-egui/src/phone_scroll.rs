@@ -134,16 +134,20 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
             Event::Touch { phase: TouchPhase::Start, pos, .. } | Event::PointerButton { pos, pressed: true, .. } => {
                 if drag.origin.is_none() && scrolls_at(regions, pos) {
                     drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false };
+                    ctx.data_mut(|d| d.insert_temp(trail_id(), (pos, Vec2::ZERO)));
                 }
                 out.push(event);
             }
-            // A finger's move is the scroll while the press is one.
+            // A finger's move is the scroll while the press is one — and the move that passes the slop is what makes
+            // the press one, so the armed gesture goes to `advance` too, not only a drag already under way.
             Event::Touch { phase: TouchPhase::Move, pos, .. } if drag.origin.is_some() => {
-                if drag.dragging {
-                    advance(&mut drag, pos, &mut out, ctx);
-                } else {
-                    out.push(event);
+                // The gesture's travel so far, whatever comes of it: a lift that says "this crossed the screen and
+                // scrolled nothing" is the only line the bug of §6.15 ever needed.
+                if let Some(origin) = drag.origin {
+                    let travel = pos - origin;
+                    ctx.data_mut(|d| d.insert_temp(trail_id(), (origin, travel)));
                 }
+                advance(&mut drag, pos, &mut out, ctx);
             }
             Event::PointerMoved(pos) if drag.origin.is_some() && drag.dragging => advance(&mut drag, pos, &mut out, ctx),
             // The lift: a scroll's is swallowed and closes the wheel's gesture; a tap's passes both its halves on.
@@ -167,8 +171,15 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
         }
     }
     if lift {
-        // The swipe's own line is written by the log reader (`phone_scroll::taken`), once, from the trail the steps
-        // left: this pass's `avatar` line says where the swipe began and how far it went.
+        // An armed gesture that lifted without ever becoming a drag is the shape of the bug of run `48834073225`: a
+        // finger crossed the screen and the bridge never once entered `advance`. The file has to be able to say that,
+        // so a gesture that ended as a tap after real travel is written with its travel and a word for what it was.
+        if let Some((at, travel)) = ctx.data(|d| d.get_temp::<(Pos2, Vec2)>(trail_id()))
+            && !drag.dragging
+            && travel.length() > SLOP
+        {
+            crate::diag_line(move || format!("ui: a swipe of {:.0},{:.0} from {:.0},{:.0} scrolled nothing", travel.x, travel.y, at.x, at.y));
+        }
         drag = Drag::default();
     }
     ctx.data_mut(|d| d.insert_temp(drag_id(), drag));
@@ -223,6 +234,26 @@ mod tests {
 
     fn press(pos: Pos2, pressed: bool) -> Event {
         Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    /// The bug of the run `48834073225`: a finger's whole drag has to pass through the slop before any wheel exists, and
+    /// the slop lives in `advance`. The armed-but-not-yet-dragging gesture reached only `out.push(event)`, so `dragging`
+    /// stayed false for the whole gesture and every swipe on the device scrolled nothing — 109 gestures in the log, not
+    /// one `a swipe` line. This walks a slow drag the way a thumb makes it: small moves, one pass at a time.
+    #[test]
+    fn a_slow_drag_passes_the_slop_and_becomes_a_wheel() {
+        let ctx = ctx();
+        let region = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0));
+        let at = pos2(200.0, 500.0);
+        fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[region]);
+        // Eight moves of 3 pt: past the 9 pt slop only on the fourth, as a real thumb's are.
+        let mut wheels_seen = 0usize;
+        for step in 1..=8 {
+            let pos = at - vec2(0.0, 3.0 * step as f32);
+            let out = fold(&ctx, vec![touch(TouchPhase::Move, pos), Event::PointerMoved(pos)], &[region]);
+            wheels_seen += out.iter().filter(|e| matches!(e, Event::MouseWheel { .. })).count();
+        }
+        assert!(wheels_seen > 0, "a slow drag of 24 pt scrolls: the slot is not only a fast one");
     }
 
     fn wheels(events: &[Event]) -> Vec<f32> {

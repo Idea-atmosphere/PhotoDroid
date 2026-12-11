@@ -47,6 +47,7 @@ pub(crate) struct Snapshot {
     bar: Option<[i32; 4]>,
     body: Option<[i32; 4]>,
     strip: Option<[i32; 4]>,
+    options: Option<[i32; 4]>,
     bar_glyphs: usize,
 }
 
@@ -97,6 +98,7 @@ pub(crate) fn snapshot(app: &mut PhotocraftApp, ctx: &egui::Context, frame: u64)
         bar: rect(crate::phone::top_bar_rect(ctx)),
         body: rect(crate::phone::body_rect(ctx)),
         strip: rect(crate::phone::tool_strip_rect(ctx)),
+        options: rect(crate::phone::options_rect(ctx)),
         bar_glyphs: crate::phone::bar_glyphs(),
     }
 }
@@ -116,11 +118,11 @@ pub(crate) fn write(snapshot: &Snapshot, before: Option<&Snapshot>) {
         // Written once per run, with the screen's own numbers: the first thing a report needs.
         let (frame, tool, sheet) = (snapshot.frame, snapshot.tool.clone(), snapshot.sheet.clone());
         let (home, documents, keys) = (snapshot.home, snapshot.documents, snapshot.keys_on);
-        let (bar, body, strip) = (snapshot.bar, snapshot.body, snapshot.strip);
+        let (bar, body, strip, options) = (snapshot.bar, snapshot.body, snapshot.strip, snapshot.options);
         crate::diag_line(move || {
             format!(
                 "ui: interface at frame {frame} — tool {tool}, sheet {sheet}, home {home}, documents {documents}, keys {keys}; \
-                 top bar {bar:?}, picture {body:?}, strip {strip:?}"
+                 top bar {bar:?}, picture {body:?}, options {options:?}, strip {strip:?}"
             )
         });
         return;
@@ -175,6 +177,7 @@ pub(crate) fn write(snapshot: &Snapshot, before: Option<&Snapshot>) {
         ("the top bar", snapshot.bar, before.bar),
         ("the picture's room", snapshot.body, before.body),
         ("the tool strip", snapshot.strip, before.strip),
+        ("the options row", snapshot.options, before.options),
     ] {
         if now != was {
             crate::diag_line(|| format!("ui: {what} is {now:?} (was {was:?})"));
@@ -196,6 +199,7 @@ pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let mut drags = 0;
     let bar = crate::phone::top_bar_rect(ctx);
     let strip = crate::phone::tool_strip_rect(ctx);
+    let options = crate::phone::options_rect(ctx);
     let sheet = app.ui.phone.sheet;
     // What a point is over, in the phone's own words: the bands, a sheet, or the picture.
     let over = |at: egui::Pos2| -> &'static str {
@@ -203,6 +207,8 @@ pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
             "the top bar"
         } else if strip.is_some_and(|strip| strip.contains(at)) {
             "the tool strip"
+        } else if options.is_some_and(|options| options.contains(at)) {
+            "the options row"
         } else if sheet != crate::phone::Sheet::Closed {
             "a sheet"
         } else if crate::phone::screen_is_canvas(app, at) {

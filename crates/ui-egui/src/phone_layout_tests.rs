@@ -125,8 +125,11 @@ fn the_bands_draw_where_the_old_layout_put_them() {
     // And the row between the picture and the strip is the options bar: nothing sits between the top bar and the picture
     // (the old layout had one bar there, not two), and the foot's bands stack below it.
     assert!(body.top() - bar.bottom() < 3.0, "nothing stands between the top bar and the picture: body {body:?}, bar {bar:?}");
-    // The options row stands there in a document's window; on the home screen the bar may draw nothing worth a band.
-    let _ = strip.top() - body.bottom();
+    // The row between the picture and the strip is the options row, and it is written where it stood, so the log can say
+    // which row a tap meant rather than calling every one of them "a bar".
+    let options = phone::options_rect(&h.ctx).expect("the options row records itself");
+    assert!(options.top() >= body.bottom() - 1.0, "the options row stands below the picture: options {options:?}, body {body:?}");
+    assert!(options.bottom() <= strip.top() + 1.0, "the options row stands above the strip: options {options:?}, strip {strip:?}");
 }
 
 #[test]

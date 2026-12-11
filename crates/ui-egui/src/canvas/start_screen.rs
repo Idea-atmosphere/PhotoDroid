@@ -8,7 +8,8 @@
 //! screen the README's screenshot has.
 
 use craft::behavior::IconId;
-use craft::ui::contract::Bind;
+use craft::ui::contract::{Bind, Pad, Scroll};
+use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Label;
 use craft::ui::runtime::overlay::{self, OpenFilter};
 use craft::ui::shell::{RecentFile, StartAction, StartLink, StartScreen};
@@ -146,12 +147,13 @@ pub(crate) fn phone_start_screen(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         }
         ui.add_space(12.0);
     };
-    // The page is laid out in the body's whole room and scrolls by a finger's drag over it (`phone_scroll`), not by a
-    // scroll region of its own: the framework's regions move by a wheel and a thumb, a finger's drag becomes that wheel,
-    // and a region inset inside the body's own region is the one case the wheel's split cannot place (§6.14). The body
-    // itself is where a swipe starts, so a drag over the page is caught there — which is why a page that does not need to
-    // move, the phone's, asks for nothing more than to be drawn.
-    body(ui);
+    // The page is a **real scroll region** of the framework, and that is what makes a swipe move it (§6.15). The
+    // framework's regions move by a wheel, a thumb or an edge-band drag — never by a finger dragged over their content —
+    // so `phone_scroll` turns the finger's drag into the wheel they do take. That wheel is delivered to the layer under
+    // the pointer and split among the takers registered **last** pass; a page that is only drawn is no taker at all, so
+    // the wheel it was handed went nowhere and the page sat still however far a finger moved. The region fills the body's
+    // room, so it registers the same rect the chrome records as scrollable and the two agree on where a swipe counts.
+    Stack::new().fill().scroll(Scroll::vertical()).pad(Pad::None).show(ui, |ui, _| body(ui));
     if telegram {
         crate::links::open(app, &ctx, crate::links::TELEGRAM);
     }
