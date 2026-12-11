@@ -8,7 +8,7 @@
 //! screen the README's screenshot has.
 
 use craft::behavior::IconId;
-use craft::ui::contract::{Bind, Pad, Scroll};
+use craft::ui::contract::{Bind, Pad, Scroll, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Label;
 use craft::ui::runtime::overlay::{self, OpenFilter};
