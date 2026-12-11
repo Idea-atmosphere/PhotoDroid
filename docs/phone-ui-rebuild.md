@@ -512,6 +512,9 @@ The three lines a report of "the scroll does not work" needs, and the log did no
 - **what a swipe was over.** The line already says the travel; it now comes with its origin, so the region is named
   rather than inferred from the numbers.
 
+Run `48860536502` is green in all five jobs, on commit `17c980c`: the `phone_scroll` tests run in CI from this build on,
+and they pass.
+
 *A pattern worth naming:* this is the third round in a row where the failing thing was not the design but a single
 condition that made the design unreachable — §6.13's off-screen release, §6.14's unregistered taker, and now a branch
 that could not be entered. The log has to say *what was attempted*, not only what happened, or the next one of these
