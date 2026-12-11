@@ -519,3 +519,53 @@ and they pass.
 condition that made the design unreachable — §6.13's off-screen release, §6.14's unregistered taker, and now a branch
 that could not be entered. The log has to say *what was attempted*, not only what happened, or the next one of these
 will be just as quiet.
+
+## 6.16 The bar above the tools scrolled the wrong way, and shed its own controls
+
+*"برای بالای سر tools بخشی هست که با سواپ تکون نمی‌خوره، بعضی چیزاش هی غیب می‌شه"* — there is a part above the tools that
+does not move with a swipe, and some of its things keep vanishing. The tool strip (lasso and the rest) swipes correctly.
+
+The build in the user's hands was the one with §6.15's fix in it, and the log says so: 801 swipe lines, and the picture
+moves on every one of them. Screenshots made the second complaint exact: the options row, between the picture and the
+tool strip, was drawn **half above its own slot** — its buttons' tops cut off, a stray strip of its background hanging
+below the slot, and a row of clipped controls under the strip. Three separate causes.
+
+### 6.16.1 A sideways region was handed the vertical part of a diagonal drag
+
+The options row is a craft `Bar`. A bar's body is `Scroll::horizontal().overlay()`: it lays its members out in a row and
+scrolls *sideways* when they do not fit. `phone_scroll` was not a region for it at all — it is a band, not the picture —
+so it never became a scroll; but the *whole room under a sheet* and the *page* were, and the row is neither. What the
+screenshots show is the row's own body being scrolled **down** inside the 56 pt slot the shell gives it: a bar's body
+scrolls on x, but its `ContainerProps` still carries both axes, and a wheel was delivered to it with a **vertical**
+delta. The row moved up by 40 pt, its slot clipped it, and the row's controls sat above the slot's top edge — out of the
+band, out of reach, and looking "vanished" when the next frame clipped a different sliver.
+
+**The fix is that a region carries the axis it scrolls on.** `phone_scroll::Region` is now a rect plus `horizontal` /
+`vertical`, `Region::down` for a page or a sheet's column and `Region::across` for a bar. A swipe's travel — and the slop
+that decides whether a press is a swipe at all — is measured **on the region's own axis**: a finger dragged diagonally
+across the options row moves it sideways by the sideways part and not one point up. The row is now recorded as a region
+(`Region::across(phone::options_rect(ctx))`), so it also gained what it never had: it scrolls under a finger, which is
+what the user asked for first.
+
+*Learned:* one wheel delta for every region is a lie about half of them. The old layout had two strip scrollers that
+tracked their own drags for exactly this reason (`mobile.rs`'s `begin_strip_scroll` had a `horizontal` and a `vertical`
+mode), and moving to the framework's regions lost the distinction.
+
+### 6.16.2 A sheet was drawn over the bands
+
+The panels sheet in the screenshot covers the options row and the strip: its frame runs past the foot of the picture and
+its own foot — Close, and the dock's Channels and Paths rows — is painted on top of the bar. The sheet is drawn after
+the shell *in the window's flow*, so its frame took the window's room to the bottom of the screen. It now stands in the
+room the body recorded (the picture's room, the same rect a sheet's swipe scrolls), in a child `Ui` with that max rect
+and that clip. The bands below it are the screen's furniture again, and the sheet's own Close is reachable.
+
+### 6.16.3 What the log can now say about it
+
+- a swipe that ends without scrolling names the axis of the region it began in:
+  `a swipe of -3,-120 from 200,790 scrolled nothing (a region that scrolls sideways)` — which is the sentence that would
+  have named §6.16.1 in one line;
+- the options row's rect is in the snapshot beside the bar's, the picture's and the strip's (§6.15.3), so a band that
+  moves inside its slot is a line in the file.
+
+*A fourth round, a fourth single cause:* the design was right, the wheel was right, the layer was right, and the last
+thing left — which axis a region spends a finger's travel on — was never written down.

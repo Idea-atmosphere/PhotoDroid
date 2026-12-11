@@ -359,14 +359,23 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // The picture's own room, for the layout tests: a band's height comes off this and not off the window.
             ui.ctx().data_mut(|d| d.insert_temp(body_rect_id(), ui.max_rect()));
             // What a finger's drag scrolls (`phone_scroll`): the page in the picture's room while no sheet is up, and
-            // the whole room while one is. A document's canvas is not one of them: a drag there is the tool's.
-            let regions = if sheet != Sheet::Closed {
-                vec![room_rect(ui.ctx()).unwrap_or(ui.max_rect())]
+            // the whole room while one is. A document's canvas is not one of them: a drag there is the tool's. The
+            // options row is one too, and it scrolls **sideways** — a bar of members is a horizontal scroller, and a
+            // finger's vertical travel handed to it scrolled its body down inside its slot (§6.16).
+            let mut regions = Vec::new();
+            if let Some(options) = options_rect(ui.ctx()) {
+                regions.push(crate::phone_scroll::Region::across(options));
+            }
+            let vertical = if sheet != Sheet::Closed {
+                Some(room_rect(ui.ctx()).unwrap_or(ui.max_rect()))
             } else if home {
-                vec![ui.max_rect()]
+                Some(ui.max_rect())
             } else {
-                Vec::new()
+                None
             };
+            if let Some(rect) = vertical {
+                regions.push(crate::phone_scroll::Region::down(rect));
+            }
             crate::phone_scroll::record(ui.ctx(), regions);
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.
             crate::canvas::document_area::each_pass(app, ui.ctx());
@@ -404,10 +413,20 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     crate::donate_button::donate_dialog(app, &ui.ctx().clone());
     // The sheets are over the picture, on every screen: the bar's Menu and Panels buttons toggle the sheet, so a screen
     // that did not draw it would leave the button setting a sheet nothing shows — the menu would seem never to open.
-    match app.ui.phone.sheet {
-        Sheet::Menu => menu_sheet(app, ui),
-        Sheet::Panels => dock_sheet(app, ui),
-        Sheet::Closed => {}
+    // A sheet stands in the picture's room, not over the whole window: the bands are the screen's — the options row and
+    // the strip are the foot's furniture, and the old layout's sheet stood between them. Drawn after the shell in the
+    // window's flow, its frame reached the window's bottom and the sheet's own foot (its Close button, the dock's
+    // Channels and Paths rows) was painted over the options row and the strip — "the controls of the bar vanish under
+    // it". It gets the room the body recorded, which is the same rect a sheet's swipe scrolls.
+    if app.ui.phone.sheet != Sheet::Closed {
+        let room = body_rect(ui.ctx()).unwrap_or_else(|| ui.max_rect());
+        let mut sheet = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::top_down(egui::Align::Min)));
+        sheet.set_clip_rect(room.intersect(ui.clip_rect()));
+        match app.ui.phone.sheet {
+            Sheet::Menu => menu_sheet(app, &mut sheet),
+            Sheet::Panels => dock_sheet(app, &mut sheet),
+            Sheet::Closed => {}
+        }
     }
 }
 

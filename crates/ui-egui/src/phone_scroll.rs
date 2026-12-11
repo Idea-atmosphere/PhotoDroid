@@ -22,8 +22,11 @@
 //!    dropped before a scroll region could see it. The pointer now stays where the finger is.
 //! 3. **A swipe must not also be a click.** Because the pointer stays, the press it ends has to end *past* the click
 //!    slop, or the row the swipe started on fires its click too. See [`SLOP`].
-//! 4. **The regions must be the right ones.** Home is the start page's own scroll region inside the body's rect, a sheet
-//!    is the sheet's column, and the tool strip scrolls sideways in its own part (`strip_scroll`).
+//! 4. **The regions must be the right ones**, and each must take the **axis it scrolls on**. Home is the page's own
+//!    vertical region in the body's rect, a sheet is the sheet's column, the options row is a sideways bar, and the tool
+//!    strip scrolls sideways in its own part (`strip_scroll`) without being a region at all. A sideways region handed a
+//!    finger's vertical travel scrolled its own body down inside a clipping slot — the row's controls drifted out of
+//!    reach and some of them seemed to vanish (§6.16).
 
 use egui::{Event, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 
@@ -38,7 +41,7 @@ const SLOP: f32 = 9.0;
 
 /// Where the press that may become a scroll went, kept between passes: the events of one pass never hold a whole
 /// gesture.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct Drag {
     /// Where the press landed, while it is still a press.
     origin: Option<Pos2>,
@@ -49,6 +52,15 @@ struct Drag {
     /// The press was ended where the finger left it, past the click slop: the release that would have made it a click is
     /// not sent again, and the lift ends the wheel's gesture.
     ended: bool,
+    /// The region the press landed in, and with it the axis the finger's travel is spent on (§6.16). `None` while no
+    /// gesture is armed.
+    region: Option<Region>,
+}
+
+impl Default for Drag {
+    fn default() -> Self {
+        Drag { origin: None, last: Pos2::ZERO, dragging: false, ended: false, region: None }
+    }
 }
 
 /// The id the drag is kept under: one gesture at a time, so one slot.
@@ -80,9 +92,38 @@ fn regions_id() -> egui::Id {
     egui::Id::unique("photocraft-phone-scroll-regions")
 }
 
-/// Records the regions a finger's drag scrolls this pass: the whole room under a sheet, and the picture's room (the Home
-/// page) when no sheet is up. The canvas is never one of them — a drag there is the tool's, and the virtual mouse's.
-pub(crate) fn record(ctx: &egui::Context, regions: Vec<Rect>) {
+/// A region a finger's drag scrolls, and the axis it scrolls on.
+///
+/// **The axis is the whole point** (§6.16). A bar across the screen — the options row — scrolls sideways: it lays its
+/// members out in a row and hands the rest to a horizontal scroll. Handing it a finger's vertical travel too moved the
+/// row *down*, out of a 56 pt slot that clips it: in the screenshot the whole row is dragged half its height above the
+/// slot's top edge and its controls sit on a line nothing can reach. The tool strip never showed it, because the strip
+/// is not a scroll region of the framework at all (it tracks its own drag), which is exactly why the user saw the strip
+/// swipe work and the row above it fall apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Region {
+    pub(crate) rect: Rect,
+    /// The axis the region's body scrolls on: `None` for both.
+    pub(crate) horizontal: bool,
+    pub(crate) vertical: bool,
+}
+
+impl Region {
+    /// A region that scrolls vertically, as a page or a sheet's column does.
+    pub(crate) const fn down(rect: Rect) -> Region {
+        Region { rect, horizontal: false, vertical: true }
+    }
+
+    /// A region that scrolls sideways, as a bar of members does.
+    pub(crate) const fn across(rect: Rect) -> Region {
+        Region { rect, horizontal: true, vertical: false }
+    }
+}
+
+/// Records the regions a finger's drag scrolls this pass: the whole room under a sheet, the picture's room (the Home
+/// page) when no sheet is up, and a bar that scrolls sideways. The canvas is never one of them — a drag there is the
+/// tool's, and the virtual mouse's.
+pub(crate) fn record(ctx: &egui::Context, regions: Vec<Region>) {
     ctx.data_mut(|d| d.insert_temp(regions_id(), regions));
 }
 
@@ -96,14 +137,14 @@ pub(crate) fn fold_recorded(ctx: &egui::Context, events: Vec<Event>) -> Vec<Even
 }
 
 /// The regions recorded by the last pass.
-fn regions(ctx: &egui::Context) -> Vec<Rect> {
-    ctx.data(|d| d.get_temp::<Vec<Rect>>(regions_id())).unwrap_or_default()
+fn regions(ctx: &egui::Context) -> Vec<Region> {
+    ctx.data(|d| d.get_temp::<Vec<Region>>(regions_id())).unwrap_or_default()
 }
 
-/// Whether a press at `at` landed in a region a finger's drag scrolls. A press with no region recorded yet — the first
-/// pass, before the chrome ran — scrolls nothing.
-fn scrolls_at(regions: &[Rect], at: Pos2) -> bool {
-    regions.iter().any(|region| region.contains(at))
+/// The region a press at `at` landed in. A press with no region recorded yet — the first pass, before the chrome ran —
+/// scrolls nothing.
+fn region_at(regions: &[Region], at: Pos2) -> Option<Region> {
+    regions.iter().copied().find(|region| region.rect.contains(at))
 }
 
 /// Where the press that became a scroll ends: where the finger is.
@@ -123,7 +164,7 @@ fn wheel(delta: Vec2, phase: TouchPhase) -> Event {
 
 /// Turns this pass's `events` into what egui should see: the same events, with a finger's drag over a scrollable region
 /// become the wheel a scroll region takes. `regions` are the ones [`record`] kept from the last pass.
-pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) -> Vec<Event> {
+pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) -> Vec<Event> {
     let mut drag: Drag = ctx.data(|d| d.get_temp(drag_id())).unwrap_or_default();
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
     // Whether the gesture ended in this pass: a tap's lift, or the scroll's.
@@ -132,8 +173,10 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
         match event {
             // A finger's press arms the gesture, if it landed in a region that scrolls.
             Event::Touch { phase: TouchPhase::Start, pos, .. } | Event::PointerButton { pos, pressed: true, .. } => {
-                if drag.origin.is_none() && scrolls_at(regions, pos) {
-                    drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false };
+                if drag.origin.is_none()
+                    && let Some(region) = region_at(regions, pos)
+                {
+                    drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false, region: Some(region) };
                     ctx.data_mut(|d| d.insert_temp(trail_id(), (pos, Vec2::ZERO)));
                 }
                 out.push(event);
@@ -176,9 +219,16 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
         // so a gesture that ended as a tap after real travel is written with its travel and a word for what it was.
         if let Some((at, travel)) = ctx.data(|d| d.get_temp::<(Pos2, Vec2)>(trail_id()))
             && !drag.dragging
-            && travel.length() > SLOP
+            && drag.region.is_some_and(|region| passes_slop(region, travel))
         {
-            crate::diag_line(move || format!("ui: a swipe of {:.0},{:.0} from {:.0},{:.0} scrolled nothing", travel.x, travel.y, at.x, at.y));
+            let axis = match drag.region {
+                Some(region) if region.horizontal && !region.vertical => "sideways",
+                Some(_) => "up and down",
+                None => "no region",
+            };
+            crate::diag_line(move || {
+                format!("ui: a swipe of {:.0},{:.0} from {:.0},{:.0} scrolled nothing (a region that scrolls {axis})", travel.x, travel.y, at.x, at.y)
+            });
         }
         drag = Drag::default();
     }
@@ -186,13 +236,30 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
     out
 }
 
-/// One step of a finger's travel: past the slop it becomes a scroll — the press ends off the screen so no widget under
-/// it runs a click, and every step after it is a wheel of the finger's own travel.
+/// The travel a step of a finger asks of its region: the finger's own, on the axis the region scrolls on and none on the
+/// other (§6.16).
+///
+/// A bar of members scrolls sideways. Handed the vertical part of a diagonal finger's travel as well, its body scrolled
+/// *down* — inside a 56 pt slot that clips it — and the row ended a fraction of its height above the slot's top edge,
+/// with nothing left to press. Keeping the axis is what a finger's drag means on a scroller: the one it can move.
+fn along(region: Region, travel: Vec2) -> Vec2 {
+    Vec2::new(if region.horizontal { travel.x } else { 0.0 }, if region.vertical { travel.y } else { 0.0 })
+}
+
+/// Whether a step's travel is past the point where a press becomes a scroll on its region's axis. The slop is measured
+/// on that axis, so a sideways bar's diagonal drag is judged by its sideways part and a page by its vertical one.
+fn passes_slop(region: Region, travel: Vec2) -> bool {
+    along(region, travel).length() > SLOP
+}
+
+/// One step of a finger's travel: past the slop it becomes a scroll — the press ends where the finger is, so no widget
+/// under it runs a click — and every step after it is a wheel of the finger's own travel on the region's axis.
 fn advance(drag: &mut Drag, pos: Pos2, out: &mut Vec<Event>, ctx: &egui::Context) {
-    let Some(origin) = drag.origin else { return };
+    let (Some(origin), Some(region)) = (drag.origin, drag.region) else { return };
     if !drag.dragging {
         let travel = pos - origin;
-        if travel.length() > SLOP {
+        if passes_slop(region, travel) {
+            let travel = along(region, travel);
             drag.dragging = true;
             drag.last = pos;
             // The wheel first, so the pass's split runs with the pointer still on the layer the finger is on; then the
@@ -208,7 +275,9 @@ fn advance(drag: &mut Drag, pos: Pos2, out: &mut Vec<Event>, ctx: &egui::Context
         }
         return;
     }
-    let travel = pos - drag.last;
+    // What this step asks of the region, on its axis alone: a bar dragged diagonally moves sideways by the sideways
+    // part of the step and not at all the other way (§6.16).
+    let travel = along(region, pos - drag.last);
     drag.last = pos;
     if travel != Vec2::ZERO {
         // The pointer keeps following the finger: the wheel's split finds the layer under it at the finger's place, and
@@ -243,7 +312,7 @@ mod tests {
     #[test]
     fn a_slow_drag_passes_the_slop_and_becomes_a_wheel() {
         let ctx = ctx();
-        let region = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0));
+        let region = Region::down(Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0)));
         let at = pos2(200.0, 500.0);
         fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[region]);
         // Eight moves of 3 pt: past the 9 pt slop only on the fourth, as a real thumb's are.
@@ -270,7 +339,7 @@ mod tests {
     #[test]
     fn a_tap_is_not_a_scroll() {
         let ctx = ctx();
-        let region = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0));
+        let region = Region::down(Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0)));
         let at = pos2(200.0, 300.0);
         let first = fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[region]);
         assert!(wheels(&first).is_empty(), "no wheel before the finger moves: {first:?}");
@@ -284,7 +353,7 @@ mod tests {
     #[test]
     fn a_drag_scrolls_and_does_not_click() {
         let ctx = ctx();
-        let region = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0));
+        let region = Region::down(Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0)));
         let at = pos2(200.0, 500.0);
         fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[region]);
         // The finger moves up the screen by 40 pt: the content follows it up, so the wheel is up too.
@@ -310,11 +379,39 @@ mod tests {
         assert!(wheels(&lifted).iter().all(|dy| *dy == 0.0), "the lift adds no travel: {lifted:?}");
     }
 
+    /// The bug the screenshots of a phone showed (§6.16): the options row is a **sideways** scroller, and it was handed
+    /// the vertical part of a diagonal finger's travel. Its body scrolled down inside a 56 pt slot that clips it, the row
+    /// ended half above its slot's top edge, and its controls could not be pressed — "some of its things keep vanishing".
+    /// A region's wheel carries its own axis and nothing on the other.
+    #[test]
+    fn a_sideways_region_takes_the_sideways_part_of_a_diagonal_drag() {
+        let ctx = ctx();
+        let bar = Region::across(Rect::from_min_size(pos2(0.0, 760.0), vec2(407.0, 56.0)));
+        let at = pos2(200.0, 790.0);
+        fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[bar]);
+        // A finger that goes 120 pt up and 30 pt across: the bar moves 30 pt sideways and not a point up.
+        let out = fold(&ctx, vec![touch(TouchPhase::Move, at + vec2(-30.0, -120.0)), Event::PointerMoved(at + vec2(-30.0, -120.0))], &[bar]);
+        let deltas: Vec<Vec2> = out
+            .iter()
+            .filter_map(|e| match e {
+                Event::MouseWheel { delta, .. } => Some(*delta),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, vec![vec2(-30.0, 0.0)], "the sideways part only, and no vertical wheel at all: {out:?}");
+        // The slop is measured on the region's own axis too: a finger that barely moves across does not scroll, however
+        // far it travels up the screen.
+        let ctx = ctx();
+        fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[bar]);
+        let steep = fold(&ctx, vec![touch(TouchPhase::Move, at + vec2(2.0, -200.0)), Event::PointerMoved(at + vec2(2.0, -200.0))], &[bar]);
+        assert!(wheels(&steep).is_empty(), "2 pt across is not a sideways drag: {steep:?}");
+    }
+
     /// A drag that starts off a scrollable region — the canvas, or a bar — is the tool's or the bar's, and no wheel.
     #[test]
     fn a_drag_outside_the_regions_scrolls_nothing() {
         let ctx = ctx();
-        let region = Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0));
+        let region = Region::down(Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0)));
         let at = pos2(200.0, 40.0);
         fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[region]);
         let moved = fold(&ctx, vec![Event::PointerMoved(at - vec2(0.0, 60.0))], &[region]);
