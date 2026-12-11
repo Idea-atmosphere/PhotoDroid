@@ -569,3 +569,6 @@ and that clip. The bands below it are the screen's furniture again, and the shee
 
 *A fourth round, a fourth single cause:* the design was right, the wheel was right, the layer was right, and the last
 thing left — which axis a region spends a finger's travel on — was never written down.
+
+Run `48870991962` is green in all five jobs, on commit `bc68191`: the phone's geometry and the swipe bridge's own tests
+(the axis test among them), the UI crate, the Java-side policy tests, and the arm64 APK.
