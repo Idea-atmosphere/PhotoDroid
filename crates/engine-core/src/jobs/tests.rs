@@ -906,16 +906,20 @@ fn an_open_writes_its_decode_and_its_document_to_the_log() {
     assert!(matches!(e.outcome, JobOutcome::Done(_)), "{e:?}");
     photocraft_doc::diag::set_enabled(false);
     let log = photocraft_doc::diag::dump();
-    assert!(log.contains(&format!("open {marker}: {} bytes read", bytes.len())), "the read is logged:\n{log}");
-    assert!(log.contains(&format!("open {marker}: decoded in")), "the decode is logged:\n{log}");
-    assert!(log.contains(&format!("open {marker}: shown as document")), "the document is logged:\n{log}");
+    // The log names the file's **format**, never the file (§6.14): a name is the person's, and the log is a file they
+    // hand to someone else. Everything else about the open is there — the bytes, the decode, the document.
+    let shown = photocraft_doc::diag::redact_name(&marker);
+    assert!(!log.contains(&marker), "the file's name stays out of the log:\n{log}");
+    assert!(log.contains(&format!("open {shown}: {} bytes read", bytes.len())), "the read is logged:\n{log}");
+    assert!(log.contains(&format!("open {shown}: decoded in")), "the decode is logged:\n{log}");
+    assert!(log.contains(&format!("open {shown}: shown as document")), "the document is logged:\n{log}");
 
     // With the log off, a second open adds no line for itself.
     let id = job(src.start_open(&marker, OpenSource::Bytes(bytes)).unwrap());
     let e = wait_event(&mut src, id);
     assert!(matches!(e.outcome, JobOutcome::Done(_)), "{e:?}");
     let after = photocraft_doc::diag::dump();
-    assert_eq!(after.matches(&format!("open {marker}:")).count(), log.matches(&format!("open {marker}:")).count(), "a closed log stays closed");
+    assert_eq!(after.matches(&format!("open {shown}:")).count(), log.matches(&format!("open {shown}:")).count(), "a closed log stays closed");
 }
 
 /// Ask When Opening: a file whose profile doesn't match is decoded but not added; the shell takes

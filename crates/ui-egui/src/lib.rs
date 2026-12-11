@@ -79,6 +79,12 @@ pub mod updates_ui;
 
 use std::collections::HashMap;
 
+/// One line of the diagnostic log, from anywhere in the interface: `photocraft_doc::diag::note`, under a name this
+/// crate's UI modules share. The line is built only while the log runs, so a frame with the log off pays one branch.
+pub(crate) fn diag_line(line: impl FnOnce() -> String) {
+    photocraft_doc::diag::note(line);
+}
+
 use photocraft_doc::{DocId, Document};
 use photocraft_engine::Session;
 use serde_json::{Value, json};

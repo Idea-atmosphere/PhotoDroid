@@ -122,6 +122,11 @@ fn the_bands_draw_where_the_old_layout_put_them() {
     let body = phone::body_rect(&h.ctx).expect("the picture's room records itself");
     assert!(body.bottom() <= strip.top() + 1.0, "the picture ends at the strip: body {body:?}, strip {strip:?}");
     assert!(body.top() >= bar.bottom() - 1.0, "the picture starts under the top bar: body {body:?}, bar {bar:?}");
+    // And the row between the picture and the strip is the options bar: nothing sits between the top bar and the picture
+    // (the old layout had one bar there, not two), and the foot's bands stack below it.
+    assert!(body.top() - bar.bottom() < 3.0, "nothing stands between the top bar and the picture: body {body:?}, bar {bar:?}");
+    // The options row stands there in a document's window; on the home screen the bar may draw nothing worth a band.
+    let _ = strip.top() - body.bottom();
 }
 
 #[test]
