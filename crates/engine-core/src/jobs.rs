@@ -979,16 +979,22 @@ const WARNING_LINES: usize = 20;
 /// PhotoDroid: the diagnostic log's lines for a decoded file — how long decoding took, the document's
 /// size and layers (text layers among them), and each import warning (see `photocraft_doc::diag`).
 /// Nothing is written unless the log is on.
+///
+/// The name is redacted to its format ([`photocraft_doc::diag::redact_name`]): a log never carries the person's file
+/// names, only which format opened, how big it was and what its import warned about — and an import warning names a
+/// feature (a font, a blend mode), not the file.
 fn note_decoded(name: &str, took: std::time::Duration, r: &photocraft_io::ImportResult) {
     if !photocraft_doc::diag::enabled() {
         return;
     }
+
     let doc = &r.document;
     let layers = doc.walk();
     let texts = layers.iter().filter(|(_, _, l)| matches!(l.content, photocraft_doc::LayerContent::Text(_))).count();
     photocraft_doc::diag::note(|| {
         format!(
-            "open {name}: decoded in {} ms: {} x {} px, {} layers ({texts} text), {} warnings",
+            "open {}: decoded in {} ms: {} x {} px, {} layers ({texts} text), {} warnings",
+            photocraft_doc::diag::redact_name(name),
             took.as_millis(),
             doc.size.width,
             doc.size.height,
@@ -997,11 +1003,11 @@ fn note_decoded(name: &str, took: std::time::Duration, r: &photocraft_io::Import
         )
     });
     for warning in r.warnings.iter().take(WARNING_LINES) {
-        photocraft_doc::diag::note(|| format!("open {name}: warning: {warning}"));
+        photocraft_doc::diag::note(|| format!("open {}: warning: {warning}", photocraft_doc::diag::redact_name(name)));
     }
     if r.warnings.len() > WARNING_LINES {
         let more = r.warnings.len() - WARNING_LINES;
-        photocraft_doc::diag::note(|| format!("open {name}: {more} more warnings not listed"));
+        photocraft_doc::diag::note(|| format!("open {}: {more} more warnings not listed", photocraft_doc::diag::redact_name(name)));
     }
 }
 
@@ -1346,7 +1352,8 @@ impl Session {
 
                 let outcome = match source {
                     OpenSource::Bytes(bytes) => {
-                        photocraft_doc::diag::note(|| format!("open {name_w}: {} bytes read", bytes.len()));
+                        let shown = photocraft_doc::diag::redact_name(&name_w);
+                        photocraft_doc::diag::note(|| format!("open {shown}: {} bytes read", bytes.len()));
                         ctx.check()?;
                         ctx.progress(0.02, "Decoding");
                         let res = ctx.stage(0.02, 0.95, "Decoding", |ctl| photocraft_io::import_for_open_with(&name_w, &bytes, &opts, ctl));
@@ -1365,11 +1372,13 @@ impl Session {
                                 return Err(EngineError::PsdApprovalRequired { name: name_w.clone(), required, soft_limit, hard_limit, available_ram });
                             }
                             Err(photocraft_io::IoError::Cancelled) => {
-                                photocraft_doc::diag::note(|| format!("open {name_w}: cancelled after {} ms", began.elapsed().as_millis()));
+                                let shown = photocraft_doc::diag::redact_name(&name_w);
+                                photocraft_doc::diag::note(|| format!("open {shown}: cancelled after {} ms", began.elapsed().as_millis()));
                                 return Err(EngineError::Cancelled);
                             }
                             Err(e) => {
-                                photocraft_doc::diag::note(|| format!("open {name_w}: failed after {} ms: {e}", began.elapsed().as_millis()));
+                                let shown = photocraft_doc::diag::redact_name(&name_w);
+                                photocraft_doc::diag::note(|| format!("open {shown}: failed after {} ms: {e}", began.elapsed().as_millis()));
                                 return Err(crate::error::io_open_error(&name_w, e));
                             }
                         }
@@ -1394,11 +1403,13 @@ impl Session {
                                 return Err(EngineError::PsdApprovalRequired { name: name_w.clone(), required, soft_limit, hard_limit, available_ram });
                             }
                             Err(photocraft_io::IoError::Cancelled) => {
-                                photocraft_doc::diag::note(|| format!("open {name_w}: cancelled after {} ms", began.elapsed().as_millis()));
+                                let shown = photocraft_doc::diag::redact_name(&name_w);
+                                photocraft_doc::diag::note(|| format!("open {shown}: cancelled after {} ms", began.elapsed().as_millis()));
                                 return Err(EngineError::Cancelled);
                             }
                             Err(e) => {
-                                photocraft_doc::diag::note(|| format!("open {name_w}: failed after {} ms: {e}", began.elapsed().as_millis()));
+                                let shown = photocraft_doc::diag::redact_name(&name_w);
+                                photocraft_doc::diag::note(|| format!("open {shown}: failed after {} ms: {e}", began.elapsed().as_millis()));
                                 return Err(crate::error::io_open_error(&name_w, e));
                             }
                         }
@@ -1461,7 +1472,7 @@ impl Session {
                     }
                     let (index, color) = s.open_document(r.document, None);
                     // PhotoDroid: the diagnostic log follows the open to the document it became.
-                    photocraft_doc::diag::note(|| format!("open {name_a}: shown as document {index}"));
+                    photocraft_doc::diag::note(|| format!("open {}: shown as document {index}", photocraft_doc::diag::redact_name(&name_a)));
                     let id = s.documents().get(index).ok_or(EngineError::NoDocument)?.doc.id;
                     if let Some(st) = s.active_mut() {
                         st.source_read_only = r.source_read_only;

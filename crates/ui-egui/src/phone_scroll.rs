@@ -11,12 +11,30 @@
 //! slider on the phone keeps its press. A drag past the slop ends the press outside the screen — the widget under the
 //! finger therefore fires no click, as a list on a phone does not select the row a swipe started on — and the rest of the
 //! gesture's pointer events are swallowed, so the finger only scrolls.
+//!
+//! Four things had to hold for that to work, and the first three did not (§6.13, §6.14 of `docs/phone-ui-rebuild.md`):
+//!
+//! 1. **The press has to reach a region.** The regions are recorded by the chrome, at the end of a pass, and read by the
+//!    *next* pass's input hook. A pass that drew no chrome (the first one of a frame, or every frame of a screen whose
+//!    body is memoized away) read nothing and folded nothing.
+//! 2. **The wheel has to be delivered to a taker.** The framework hands the wheel to the layer under the pointer
+//!    (`overlay::layer_under`), and a pointer that the gesture sent off the screen is on no layer at all: every share was
+//!    dropped before a scroll region could see it. The pointer now stays where the finger is.
+//! 3. **A swipe must not also be a click.** Because the pointer stays, the press it ends has to end *past* the click
+//!    slop, or the row the swipe started on fires its click too. See [`SLOP`].
+//! 4. **The regions must be the right ones.** Home is the start page's own scroll region inside the body's rect, a sheet
+//!    is the sheet's column, and the tool strip scrolls sideways in its own part (`strip_scroll`).
 
 use egui::{Event, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 
-/// The distance a finger must travel before its press is a scroll rather than a tap, in points. The old layout's strip
-/// used 11; a page's scroll wants a little less, so a slow swipe still scrolls.
-const SLOP: f32 = 8.0;
+/// The distance a finger must travel before its press is a scroll rather than a tap, in points.
+///
+/// egui has its own click slop (`InputOptions::max_click_dist`, 6 pt): a press released within it of where it went down is
+/// a click, whatever the widget did in between. So a drag recognised at 4 pt would scroll *and* click the row it started
+/// on. Recognising the drag a little past egui's slop keeps that from happening: by the time the wheel starts, egui has
+/// already decided the press is a drag and will put no click to its release. Nine also leaves a thumb's drift on a 44 pt
+/// button (a couple of points) a tap, which it has to be.
+const SLOP: f32 = 9.0;
 
 /// Where the press that may become a scroll went, kept between passes: the events of one pass never hold a whole
 /// gesture.
@@ -28,7 +46,8 @@ struct Drag {
     last: Pos2,
     /// The finger has travelled past [`SLOP`]: the press is a scroll.
     dragging: bool,
-    /// The press was ended off-screen, so the release that would have made it a click is not sent again.
+    /// The press was ended where the finger left it, past the click slop: the release that would have made it a click is
+    /// not sent again, and the lift ends the wheel's gesture.
     ended: bool,
 }
 
@@ -68,10 +87,14 @@ fn scrolls_at(regions: &[Rect], at: Pos2) -> bool {
     regions.iter().any(|region| region.contains(at))
 }
 
-/// A press ended off the screen: the widget that took the press does not see the release where it began, so the drag
-/// that scrolled is not also a click on whatever the finger started on.
-fn off_screen() -> Pos2 {
-    pos2(-10_000.0, -10_000.0)
+/// Where the press that became a scroll ends: where the finger is.
+///
+/// It used to end ten thousand points away, so that egui would not count a click — and with it, every widget under the
+/// screen's finger — but the pointer then hovered nothing, so the framework's wheel split found no layer to deliver the
+/// wheel to and the whole swipe scrolled nothing. Ending at the finger keeps the pointer where it is (the wheel has a
+/// layer) and is already past egui's 6 pt click slop by the time it happens, so no click is counted either.
+fn ended_at(pos: Pos2) -> Pos2 {
+    pos
 }
 
 /// The wheel one step of a finger's travel asks for: the content moves with the finger, so the delta is the finger's own.
@@ -92,6 +115,8 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
             Event::Touch { phase: TouchPhase::Start, pos, .. } | Event::PointerButton { pos, pressed: true, .. } => {
                 if drag.origin.is_none() && scrolls_at(regions, pos) {
                     drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false };
+                    // A new gesture: the log's line for the last swipe is written, and this one starts from zero.
+                    ctx.data_mut(|d| d.insert_temp(trail_id(), (pos, Vec2::ZERO)));
                 }
                 out.push(event);
             }
@@ -125,6 +150,16 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Rect]) ->
         }
     }
     if lift {
+        if drag.dragging {
+            // One line per swipe, in the log: how far it went and where it started — the answer to "the scroll does
+            // nothing" in the file itself, without a finger on the phone.
+            let carried = ctx.data(|d| d.get_temp::<(Pos2, Vec2)>(trail_id()));
+            if let Some((origin, travelled)) = carried {
+                crate::diag_line(move || {
+                    format!("ui: a swipe from {:.0},{:.0} travelled {:.0},{:.0}", origin.x, origin.y, travelled.x, travelled.y)
+                });
+            }
+        }
         drag = Drag::default();
     }
     ctx.data_mut(|d| d.insert_temp(drag_id(), drag));
@@ -140,10 +175,13 @@ fn advance(drag: &mut Drag, pos: Pos2, out: &mut Vec<Event>, ctx: &egui::Context
         if travel.length() > SLOP {
             drag.dragging = true;
             drag.last = pos;
+            // The wheel first, so the pass's split runs with the pointer still on the layer the finger is on; then the
+            // press ends there, past the click slop.
             out.push(wheel(travel, TouchPhase::Start));
-            out.push(Event::PointerButton { pos: off_screen(), button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
-            out.push(Event::PointerGone);
+            out.push(Event::PointerMoved(pos));
+            out.push(Event::PointerButton { pos: ended_at(pos), button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
             drag.ended = true;
+            carry(ctx, origin, travel);
             ctx.request_repaint();
         } else {
             out.push(Event::PointerMoved(pos));
@@ -153,7 +191,11 @@ fn advance(drag: &mut Drag, pos: Pos2, out: &mut Vec<Event>, ctx: &egui::Context
     let travel = pos - drag.last;
     drag.last = pos;
     if travel != Vec2::ZERO {
+        // The pointer keeps following the finger: the wheel's split finds the layer under it at the finger's place, and
+        // the framework's own sensing (a hover, a row's highlight) follows the finger as a finger's should.
+        out.push(Event::PointerMoved(pos));
         out.push(wheel(travel, TouchPhase::Move));
+        carry(ctx, origin, travel);
         ctx.request_repaint();
     }
 }
@@ -197,8 +239,8 @@ mod tests {
         assert!(second.iter().any(|e| matches!(e, Event::PointerMoved(_))), "the tap's move reaches egui: {second:?}");
     }
 
-    /// A drag over a scrollable region is a wheel of the finger's travel, and the press that started it ends off-screen
-    /// so the row under the finger is not also clicked.
+    /// A drag over a scrollable region is a wheel of the finger's travel, and the press that started it ends under the
+    /// finger (past the click slop), so the row under it is not also clicked and the pointer stays over the page.
     #[test]
     fn a_drag_scrolls_and_does_not_click() {
         let ctx = ctx();
@@ -208,11 +250,21 @@ mod tests {
         // The finger moves up the screen by 40 pt: the content follows it up, so the wheel is up too.
         let moved = fold(&ctx, vec![touch(TouchPhase::Move, at - vec2(0.0, 40.0)), Event::PointerMoved(at - vec2(0.0, 40.0))], &[region]);
         assert_eq!(wheels(&moved), vec![-40.0], "the drag is the wheel of the finger's travel: {moved:?}");
+        // The press ends where the finger is — past the click slop, so egui counts no click — and not far away: the
+        // pointer has to stay over the page, or the wheel has no layer to reach (the bug of §6.14).
+        let at_finger = at - vec2(0.0, 40.0);
         assert!(
-            moved.iter().any(|e| matches!(e, Event::PointerButton { pressed: false, pos, .. } if *pos == off_screen())),
-            "the press ends off the screen, so no click fires: {moved:?}"
+            moved.iter().any(|e| matches!(e, Event::PointerButton { pressed: false, pos, .. } if *pos == ended_at(at_finger))),
+            "the press ends under the finger, so it is no click and the wheel still has a layer: {moved:?}"
         );
-        assert!(!moved.iter().any(|e| matches!(e, Event::PointerMoved(_))), "the finger's own moves do not reach egui while it scrolls: {moved:?}");
+        assert!(
+            moved.iter().any(|e| matches!(e, Event::PointerMoved(pos) if *pos == at_finger)),
+            "the pointer follows the finger, so the wheel is delivered where the finger is: {moved:?}"
+        );
+        assert!(SLOP > 6.0, "a drag must be recognised past egui's own click slop (6 pt) or it is a click as well");
+        // Only the one move the gesture adds is let through: the finger's own move of this pass went nowhere.
+        let moves = moved.iter().filter(|e| matches!(e, Event::PointerMoved(_))).count();
+        assert_eq!(moves, 1, "exactly one move reaches egui while it scrolls — the pointer following the finger: {moved:?}");
         // The lift closes the gesture without any more travel.
         let lifted = fold(&ctx, vec![touch(TouchPhase::End, at - vec2(0.0, 40.0)), press(at - vec2(0.0, 40.0), false)], &[region]);
         assert!(wheels(&lifted).iter().all(|dy| *dy == 0.0), "the lift adds no travel: {lifted:?}");

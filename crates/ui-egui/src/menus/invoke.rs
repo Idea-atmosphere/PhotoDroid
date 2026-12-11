@@ -110,6 +110,21 @@ pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: Va
     let result = invoke_unguarded(app, ctx, id, params);
     crate::layer_reveal::file(app, revealed);
     crate::panels::history::file(app, history);
+    // The command and what it answered, in the diagnostic log: a menu row, a key or the phone's sheet all come through
+    // here, so the file says what was run and what refused — the id is a name from the built-in registry, never a path
+    // or a typed word, and the answer is trimmed to its first line for the same reason.
+    if photocraft_doc::diag::enabled() {
+        match &result {
+            Ok(_) => {
+                let id = id.to_owned();
+                crate::diag_line(move || format!("command {id}: ran"));
+            }
+            Err(e) => {
+                let (id, why) = (id.to_owned(), e.chars().take(160).collect::<String>());
+                crate::diag_line(move || format!("command {id}: refused: {why}"));
+            }
+        }
+    }
     let r = result?;
     // The palette's empty-query list (UI-217-7); opening the palette isn't a command to recall.
     if id != "edit.search" {

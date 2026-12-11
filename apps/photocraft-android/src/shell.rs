@@ -89,15 +89,20 @@ pub fn run(app: AndroidApp) {
             if let Some(saved_cores) = crash_report::load_cpu_cores(dirs.root()) {
                 photocraft_doc::cpu::set_active_cores(saved_cores);
             }
+            // The diagnostic log runs from this line unless the menu's Debug row turned it off (§6.14): a report of a
+            // bug is only worth the file it comes with, and a release build that logged nothing until a hidden switch
+            // was found kept no file at all.
             let debug_on = crash_report::debug_enabled(dirs.root());
             diag::set_enabled(debug_on);
             if debug_on {
                 // The commit matters: a log from a phone is the only record of which build made it, and "0.23.1"
                 // covers every build between releases. A build that did not record one says so.
                 let build = photocraft_engine::build_info::short_sha().map_or_else(|| "unrecorded build".to_owned(), |sha| format!("build {sha}"));
+                let screen = photo.ctx().viewport_rect();
+                let (w, h, ppp) = (screen.width(), screen.height(), photo.ctx().pixels_per_point());
                 diag::note(move || {
                     format!(
-                        "PhotoCraft {} started ({build}; {})",
+                        "PhotoCraft {} started ({build}; {}; screen {w:.0} x {h:.0} pt at {ppp:.2} px/pt)",
                         env!("CARGO_PKG_VERSION"),
                         photocraft_doc::cpu::diag_summary()
                     )

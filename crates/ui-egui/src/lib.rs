@@ -57,6 +57,7 @@ pub mod menus;
 mod modifier_keys;
 pub mod phone;
 mod phone_scroll;
+mod avatar;
 mod strip_scroll;
 pub mod virtual_input;
 pub mod virtual_mouse;

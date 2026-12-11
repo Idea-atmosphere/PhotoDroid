@@ -314,28 +314,33 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     AppShell::new(WindowKey::main())
         .window_title(window_title)
         .screen_mode(Bind::bound(&mut mode))
-        // The options row above the strip, as the old layout stacked the foot: keys, then the tools, then the options.
-        // A bar docked at the bottom would be the footmost band, below the strip.
-        .options_place(Bind::given(OptionsBarPlace::new(false, false, None)))
+        // The options row docked at the bottom: the old layout's foot, read from the screen's foot upward, is the strip,
+        // then the options row above it, then the picture (§6.14). A top-docked bar (the default, and what this was) put
+        // the options under the top bar instead — the extra row of controls the old layout never had.
+        .options_place(Bind::given(OptionsBarPlace::new(true, false, None)))
         // The bar takes the shell's top pane, not its title slot: the title slot is the window's move band, and a press
         // there can go to the move before a button sees it. A phone has no window to move.
         .top(Slot::new(BAR_SLOT).size(SlotSize::TitleBar), |_| None, |ui, _cx, app| {
             asked = top_bar(app, ui, sheet);
         })
-        // The options row and the strip are on every screen, Home included: the old phone layout stacked them under the
-        // picture whatever was in it, and a strip a screen hides is a strip whose swipes go nowhere.
-        .options_bar(true, |app| Some(panels::region_versions::options_bar(app)), |ui, _cx, app| {
-            panels::options_bar(app, ui);
-        })
-        .bottom(Slot::new(TOOL_STRIP_SLOT).size(SlotSize::OptionsBar), |_| None, |ui, _cx, app| {
-            tool_strip(app, ui);
-        })
-        // The keyboard sits at the foot of the screen, under the strip: it is the last band before the picture. A
-        // dialog over the screen dims it, so the keys are drawn again above the dimming, where they can still be read
-        // and pressed.
+        // The foot's bands, in the order the shell claims them: a bottom slot claims the footmost room left, so the
+        // first one written here is the one at the screen's very foot. The old layout, read from the bottom up, was the
+        // strip, then the options row, then the picture (§6.14); with the keys up, they take the foot and the strip
+        // stands on them. The keyboard is written first for that, the strip second, the options bar last.
+        //
+        // A dialog over the screen dims the keys, so they are drawn again above the dimming, where they can still be
+        // read and pressed.
         .bottom(Slot::new(KEYS_SLOT).size(SlotSize::Content).visible(keys_on), |_| None, |ui, _cx, app| {
             let covered = !app.framework.dialogs.stack().is_empty();
             crate::virtual_input::panel(app, ui, covered);
+        })
+        // The strip and the options row are on every screen, Home included: the old phone layout stacked them under the
+        // picture whatever was in it, and a strip a screen hides is a strip whose swipes go nowhere.
+        .bottom(Slot::new(TOOL_STRIP_SLOT).size(SlotSize::OptionsBar), |_| None, |ui, _cx, app| {
+            tool_strip(app, ui);
+        })
+        .options_bar(true, |app| Some(panels::region_versions::options_bar(app)), |ui, _cx, app| {
+            panels::options_bar(app, ui);
         })
         .body(|ui, cx, app| {
             // The picture's own room, for the layout tests: a band's height comes off this and not off the window.
@@ -419,6 +424,8 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
             // Eight controls fit even on a narrow phone, without removing any existing action: each takes an eighth of the
             // bar's width, up to a finger's square. A 360 pt phone gives each 44; a narrower one shrinks them together.
             let side = (ui.available_width() / 8.0).clamp(0.0, FINGER);
+            // Every control the bar draws is counted, so the log can say "8 of 8" or name the gap (§6.13).
+            GLYPHS.with(|n| n.set(0));
             menus = bar_button(ui, "align-justify", side, sheet == Sheet::Menu, true, t("Menu"));
             settings_popup(app, ui, side);
             undo = bar_button(ui, "undo-2", side, false, can_undo, t("Undo"));
@@ -455,6 +462,18 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
     }
 
     asked
+}
+
+/// How many of the top bar's eight controls the last pass drew, for the log: a glyph the app's icon set lacks draws
+/// nothing, and "some icons are missing" is then a number in the file rather than a sentence in a report.
+pub fn bar_glyphs() -> usize {
+    // Read from the thread's copy, which `top_bar` writes; no context is at hand where the log reads it.
+    GLYPHS.with(|n| n.get())
+}
+
+thread_local! {
+    /// The count `top_bar` wrote in the pass that ran on this thread.
+    static GLYPHS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// The bar's settings button: the system keyboard's switch and the donation button, in a popup, exactly as the old
@@ -495,8 +514,17 @@ const GLYPH_INSET: f32 = 0.25;
 /// title bar hands the press to the frame's drag band before the button sees it. A square egui is asked to sense takes the
 /// press itself, and a finger anywhere on it is a click.
 fn bar_button_response(ui: &mut egui::Ui, icon: &'static str, side: f32, on: bool, enabled: bool, label: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
+    if craft::ui::primitives::has_icon(&IconId::new(icon)) {
+        GLYPHS.with(|n| n.set(n.get() + 1));
+        // Before the square is allocated: `allocate_exact_size` clamps the rect it returns to the cursor's room, and a
+        // glyph whose ink is wider than its square then inks outside the square — the bars showed a magnifier a little
+        // after the one before it, off its own control.
+    } else {
+        // A glyph the sets lack draws nothing: the square is still a target, but the user sees an empty one.
+        crate::diag_line(|| format!("ui: the top bar has no glyph for {icon:?}"));
+    }
     let tokens = crate::theme::Tokens::get(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
     let visuals = ui.style().interact_selectable(&response, on);
     // The face: the accent's wash while what it opens is open, the hover's while it is under the pointer.
     if on {
@@ -506,7 +534,13 @@ fn bar_button_response(ui: &mut egui::Ui, icon: &'static str, side: f32, on: boo
     }
     // The glyph, a little in from the square's edge so the mark reads smaller than the target it sits in.
     let ink = if !enabled { tokens.text_faint } else if on { tokens.accent_text } else { visuals.fg_stroke.color };
-    crate::icons::paint(ui, rect.shrink(side * GLYPH_INSET), icon, ink);
+    // The mark is squared to the target and never grown: the icon painter fits the glyph to the rect it is given, so a
+    // rect narrower than it is tall would centre a mark wider than its own control.
+    let mark = side.max(0.0) * (1.0 - 2.0 * GLYPH_INSET);
+    // Squared and drawn from the control's own left edge: `rect` may be the room the cursor had left, and the painter fits
+    // the glyph to the rect it is handed.
+    let at = egui::Rect::from_min_size(egui::pos2(rect.left(), rect.center().y - side * 0.5), egui::vec2(side, side));
+    crate::icons::paint(ui, egui::Rect::from_center_size(at.center(), egui::vec2(mark, mark)), icon, ink);
     response.on_hover_text(label.to_owned())
 }
 
@@ -762,6 +796,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
     // the pass after the press that closed it (see [`menu_sheet`]).
     let mut open = app.ui.phone.sheet == Sheet::Panels;
+    // The sheet's title carries the group's icon and name, as the old layout's dock sheet did.
     let out = Dialog::new(Label::from(name))
         .opened(Bind::bound(&mut open))
         .title_icon(IconId::new(icon))
@@ -844,9 +879,9 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             ask.go = Some(vec![title.clone()]);
                         }
                     }
-                    // The old layout's menu foot, which the sheet had lost: the diagnostic log's switch and a way to
-                    // put the log in its file now. A release build keeps no log until the switch is on, so these two
-                    // rows are what makes a failure reportable.
+                    // The old layout's menu foot: the diagnostic log's switch and a way to put the log in its file
+                    // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
+                    // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
                     ui.separator();
                     let on = photocraft_doc::diag::enabled();
                     if Button::new(diagnostic_row(on)).selected(on).show(ui).clicked() {
@@ -918,7 +953,8 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The Debug row's text: what the switch does and whether it is on, word for word as the old layout's menu said it.
+/// The Debug row's text: whether the log is on, and where it goes. The log starts on (§6.14), so the row says the log
+/// is being kept rather than offering to start it — a file a report can arrive with is the point of the whole thing.
 pub(crate) fn diagnostic_row(on: bool) -> String {
     if on {
         format!("{} — {}", t("Debug"), t("saving the log in Download/PhotoDroid/log"))

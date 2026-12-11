@@ -1,0 +1,275 @@
+//! The phone's avatar: everything the UI does, written as a log a person can send back.
+//!
+//! The diagnostic log (`photocraft_doc::diag`) records what the *engine* did — a decode, a render, a stroke committed —
+//! and the phone's shell adds a line per touch. What it never recorded was the *interface*: which button was pressed,
+//! which sheet opened, which panel the dock showed, where a swipe went, whether a scroll moved anything. So a report
+//! like "the scroll does not work" arrived with a log that said nothing at all about it, and every round of this rebuild
+//! began by guessing.
+//!
+//! This is the missing half. Every frame it compares a snapshot of the interface's state with the last one and writes
+//! the difference: the tool, the sheet and its menu page, the panels, the keyboard, the pointer, the documents, the
+//! status line, and the bar's rects and the room the bands left. A press is written where it lands, with the rects it
+//! was in. A drag is written as its travel and what it scrolled. Draws of a panel, a dialog and a menu are recorded by
+//! their titles, so the log says which of them showed and when.
+//!
+//! **What it never records**: a file's path, name or contents, a typed word, a layer's or a document's name, a colour,
+//! a font family — anything a document holds. Ids are printed, names are not. The log it writes is a record of the
+//! *interface*, not of the person's work.
+
+use crate::PhotocraftApp;
+
+/// How many pointer presses and drags of one frame are written; a stray finger storm is not worth a page of log.
+const PER_FRAME: usize = 6;
+
+/// The interface's state at the end of one frame, as the next frame compares it. Every field is a number, a flag or an
+/// id: nothing here is a document's text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Snapshot {
+    frame: u64,
+    tool: String,
+    sheet: String,
+    menu_path: usize,
+    home: bool,
+    documents: usize,
+    layers: usize,
+    dock_group: usize,
+    keys_on: bool,
+    /// The keyboard's modifier holds, and its language and page: four small numbers, never a typed word.
+    key_ctrl: bool,
+    key_shift: bool,
+    key_alt: bool,
+    key_lang: String,
+    key_page: String,
+    mouse: bool,
+    lens: bool,
+    status: String,
+    status_error: bool,
+    bar: Option<[i32; 4]>,
+    body: Option<[i32; 4]>,
+    strip: Option<[i32; 4]>,
+    bar_glyphs: usize,
+}
+
+/// Rounds a rect to whole points, so a frame that moved nothing writes nothing: `[left, top, width, height]`.
+fn rect(rect: Option<egui::Rect>) -> Option<[i32; 4]> {
+    rect.filter(|rect| rect.is_positive()).map(|r| {
+        [
+            r.left().round() as i32,
+            r.top().round() as i32,
+            r.width().round() as i32,
+            r.height().round() as i32,
+        ]
+    })
+}
+
+fn named(value: impl std::fmt::Debug) -> String {
+    format!("{value:?}")
+}
+
+/// The interface's state now: what the next frame compares against.
+pub(crate) fn snapshot(app: &mut PhotocraftApp, ctx: &egui::Context, frame: u64) -> Snapshot {
+    let (documents, layers) = {
+        // The active document's layers, counted from the tree the layer panel walks. No name of any of them is read.
+        let layers = app.session.active().map_or(0, |state| state.doc.walk().len());
+        (app.session.documents().len(), layers)
+    };
+    Snapshot {
+        frame,
+        tool: named(app.ui.tool),
+        sheet: named(app.ui.phone.sheet),
+        menu_path: app.ui.phone.menu_path.len(),
+        home: app.home_screen_up(),
+        documents,
+        layers,
+        dock_group: app.ui.phone.group,
+        keys_on: app.virtual_input.keyboard_on(),
+        key_ctrl: app.virtual_input.hold(crate::virtual_input::Modifier::Ctrl) != crate::virtual_input::Hold::Off,
+        key_shift: app.virtual_input.hold(crate::virtual_input::Modifier::Shift) != crate::virtual_input::Hold::Off,
+        key_alt: app.virtual_input.hold(crate::virtual_input::Modifier::Alt) != crate::virtual_input::Hold::Off,
+        key_lang: named(app.virtual_input.lang()),
+        key_page: named(app.virtual_input.page()),
+        mouse: app.virtual_mouse.is_on(),
+        lens: app.virtual_mouse.magnifier_on(),
+        // The status line's text is the app's own words, an error's message included: it never holds a document's name
+        // unless a command put one there, which the status line itself shows the user.
+        status: truncate(&app.ui.status, 160),
+        status_error: app.ui.status_error,
+        bar: rect(crate::phone::top_bar_rect(ctx)),
+        body: rect(crate::phone::body_rect(ctx)),
+        strip: rect(crate::phone::tool_strip_rect(ctx)),
+        bar_glyphs: crate::phone::bar_glyphs(),
+    }
+}
+
+fn truncate(text: &str, most: usize) -> String {
+    let mut cut: String = text.chars().take(most).collect();
+    if text.chars().count() > most {
+        cut.push('…');
+    }
+    cut
+}
+
+/// Writes a snapshot's differences from `before` as log lines. The first line of a run says what the interface is;
+/// after that only what changed is written, so a frame with no change costs nothing.
+pub(crate) fn write(snapshot: &Snapshot, before: Option<&Snapshot>) {
+    let Some(before) = before else {
+        // Written once per run, with the screen's own numbers: the first thing a report needs.
+        let (frame, tool, sheet) = (snapshot.frame, snapshot.tool.clone(), snapshot.sheet.clone());
+        let (home, documents, keys) = (snapshot.home, snapshot.documents, snapshot.keys_on);
+        let (bar, body, strip) = (snapshot.bar, snapshot.body, snapshot.strip);
+        crate::diag_line(move || {
+            format!(
+                "ui: interface at frame {frame} — tool {tool}, sheet {sheet}, home {home}, documents {documents}, keys {keys}; \
+                 top bar {bar:?}, picture {body:?}, strip {strip:?}"
+            )
+        });
+        return;
+    };
+    if snapshot.tool != before.tool {
+        crate::diag_line(|| format!("ui: tool {} (was {})", snapshot.tool, before.tool));
+    }
+    if snapshot.sheet != before.sheet {
+        crate::diag_line(|| format!("ui: sheet {} (was {})", snapshot.sheet, before.sheet));
+    }
+    if snapshot.menu_path != before.menu_path {
+        crate::diag_line(|| format!("ui: menu page depth {} (was {})", snapshot.menu_path, before.menu_path));
+    }
+    if snapshot.home != before.home {
+        crate::diag_line(|| format!("ui: screen {}", if snapshot.home { "Home" } else { "document" }));
+    }
+    if snapshot.documents != before.documents || snapshot.layers != before.layers {
+        crate::diag_line(|| {
+            format!(
+                "ui: documents {} (was {}), layers of the active document {} (was {})",
+                snapshot.documents, before.documents, snapshot.layers, before.layers
+            )
+        });
+    }
+    if snapshot.dock_group != before.dock_group {
+        crate::diag_line(|| format!("ui: panels sheet group {} (was {})", snapshot.dock_group, before.dock_group));
+    }
+    if snapshot.keys_on != before.keys_on {
+        crate::diag_line(|| format!("ui: the virtual keyboard is {}", if snapshot.keys_on { "shown" } else { "hidden" }));
+    }
+    if snapshot.key_shift != before.key_shift {
+        crate::diag_line(|| format!("ui: keyboard shift {}", if snapshot.key_shift { "down" } else { "up" }));
+    }
+    if snapshot.key_ctrl != before.key_ctrl || snapshot.key_alt != before.key_alt {
+        crate::diag_line(|| format!("ui: keyboard modifiers ctrl {} alt {}", snapshot.key_ctrl, snapshot.key_alt));
+    }
+    if snapshot.key_lang != before.key_lang || snapshot.key_page != before.key_page {
+        crate::diag_line(|| format!("ui: the keyboard shows {} / {} (was {} / {})", snapshot.key_lang, snapshot.key_page, before.key_lang, before.key_page));
+    }
+    if snapshot.mouse != before.mouse {
+        crate::diag_line(|| format!("ui: the virtual mouse is {}", if snapshot.mouse { "on" } else { "off" }));
+    }
+    if snapshot.lens != before.lens {
+        crate::diag_line(|| format!("ui: the magnifier is {}", if snapshot.lens { "on" } else { "off" }));
+    }
+    if snapshot.status != before.status || snapshot.status_error != before.status_error {
+        crate::diag_line(|| {
+            format!("ui: the status line says {:?}{}", snapshot.status, if snapshot.status_error { " (an error)" } else { "" })
+        });
+    }
+    for (what, now, was) in [
+        ("the top bar", snapshot.bar, before.bar),
+        ("the picture's room", snapshot.body, before.body),
+        ("the tool strip", snapshot.strip, before.strip),
+    ] {
+        if now != was {
+            crate::diag_line(|| format!("ui: {what} is {now:?} (was {was:?})"));
+        }
+    }
+    if snapshot.bar_glyphs != before.bar_glyphs {
+        crate::diag_line(|| format!("ui: the top bar drew {} of 8 glyphs", snapshot.bar_glyphs));
+    }
+}
+
+/// What the pass's input was: presses, drags, keys and the wheel, with where each one went and what it was over. Read
+/// before the chrome runs, so it records what the pass asked for and not what a widget made of it.
+pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    if !photocraft_doc::diag::enabled() {
+        return;
+    }
+    let (events, press_origin, wheel_sum) = ctx.input(|i| (i.events.clone(), i.pointer.press_origin(), i.smooth_scroll_delta));
+    let mut presses = 0;
+    let mut drags = 0;
+    let bar = crate::phone::top_bar_rect(ctx);
+    let strip = crate::phone::tool_strip_rect(ctx);
+    let sheet = app.ui.phone.sheet;
+    // What a point is over, in the phone's own words: the bands, a sheet, or the picture.
+    let over = |at: egui::Pos2| -> &'static str {
+        if bar.is_some_and(|bar| bar.contains(at)) {
+            "the top bar"
+        } else if strip.is_some_and(|strip| strip.contains(at)) {
+            "the tool strip"
+        } else if sheet != crate::phone::Sheet::Closed {
+            "a sheet"
+        } else if crate::phone::screen_is_canvas(app, at) {
+            "the picture"
+        } else {
+            "a bar"
+        }
+    };
+    for event in &events {
+        let (what, at) = match event {
+            egui::Event::Touch { phase, pos, .. } => {
+                let what = match phase {
+                    egui::TouchPhase::Start => "down",
+                    egui::TouchPhase::Move => "drag",
+                    egui::TouchPhase::End => "up",
+                    egui::TouchPhase::Cancel => "cancel",
+                };
+                (what, *pos)
+            }
+            egui::Event::PointerButton { pos, pressed, .. } => (if *pressed { "press" } else { "release" }, *pos),
+            egui::Event::Key { key, pressed, repeat, .. } => {
+                if !*pressed || *repeat {
+                    continue;
+                }
+                // A key's name is the keyboard's own, never a typed word.
+                let named = format!("{key:?}");
+                crate::diag_line(move || format!("ui: key {named}"));
+                continue;
+            }
+            _ => continue,
+        };
+        if what == "drag" {
+            drags += 1;
+            continue;
+        }
+        presses += 1;
+        if presses > PER_FRAME {
+            continue;
+        }
+        let over_what = over(at);
+        crate::diag_line(move || format!("ui: {what} at {:.0},{:.0} over {over_what}", at.x, at.y));
+    }
+    if drags > 0 && drags <= PER_FRAME {
+        crate::diag_line(move || format!("ui: {drags} finger move(s) in this frame"));
+    }
+    if wheel_sum != egui::Vec2::ZERO {
+        let (x, y) = (wheel_sum.x, wheel_sum.y);
+        crate::diag_line(move || format!("ui: the wheel {x:.0},{y:.0} scrolled"));
+    }
+    // The phone's own drag bridge: what a swipe scrolled, and where.
+    if let Some((at, travel)) = crate::phone_scroll::taken(ctx) {
+        let over_what = over(at);
+        let (x, y) = (travel.x, travel.y);
+        crate::diag_line(move || format!("ui: a swipe of {x:.0},{y:.0} over {over_what} scrolls"));
+    }
+    if let Some(what) = press_origin.map(over) {
+        crate::diag_line(move || format!("ui: the press is over {what}"));
+    }
+}
+
+/// Writes the frame's cost when it was slow: a band that hitches on a phone is a band a finger drags and sees nothing.
+pub(crate) fn write_slow_frame(frame: u64, took_ms: f64, fps: f32, changes: u64) {
+    if took_ms < 60.0 {
+        return;
+    }
+    let ms = took_ms.round() as i64;
+    crate::diag_line(move || format!("ui: frame {frame} took {ms} ms (running at {fps:.0} fps, {changes} changes so far)"));
+}
+
+

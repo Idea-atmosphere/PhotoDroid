@@ -366,3 +366,78 @@ with its **opener**, not with the app, so an owner that keeps its own state must
 wheel, "the region scrolls" and "a finger over it scrolls it" are two different sentences.
 
 Run `48695297489` is green in all five jobs (`PhotoDroid-apk`).
+
+## 6.14 The round that made the scroll work, the log real and the page look like the old one
+
+Three complaints, one build: *"هیچیو ثبت نمیکنه"* (the log records nothing), *"الآن اصلا اسکرول نمیشه کرد باز"* (scrolling
+still does not work at all), and a screenshot of the old README home page beside the new one.
+
+### 6.14.1 The log recorded nothing because it was off, and because no one wrote to it
+
+Two separate holes:
+
+1. **The switch.** `crash_report::debug_enabled` read a marker file a *release* build needed before it logged anything, and
+   the only way to write that marker was the Debug row in the phone's menu — one the user had never been told about. Every
+   APK from CI is a release build, so every APK logged nothing at all. The log is **on by default** now: the marker means
+   *off* (`debug-off`), `PHOTOCRAFT_DEBUG_LOG=0/1` still settles it, and an older install's `debug-enabled` file is simply
+   ignored. The menu keeps the switch (to turn it off) and the Save row (to hand the file over now).
+2. **The writers.** Twelve call sites wrote to `diag`, and those twelve were engine events (a decode, a stroke, a cache
+   key). Nothing in the interface. A report of "the button does nothing" therefore arrived with a log that had no button
+   in it. `crates/ui-egui/src/avatar.rs` is the missing half, one line per thing that happened:
+   - **input**: every touch press, move and key of the pass, with the point and *what it was over* (the top bar, the
+     tool strip, the picture, a sheet, a bar), the wheel's travel, and the swipe's own line when a gesture ends;
+   - **state**: a snapshot compared frame to frame — the tool, the sheet and its menu depth, the panels sheet's group, the
+     keyboard (its page, its language, its modifier holds), the virtual mouse and magnifier, the documents and the active
+     document's layer count, the status line, and the rects of the top bar, the picture's room and the tool strip. Only
+     the difference is written, so an idle frame costs nothing;
+   - **commands**: `menus::invoke` writes `command <id>: ran` or `command <id>: refused: <why>` for every menu row, key
+     chord and sheet row — the id is a registry name, never a path;
+   - **the frame**: a pass that took over 60 ms says so, with the fps and the commands run;
+   - **the bar's glyphs**: how many of the eight the pass drew, and a line per glyph whose name resolves to nothing.
+
+**What it must never write** (the user's own line: *"اطلاعات شخصی ثبت نشود"*): `diag::redact_name` turns any file name
+into its format — `/home/them/holiday/beach 2019.psd` and `beach 2019.psd` both become `a document (psd)`, a name with no
+extension `a document` — and the engine's four open/decode lines use it. No typed word, layer name, document name or
+colour is ever formatted into a line; ids and counts are.
+
+### 6.14.2 Why the swipe still scrolled nothing, after §6.13
+
+`phone_scroll` did run, and its wheel was made. The framework then **dropped it**: the wheel is delivered to the layer
+under the pointer (`overlay::layer_under` at `pointer.hover`, `wheel::begin` in `ui-contract/src/runtime/wheel.rs`), and
+the gesture's first step ended the press ten thousand points away (`off_screen()`), so `hover_pos()` was `None` and no
+taker was eligible. Every swipe was a wheel with no recipient.
+
+The press now ends **under the finger**: the pointer follows it (`PointerMoved(pos)` on the first step and on every
+later one), the release carries the finger's own place, and the wheel is delivered where the finger is. The slop is
+`9.0`, past egui's own `max_click_dist = 6.0`, so egui has already decided the press is a drag by the time the release
+comes and counts no click — a swipe still does not press the row it started on, and a drift of a couple of points on a
+44 pt button is still a tap.
+
+*Learned:* "the wheel was produced" and "the wheel reached a region" are different sentences, and only the second one is
+visible on the screen. The `avatar` log now writes both: the swipe's line (`a swipe of -0,-240 over the picture
+scrolls`) and, in the same pass, the wheel's own travel.
+
+### 6.14.3 The page, back to the old screenshot
+
+The old home page (`assets/screenshots/01.png`) and the new build differed in six places, all of them fixed here:
+
+| | old (README) | new build | now |
+|---|---|---|---|
+| the options row | docked at the **bottom**, above the strip | a second row **under the top bar** | bottom (`OptionsBarPlace::new(true, …)`) |
+| the foot's order | strip, options, picture | bar, options, picture | keys, strip, options (bottom slots claim the foot first) |
+| the page's head | `01  PhotoDroid` | `PhotoCraft` | `01` badge + `PhotoDroid` |
+| the buttons | `New file` / `Open...` | `New…` / `Open…` | `New file` / `Open...` |
+| the empty page | rounded, inset card + **Join us on Telegram** pill | flat full-width card, no pill | card + pill (`links::TELEGRAM`) |
+| the rail | the links under the content | a side rail with its own scroll | the links stacked under the page |
+
+The phone's Home is its own page now (`start_screen::phone_start_screen`), not the desktop `StartScreen`: the desktop
+page keeps its rail, its `PhotoCraft` title and its gallery, and the phone gets the old column. The page stands on the
+dock's surface, a page scroll region of its own is deliberately absent (a region inset in the body's region is exactly
+the case the wheel's split cannot place), and the `Home` row is gone from under the page it is: a row that goes where the
+reader already is does nothing.
+
+The top bar's glyphs are also drawn from the control's own left edge and sized to the control, not to the rect
+`allocate_exact_size` hands back: that rect is clamped to the cursor's room, which is how one bar's magnifier came out a
+few points late and wider than its square.
+
+Run `48695297489` (the build before this round) is green in all five jobs. This round's run is the one after it.

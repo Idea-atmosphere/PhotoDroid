@@ -117,6 +117,11 @@ fn the_bands_draw_where_the_old_layout_put_them() {
     assert!((strip.bottom() - room.bottom()).abs() < 2.0, "the strip sits at the room's foot: {strip:?} in {room:?}");
     assert!(strip.top() >= bar.bottom(), "the strip is below the top bar: {strip:?}");
     assert!(strip.top() - bar.bottom() > screen.height() * 0.5, "the picture keeps most of the room between the bands");
+    // The old layout's foot, from the bottom up: the strip, then the options row above it, then the picture (§6.14). The
+    // options row was under the top bar — a second row of controls the old layout never had — and it is not any more.
+    let body = phone::body_rect(&h.ctx).expect("the picture's room records itself");
+    assert!(body.bottom() <= strip.top() + 1.0, "the picture ends at the strip: body {body:?}, strip {strip:?}");
+    assert!(body.top() >= bar.bottom() - 1.0, "the picture starts under the top bar: body {body:?}, bar {bar:?}");
 }
 
 #[test]
