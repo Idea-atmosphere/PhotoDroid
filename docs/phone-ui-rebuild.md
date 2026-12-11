@@ -440,7 +440,7 @@ The top bar's glyphs are also drawn from the control's own left edge and sized t
 `allocate_exact_size` hands back: that rect is clamped to the cursor's room, which is how one bar's magnifier came out a
 few points late and wider than its square.
 
-Run `48834073225` is green in all five jobs (`PhotoDroid-apk`), on commit `3f9a…` of this round: the UI crate checks, the
+Run `48834073225` is green in all five jobs (`PhotoDroid-apk`), on commit `9f513ba`: the UI crate checks, the
 phone's geometry tests, the engine tests, the Java-side policy tests, and the arm64 APK. The first attempt of that run
 failed on nothing of ours — Maven answered `429 Too Many Requests` for the Android Gradle plugin's own dependencies —
 and a re-run of the failed job built the APK.
