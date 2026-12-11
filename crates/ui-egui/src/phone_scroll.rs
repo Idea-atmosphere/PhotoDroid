@@ -400,10 +400,10 @@ mod tests {
             .collect();
         assert_eq!(deltas, vec![vec2(-30.0, 0.0)], "the sideways part only, and no vertical wheel at all: {out:?}");
         // The slop is measured on the region's own axis too: a finger that barely moves across does not scroll, however
-        // far it travels up the screen.
-        let ctx = ctx();
-        fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[bar]);
-        let steep = fold(&ctx, vec![touch(TouchPhase::Move, at + vec2(2.0, -200.0)), Event::PointerMoved(at + vec2(2.0, -200.0))], &[bar]);
+        // far it travels up the screen. A fresh context, so the first gesture's drag is not the one this reads.
+        let fresh = self::ctx();
+        fold(&fresh, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[bar]);
+        let steep = fold(&fresh, vec![touch(TouchPhase::Move, at + vec2(2.0, -200.0)), Event::PointerMoved(at + vec2(2.0, -200.0))], &[bar]);
         assert!(wheels(&steep).is_empty(), "2 pt across is not a sideways drag: {steep:?}");
     }
 
