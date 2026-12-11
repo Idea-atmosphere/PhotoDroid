@@ -43,9 +43,9 @@ use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::{Bind, CommandSet as _, Props as _, Scroll, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::Row;
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
@@ -715,9 +715,7 @@ pub(crate) struct StripScroll {
     start_offset: f32,
 }
 
-/// One tool's square in the strip.
-const STRIP_CELL: f32 = 44.0;
-/// The room the strip offers its row: a row that is never wrapped, so the scroll area is what limits it.
+/// The room the strip offers its row: a row that is never wrapped, so the strip's clip is what limits it.
 const UNBOUNDED_ROW: f32 = 100_000.0;
 
 /// The distance a finger must travel before a press on the strip is a drag rather than a tap: the old strip's
@@ -780,12 +778,11 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     }
                 }
             });
-            // The group's panels, each body drawn under the name the dock's column gives it. The dialog's own scroll is
-            // off — a panel whose body is one collection (the Layers tree) owns its scroll, and craft refuses a
-            // collection shown in a body that scrolls along its rows — and the sheet scrolls its own stack. A finger's
-            // drag over it is a scroll by `phone_scroll` (a framework region takes no finger drag, 8.6).
-            let sheet_body = Stack::new().id_salt(("phone-sheet-body", picked_group)).fill().scroll(Scroll::vertical());
-            let _ = sheet_body.show(ui, |ui, _| {
+            // The group's panels, each body drawn under the name the dock's column gives it. No region scrolls here: a
+            // panel whose body is one collection (the Layers tree) owns its scroll, and 16.3 refuses a collection shown
+            // in a body that scrolls along its rows. A finger's drag over the room is a scroll by `phone_scroll`, which
+            // moves the panel under the finger — the framework's own regions take no finger drag (8.6).
+            ui.scope(|ui| {
                 for id in SHEET_GROUPS[picked_group].0 {
                     let Some(entry) = panels::registry::entry(id) else { continue };
                     let tokens = crate::theme::Tokens::get(ui.ctx());
