@@ -410,3 +410,19 @@ fn the_shipped_sizes_parse_and_hold_the_keys_the_layout_names() {
         assert!(got.contains(&format!("{want}")), "{key} is {got}, wanted {want}");
     }
 }
+
+#[test]
+fn every_glyph_the_phone_chrome_asks_for_is_drawn() {
+    // The bug this pins: the bar asked for eight names and the app's set registered three of them (`redo-2`,
+    // `keyboard` and `ellipsis`); the other five were in `assets/icons/` only. A name nothing registers paints nothing
+    // and says nothing, so the bar drew five controls of eight and the report was "some icons are missing".
+    use craft::behavior::IconId;
+    use craft::ui::primitives::has_icon;
+    crate::icons::register();
+    for name in ["align-justify", "settings", "undo-2", "redo-2", "mouse-pointer-2", "search", "keyboard", "layers"] {
+        assert!(has_icon(&IconId::new(name)), "{name}: the top bar draws it, so it must resolve");
+    }
+    for name in phone::sheet_group_icons().iter().chain(["ellipsis", "scan", "chevron_left"].iter()) {
+        assert!(has_icon(&IconId::new(*name)), "{name}: the sheet or the bar draws it");
+    }
+}

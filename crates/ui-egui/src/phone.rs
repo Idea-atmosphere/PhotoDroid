@@ -43,9 +43,9 @@ use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::{Bind, CommandSet as _, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::Row;
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
@@ -264,6 +264,21 @@ const SHEET_GROUPS: [(&[&str], &str, &str); 7] = [
     (&["brushes"], "brush", "Brushes"),
 ];
 
+/// The glyphs of the dock sheet's group row, in the order the sheet shows them: the sheet's and the bar's icons are the
+/// phone's own, and a test pins that each one resolves.
+pub fn sheet_group_icons() -> &'static [&'static str] {
+    const ICONS: [&'static str; SHEET_GROUPS.len()] = {
+        let mut icons = [""; SHEET_GROUPS.len()];
+        let mut at = 0;
+        while at < SHEET_GROUPS.len() {
+            icons[at] = SHEET_GROUPS[at].1;
+            at += 1;
+        }
+        icons
+    };
+    &ICONS
+}
+
 /// What the top bar asked for this pass. Applied after the shell's pass, so a press changes the app once.
 #[derive(Default)]
 struct TopBar {
@@ -324,6 +339,16 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .body(|ui, cx, app| {
             // The picture's own room, for the layout tests: a band's height comes off this and not off the window.
             ui.ctx().data_mut(|d| d.insert_temp(body_rect_id(), ui.max_rect()));
+            // What a finger's drag scrolls (`phone_scroll`): the page in the picture's room while no sheet is up, and
+            // the whole room while one is. A document's canvas is not one of them: a drag there is the tool's.
+            let regions = if sheet != Sheet::Closed {
+                vec![room_rect(ui.ctx()).unwrap_or(ui.max_rect())]
+            } else if home {
+                vec![ui.max_rect()]
+            } else {
+                Vec::new()
+            };
+            crate::phone_scroll::record(ui.ctx(), regions);
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.
             crate::canvas::document_area::each_pass(app, ui.ctx());
             if home {
@@ -574,51 +599,48 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     strip_scroll_track(ui, &mut st, strip);
     let mut pick = None;
     let mut hold = None;
-    let row = egui::ScrollArea::horizontal()
-        .id_salt("phone-tool-strip")
-        .auto_shrink([false, false])
-        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-        .scroll_source(egui::scroll_area::ScrollSource::NONE)
-        .horizontal_scroll_offset(st.offset)
-        .show(ui, |ui| {
-            // One row, and the row's own width: the squares are laid out side by side past the strip's edge, and the
-            // scroll above is what cuts the end of them off.
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                for (at, (slot, tools, group_end)) in squares.iter().enumerate() {
-                    if at > 0 && squares[at - 1].2 {
-                        ui.add_space(3.0);
-                        let (wire, _) = ui.allocate_exact_size(egui::vec2(1.0, FINGER - 8.0), egui::Sense::hover());
-                        let tokens = crate::theme::Tokens::get(ui.ctx());
-                        ui.painter().line_segment([wire.center_top(), wire.center_bottom()], egui::Stroke::new(1.0, tokens.separator));
-                        ui.add_space(3.0);
-                    }
-                    let tool = tools
-                        .iter()
-                        .copied()
-                        .find(|tool| *tool == current)
-                        .or_else(|| remembered.get(*slot).copied())
-                        .or_else(|| tools.first().copied());
-                    let Some(tool) = tool else { continue };
-                    let label = tool_label(tool);
-                    let response = bar_button_response(ui, crate::icons::tool_icon_name(tool), FINGER, false, true, &label);
-                    // A drag is no tap: once the press is the strip's, the square under it does not act.
-                    if st.dragging {
-                        continue;
-                    }
-                    if response.clicked() {
-                        pick = Some(tool);
-                    }
-                    // A slot of several tools offers the others on a hold, as the desktop rail's flyout does.
-                    if response.long_touched() && tools.len() > 1 {
-                        hold = Some((response.rect, tools.clone()));
-                    }
-                    let _ = group_end;
-                }
-            });
-        });
+    // One row, laid out past the strip's edge and cut off there by the clip: the row's own width is what the scroll
+    // travels over, and no `ScrollArea` is involved — the framework refuses one (8.6), and its drag is not a finger's.
+    let mut row = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_size(strip.min - egui::vec2(st.offset, 0.0), egui::vec2(UNBOUNDED_ROW, strip.height())))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    row.set_clip_rect(strip.intersect(ui.clip_rect()));
+    row.spacing_mut().item_spacing.x = 0.0;
+    for (at, (slot, tools, group_end)) in squares.iter().enumerate() {
+        if at > 0 && squares[at - 1].2 {
+            row.add_space(3.0);
+            let (wire, _) = row.allocate_exact_size(egui::vec2(1.0, FINGER - 8.0), egui::Sense::hover());
+            let tokens = crate::theme::Tokens::get(row.ctx());
+            row.painter().line_segment([wire.center_top(), wire.center_bottom()], egui::Stroke::new(1.0, tokens.separator));
+            row.add_space(3.0);
+        }
+        let tool = tools
+            .iter()
+            .copied()
+            .find(|tool| *tool == current)
+            .or_else(|| remembered.get(*slot).copied())
+            .or_else(|| tools.first().copied());
+        let Some(tool) = tool else { continue };
+        let label = tool_label(tool);
+        let response = bar_button_response(&mut row, crate::icons::tool_icon_name(tool), FINGER, false, true, &label);
+        // A drag is no tap: once the press is the strip's, the square under it does not act.
+        if st.dragging {
+            continue;
+        }
+        if response.clicked() {
+            pick = Some(tool);
+        }
+        // A slot of several tools offers the others on a hold, as the desktop rail's flyout does.
+        if response.long_touched() && tools.len() > 1 {
+            hold = Some((response.rect, tools.clone()));
+        }
+        let _ = group_end;
+    }
+    let content = row.min_rect().width();
     // How far the row can travel: its content less the width the strip shows.
-    st.max = (row.content_size.x - row.inner_rect.width()).max(0.0);
+    st.max = (content - strip.width()).max(0.0);
     st.offset = st.offset.clamp(0.0, st.max);
     ui.ctx().data_mut(|d| d.insert_temp(state_id, st));
     // While a finger moves the strip, the platform's synchronous log write waits (see `app::diagnostic_log`).
@@ -736,7 +758,11 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (_, icon, name) = SHEET_GROUPS[chosen];
     // The group a press of this pass picks; the sheet shows the group it kept until then.
     let mut picked_group = chosen;
+    // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
+    // the pass after the press that closed it (see [`menu_sheet`]).
+    let mut open = app.ui.phone.sheet == Sheet::Panels;
     let out = Dialog::new(Label::from(name))
+        .opened(Bind::bound(&mut open))
         .title_icon(IconId::new(icon))
         // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
         // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
@@ -752,9 +778,11 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 }
             });
             // The group's panels, each body drawn under the name the dock's column gives it. The dialog's own scroll is
-            // off and the sheet scrolls here, with egui's scroll area: a panel whose body is one collection (the Layers
-            // tree) owns its scroll, and craft refuses a collection shown in a body that scrolls along its rows.
-            egui::ScrollArea::vertical().id_salt(("phone-sheet-body", picked_group)).auto_shrink([false, false]).show(ui, |ui| {
+            // off — a panel whose body is one collection (the Layers tree) owns its scroll, and craft refuses a
+            // collection shown in a body that scrolls along its rows — and the sheet scrolls its own stack. A finger's
+            // drag over it is a scroll by `phone_scroll` (a framework region takes no finger drag, 8.6).
+            let sheet_body = Stack::new().id_salt(("phone-sheet-body", picked_group)).fill().scroll(Scroll::vertical());
+            let _ = sheet_body.show(ui, |ui, _| {
                 for id in SHEET_GROUPS[picked_group].0 {
                     let Some(entry) = panels::registry::entry(id) else { continue };
                     let tokens = crate::theme::Tokens::get(ui.ctx());
@@ -792,7 +820,13 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut level: Option<Vec<Node>> =
         Some(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
     let ask = Rc::new(RefCell::new(MenuAsk::default()));
+    // The sheet's open state is the app's, not a slot of the dialog's own: a dialog with no binding keeps its state
+    // where its opener left it, and the sheet's opener is the bar's Menu button whose press this pass has already
+    // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
+    // reopen and one that stayed up after Back.
+    let mut open = app.ui.phone.sheet == Sheet::Menu;
     let out = Dialog::new(title)
+        .opened(Bind::bound(&mut open))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {
@@ -822,7 +856,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         ask.save_log = true;
                     }
                 } else {
-                    if IconButton::new(IconId::new("chevron-left")).label(t("Back").to_owned()).show(ui).clicked() {
+                    if IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked() {
                         ask.go = Some(path[..path.len() - 1].to_vec());
                     }
                     for node in level.as_deref().unwrap_or(&no_nodes) {

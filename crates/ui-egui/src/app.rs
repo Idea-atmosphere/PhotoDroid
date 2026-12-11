@@ -331,7 +331,9 @@ impl eframe::App for PhotocraftApp {
             let mut mouse = std::mem::take(&mut self.virtual_mouse);
             let processed = mouse.process(events, canvas, now, mods, |at| crate::phone::screen_is_canvas(self, at));
             self.virtual_mouse = mouse;
-            raw_input.events = processed.events;
+            // A finger's drag over a page or a sheet is a scroll: the framework's scroll regions take no finger drag
+            // (`phone_scroll`), so the drag becomes the wheel they do take. Taps reach them untouched.
+            raw_input.events = crate::phone_scroll::fold_recorded(ctx, processed.events);
         }
         // The OS's moves.
         let moves = raw_input.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_))).count();

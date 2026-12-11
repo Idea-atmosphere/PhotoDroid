@@ -66,4 +66,10 @@ pub static ICONS: &[(&str, &[u8])] = &[
     ("arrow-right", include_bytes!("../../../assets/icons/arrow-right.svg")),
     ("arrow-up", include_bytes!("../../../assets/icons/arrow-up.svg")),
     ("arrow-down", include_bytes!("../../../assets/icons/arrow-down.svg")),
+    // The phone's top bar names its glyphs after the SVGs in `assets/icons/`, and three of those names are in no
+    // catalog: the bar drew five controls of eight and a tester reported "some icons are missing". `redo-2`, `keyboard`
+    // and `ellipsis` are listed above for the same reason.
+    ("align-justify", include_bytes!("../../../assets/icons/align-justify.svg")),
+    ("undo-2", include_bytes!("../../../assets/icons/undo-2.svg")),
+    ("mouse-pointer-2", include_bytes!("../../../assets/icons/mouse-pointer-2.svg")),
 ];
