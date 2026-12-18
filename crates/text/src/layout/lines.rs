@@ -144,11 +144,11 @@ fn collect_kern_slots(line: &Line<'_>, para: &Para<'_>) -> Vec<KernSlot> {
                 first,
                 last,
                 font: run.font().clone(),
-                coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+                coords: run.normalized_coords().to_vec(),
                 size: run.font_size(),
                 rtl: c.is_rtl(),
                 blank: first.is_none() || c.is_space_or_nbsp() || c.text_range().end <= para.prefix.len(),
-                upright: env.vertical && c.style().brush.1 != VClass::Rotate as u8,
+                upright: env.vertical && c.first_style().brush.1 != VClass::Rotate as u8,
                 advance: c.advance() * hs,
                 growth: c.advance() * (hs - 1.0),
                 tab: para.tabs.binary_search(&c.text_range().start).is_ok(),
@@ -241,6 +241,7 @@ fn justify_line(out: &mut TextLayout, c0: usize, g0: usize, slack: f32) -> f32 {
 fn rotate_to_text_space(glyphs: &mut [PlacedGlyph], vinfo: &[VGlyph], baseline: f32) {
     for (g, v) in glyphs.iter_mut().zip(vinfo) {
         let (u, cross) = (g.x, g.y);
+        g.line_center = Some(u + v.advance / 2.0);
         if v.upright {
             g.x = -baseline - v.advance * 0.5;
             g.y = u + v.origin;
@@ -255,7 +256,7 @@ fn rotate_to_text_space(glyphs: &mut [PlacedGlyph], vinfo: &[VGlyph], baseline: 
 
 /// Underline and strikethrough rects of one run.
 fn push_decorations(out: &mut TextLayout, vertical: bool, gr: &GlyphRun<'_>, baseline: f32, shift: f32, span: &RunSpan) {
-    let rm = gr.run().font_metrics();
+    let rm = gr.run().metrics();
     let (x0, x1, si) = (span.x0, span.x1, span.style);
     if vertical {
         // Underline to the right of the column, strikethrough through its centre
@@ -333,12 +334,14 @@ impl Para<'_> {
     }
 
     /// Where the line starts along its extent: box and area lines at their box or span edge,
-    /// point lines around the anchor.
+    /// point and legacy unbounded path lines around the anchor. Explicit path ranges
+    /// align center/right lines within their available span instead of around that anchor.
     fn line_start(&self, f: &LineFrame, offset: f32, adv: f32, line_kern: f32) -> f32 {
         if !self.env.wraps {
+            let span = self.env.path_range.unwrap_or(0.0);
             let target = match self.ps.align {
-                TextAlign::Center | TextAlign::JustifyCenter => -(adv + line_kern) / 2.0,
-                TextAlign::Right | TextAlign::JustifyRight => -(adv + line_kern),
+                TextAlign::Center | TextAlign::JustifyCenter => (span - adv - line_kern) / 2.0,
+                TextAlign::Right | TextAlign::JustifyRight => span - adv - line_kern,
                 _ => self.indent_start,
             };
             return target - offset;
@@ -408,12 +411,13 @@ impl Para<'_> {
     pub(super) fn place_line(&self, optical: &mut crate::optical::Cache, out: &mut TextLayout, line: &Line<'_>, f: &LineFrame) {
         let env = self.env;
         let m = *line.metrics();
-        let adv = m.advance - m.hanging_advance;
+        let adv = m.advance - m.trailing_whitespace;
         let slots = collect_kern_slots(line, self);
         let mut kern_px = self.kerning(optical, &slots);
         let (trailing_tabs, trailing_growth) = self.apply_tab_stops(&slots, &mut kern_px, f.index);
         let line_kern: f32 = kern_px.iter().sum::<f32>() - trailing_tabs;
-        let dx = self.line_start(f, m.offset, adv, line_kern);
+        let growth = if self.env.path_range.is_some() { slots.iter().map(|s| s.growth).sum::<f32>() - trailing_growth } else { 0.0 };
+        let dx = self.line_start(f, m.offset, adv, line_kern + growth);
         let lc = LineCtx { dx, baseline: f.baseline, slots: &slots, kern_px: &kern_px, line_index: out.lines.len() };
         let (g0, c0) = (out.glyphs.len(), out.clusters.len());
         let mut state = LineState { cursors: kern_cursors(line, &slots), seen_runs: Vec::new(), vinfo: Vec::new(), extra: 0.0 };
@@ -457,7 +461,7 @@ impl Para<'_> {
         let face = out.faces.len() as u32;
         out.faces.push(GlyphFace {
             font: run.font().clone(),
-            coords: run.normalized_coords().iter().map(|c| c.to_bits()).collect(),
+            coords: run.normalized_coords().to_vec(),
             size_px: run.font_size(),
             embolden: synthetic_bold(synth.embolden(), st.weight, run.font_attrs().weight.value()),
             skew_deg: synth.skew().unwrap_or(0.0),
@@ -495,9 +499,8 @@ impl Para<'_> {
     /// The glyphs of one run, with the kerning of the clusters before each.
     fn push_glyphs(&self, out: &mut TextLayout, lc: &LineCtx<'_>, state: &mut LineState, gr: &GlyphRun<'_>, face: u32, hs: f32) {
         let run = gr.run();
-        let rm = run.font_metrics();
-        let normalized_coords: Vec<i16> = run.normalized_coords().iter().map(|c| c.to_bits()).collect();
-        let vm = if self.env.vertical { Some(VMetrics::new(run.font(), &normalized_coords, run.font_size())) } else { None };
+        let rm = run.metrics();
+        let vm = if self.env.vertical { Some(VMetrics::new(run.font(), run.normalized_coords(), run.font_size())) } else { None };
         let class = gr.style().brush.1;
         // Glyphs of the run's own characters (not substituted by `vert`).
         let plain: Vec<u32> = match (&vm, class) {
@@ -518,6 +521,7 @@ impl Para<'_> {
                 y: lc.baseline + g.y,
                 style: gr.style().brush.0,
                 orient: GlyphOrient::Horizontal,
+                line_center: None,
             });
             out.glyph_ranges.push(self.map_offset(source_range.start)..self.map_offset(source_range.end));
             if let Some(v) = &vm {

@@ -646,7 +646,7 @@ fn loupe_replays_live_tool_shapes_with_clipping_and_discards_old_frames() {
 fn gpu_loupe_tracks_the_pointer_through_a_rotated_view() {
     let params = crate::gpu_canvas::ViewParams {
         doc: 1, doc_size: [100, 100], zoom: 2.0, center: [30.0, 40.0], rotation: std::f32::consts::FRAC_PI_2,
-        shadow: true, pixel_grid: false, view_key: 7, display: 0, output: 0, hdr: None, offset: [0.0, 0.0],
+        view_key: 7, display: 0, output: 0, hdr: None,
     };
     let canvas = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
     let lens = loupe_gpu_params(params, canvas, canvas.center() + vec2(20.0, 40.0));
@@ -654,7 +654,6 @@ fn gpu_loupe_tracks_the_pointer_through_a_rotated_view() {
     assert!((lens.center[1] - 30.0).abs() < 0.001);
     assert_eq!(lens.zoom, params.zoom * MAGNIFY);
     assert_ne!(lens.view_key, params.view_key);
-    assert!(!lens.shadow);
 }
 
 #[test]

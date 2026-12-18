@@ -18,7 +18,10 @@ const LAST_COPY: &str = "last-log.txt";
 const PANIC_COPY: &str = "panic-log.txt";
 /// Present while a run is going; a launch that finds it did not see the run end.
 const RUNNING: &str = "running";
-/// Present when the user enabled Debug (`.txt` log saving) in the hamburger menu.
+/// Present when the user turned the diagnostic log **off** in the hamburger menu. The log is on unless this is there:
+/// a build that only logged when a hidden marker happened to exist kept no log at all, and a report came with nothing.
+const DEBUG_OFF: &str = "debug-off";
+/// The marker older builds wrote to turn the log on; still read, so an older install keeps logging.
 const DEBUG_ON: &str = "debug-enabled";
 /// Stores the user-selected active CPU core count in app-private storage.
 const CPU_CORES: &str = "cpu-cores.txt";
@@ -78,17 +81,35 @@ pub fn finish(root: &Path) {
     let _ = std::fs::remove_file(root.join(RUNNING));
 }
 
-/// Whether Debug (`.txt` log saving) was turned on by the user.
+/// Whether the diagnostic log runs.
+///
+/// **On by default**, for every build. The log is what a report is made of, and a report without one is a guess: the
+/// switch used to be a hidden marker a release needed before it recorded anything, so every release build arrived with an
+/// empty log and "the log records nothing" was exactly right. Now the menu's Debug row turns it *off* instead, and that
+/// choice is the marker this reads. `PHOTOCRAFT_DEBUG_LOG=0` (or `1`) settles it either way, for a run someone wants to
+/// watch or to keep quiet.
 pub fn debug_enabled(root: &Path) -> bool {
-    root.join(DEBUG_ON).exists()
+    match std::env::var("PHOTOCRAFT_DEBUG_LOG").ok().as_deref() {
+        Some("0" | "off" | "no" | "false") => return false,
+        Some(_) => return true,
+        None => {}
+    }
+    !root.join(DEBUG_OFF).exists()
+}
+
+/// The file whose absence keeps the log on: the Debug toggle writes it when it turns the log off.
+pub fn debug_marker(root: &Path) -> std::path::PathBuf {
+    root.join(DEBUG_OFF)
 }
 
 /// Persists the Debug toggle in `root`, and clears any saved copies when turned off.
 pub fn set_debug_enabled(root: &Path, enabled: bool) {
     if enabled {
+        let _ = std::fs::remove_file(root.join(DEBUG_OFF));
         let _ = std::fs::write(root.join(DEBUG_ON), b"1");
         let _ = std::fs::write(root.join(RUNNING), b"");
     } else {
+        let _ = std::fs::write(root.join(DEBUG_OFF), b"1");
         let _ = std::fs::remove_file(root.join(DEBUG_ON));
         let _ = std::fs::remove_file(root.join(LAST_COPY));
         let _ = std::fs::remove_file(root.join(PANIC_COPY));

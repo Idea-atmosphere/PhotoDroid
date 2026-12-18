@@ -251,6 +251,8 @@ mod tests {
         assert_eq!(parse_cpu_list("7-2"), None);
     }
 
+    /// The pool itself is native only (wasm builds run their jobs cooperatively).
+    #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn active_cores_clamps_and_installs_matching_rayon_pool() {
         let max = max_cores();

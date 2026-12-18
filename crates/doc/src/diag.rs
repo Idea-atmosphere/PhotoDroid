@@ -106,6 +106,28 @@ pub fn take_text_edit() -> bool {
     TEXT_EDIT.swap(false, Ordering::Relaxed)
 }
 
+/// A file's name as the log may keep it: **never the name, never the path**. What a log needs of a file is its format
+/// and that it is the *first*, *second* … one opened in this run; the name itself is the person's, and a log is a file
+/// they send to someone else.
+///
+/// An extension is the format, not the person's, so it stays (`a document (psd)`); a name with no extension, or one made
+/// only of a number, says nothing. `/home/them/holiday/beach 2019.psd`, `beach 2019.psd` and `DSC_0042.JPG` all come
+/// out as `a document (psd)`, `a document (psd)` and `a document (jpg)`.
+pub fn redact_name(name: &str) -> String {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    // The extension is the format only when it belongs to the file's name, not to a folder's: `.hidden` and a name with
+    // no dot say nothing.
+    let stem = file.trim_start_matches('.');
+    let format = stem
+        .rsplit_once('.')
+        .map(|(_, ext)| ext)
+        .filter(|ext| (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()));
+    match format {
+        Some(ext) => format!("a document ({})", ext.to_ascii_lowercase()),
+        None => "a document".to_owned(),
+    }
+}
+
 /// The kept lines, oldest first, under a header that names the platform.
 pub fn dump() -> String {
     render(&locked(&LINES))
@@ -198,5 +220,22 @@ mod tests {
         assert!(take_dirty(), "a panic makes the log dirty");
         set_enabled(false);
         clear();
+    }
+}
+
+#[cfg(test)]
+mod redaction_tests {
+    use super::*;
+
+    /// A log never carries a person's file: the name and the folders go, the format stays.
+    #[test]
+    fn a_file_name_is_redacted_to_its_format() {
+        assert_eq!(redact_name("/home/them/holiday/beach 2019.psd"), "a document (psd)");
+        assert_eq!(redact_name("beach 2019.psd"), "a document (psd)");
+        assert_eq!(redact_name(r"C:\Users\them\DSC_0042.JPG"), "a document (jpg)");
+        assert_eq!(redact_name("photo"), "a document");
+        assert_eq!(redact_name("/sdcard/Download/.hidden"), "a document");
+        // A dot in a folder name is not a format.
+        assert_eq!(redact_name("/home/them.folder/screenshot"), "a document");
     }
 }

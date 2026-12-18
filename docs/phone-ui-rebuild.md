@@ -1,0 +1,574 @@
+# Rebuilding the phone layer on the craft framework
+
+Upstream `ed14e1c41` (#15449) replaced the hand-written egui interface with the `craft` framework. PhotoDroid's phone
+layer (`mobile.rs` 3013, `virtual_mouse.rs` 814, `virtual_input.rs` 712, `phone_sheet_layout.rs` 281, plus
+`touch_guard.rs`, `swipe_cadence.rs`, `donate_button.rs`, `action_diagnostic_log.rs`, `canvas/loupe_contrast.rs`) is
+written against the old interface's internals and does not compile against this tree. It is carried with its `mod`
+declarations removed and the Android shell excluded from the workspace, so it is the **specification** for the
+rebuild, not the source.
+
+Everything below was read off craft-libs `c421832` (`/home/user/work/craft`) and this tree. Steps 1-6 and 8 of §6 have
+since landed: `crates/ui-egui/src/phone.rs` draws the layout, and `virtual_mouse`, `virtual_input` and `donate_button`
+are modules of the crate again, the pointer reads the frame's input, and the touch layer is in. What is left is the
+Android shell (§6.9), and §6 records what each landed step learned.
+
+## 1. What the phone layout must keep
+
+```
+┌────────────────────────────────┐
+│ top bar  menu · settings · undo│  TOP_BAR 48 pt (8 controls, 44 pt targets)
+│ · redo · mouse · lens · keys · │
+│ panels                         │
+├────────────────────────────────┤
+│ sheet: dock groups, one at a   │  upright: above the options; sideways:
+│ time, chosen by icons          │  right of the canvas (`side_sheet`)
+├────────────────────────────────┤
+│ options of the active tool     │  OPTIONS_ROW 44 pt, scrolls sideways
+├────────────────────────────────┤
+│ tool strip: every tool, long   │  TOOL_STRIP 56 pt
+│ press lists a slot's tools     │
+├────────────────────────────────┤
+│ virtual keyboard (when on)     │  PANEL_H; replaces the system IME
+└────────────────────────────────┘
+overlays: menu sheet · donate · lasso bar · virtual-mouse bar · loupe
+```
+
+Non-negotiable rules from the old layout's module docs (`mobile.rs:1-25`):
+
+- Chosen by **viewport** size, not the safe room: `phone_layout && fits_phone(viewport_rect)`, shorter side < 600 pt.
+  Off the phone nothing changes — the desktop keeps its chrome and its mouse.
+- Every touch behaviour is gated on `gestures_on(ctx)`, which `lib.rs` sets each frame from `mobile::active`.
+- The canvas keeps whatever room is left. Nothing on the phone permanently covers it.
+- A press held down does a double click's job (`held_or_double`); list rows take clicks only on a touch screen so a
+  swipe scrolls (`row_sense`).
+
+## 2. The framework's skeleton
+
+`craft::ui::shell::AppShell` is a slot layout: a body plus rects claimed at the four edges.
+
+| API | Phone use |
+| --- | --- |
+| `AppShell::new(WindowKey::main())` | the window (already used: `app/frame.rs:231`) |
+| `.title(slot, version, add)` | the phone **top bar**, as a custom slot: `Slot::new("phone-top").size(SlotSize::TitleBar)` |
+| `.top(slot, ..)` / `.bottom(slot, ..)` | extra bars: tool strip on the bottom edge, options row above it |
+| `.options_bar(visible, ..)` + `.options_place(OptionsBarPlace::new(true, false, None))` | the options row **docked at the bottom** — `show_in` moves the options slot to `PaneEdge::Bottom` when `place.bottom` is set |
+| `.status(..)` | off on the phone |
+| `.body(..)` | `canvas::document_area` / Home, unchanged |
+| `.page(shown, scope, version, add)` | the **menu sheet**: a full-window page that replaces slots and body, keeps `scope`'s keys, and runs dialogs over itself |
+| `.show(ui, app) -> AppShellOutput` | one pass; dialogs and toasts run over the slots |
+
+Sizing and reveals:
+
+- `SlotSize::{TitleBar, TabBar, StatusBar, OptionsBar, OptionsBarNarrow, RailWidth, Content}` resolve to theme sizes
+  (`size.bar.title`, `size.bar.options`, `size.rail.width`, …; ranges in `theme/src/sizes.rs`). `TitleBar` allows up
+  to 80 pt, `OptionsBar` 80 pt, `rail.button` 64 pt, so the phone's 44/48/56 pt bands fit them without new tokens.
+- `SlotSize::OptionsBarNarrow` already exists and the desktop already has a "narrow options bar" preference
+  (`workspace.narrow_options_bar()`, `panels/region_versions.rs:64`). The phone's compact options row is that slot.
+- `StyleCx`/`UiTokens` are per-theme; the phone's band heights are theme values, and `Services` never sees them.
+- `regions::layout` splits a claim from the **flow** (takes room) or from **cover** (leaves the body's rect alone, so
+  it overlays). Tool strip and options row take room; menu sheet, lasso bar, mouse bar and loupe cover.
+- Versions: every slot and the page take `Fn(&S) -> Option<u64>`; a slot whose version holds replays. The phone bars
+  that show app state (undo availability, toggle states, tool) need a version function, or `|_| None` to run always.
+
+**No IME, soft-keyboard, inset or safe-area API exists in craft** — checked by grep across all of craft-libs. The
+insets reach the app only as `egui::RawInput::safe_area_insets` (`apps/photocraft-android/src/shell.rs:399`). So the
+phone keeps (a) its own `Services::soft_keyboard` bridge, (b) the Android shell's inset conversion, and (c) its own
+keyboard band as a bottom slot.
+
+**`ShellCx::regions()` returns `ShellRegions { body, slots: Vec<(SlotKey, Rect)> }`** and `slot_visible(key)`. That
+replaces the `ctx.data` side channel `mobile::top_bar_rect` and gives the virtual mouse, the loupe and the sheet exact
+rects in the pass they were laid out.
+
+## 3. Old path → framework counterpart
+
+Re-checked this tree for each `crate::` path the README lists, and for the ones a naive compile would still miss.
+
+| Old | Counterpart |
+| --- | --- |
+| `mobile.rs` | **a new module** (working name `phone.rs` + `phone/`); `mobile.rs` stays unreferenced as the spec |
+| `menus::search_items` | `craft::ui::menu::{HelpEntry, SearchIndex, Synonyms, rank}`; this tree already builds both: `menus::bar::help_entries` and `dialogs/palette.rs` (`CommandPalette`) |
+| `panels::dock_body`, `dock::Group` | the panel bodies are `panels::registry::PANELS[i].body`; one group at a time is `sections::Panel::new(title).show(ui, body)` (header + scroll + footer), or `docking::DockGroup::new(anchor, Titles::from_content(..), active).show(ui, body)` when the dock tabs are wanted |
+| `lasso_ui::phone_bar` | `craft::ui::canvas_controls::TaskBar` (`at_edge`, `fixed`, `selection`, `more_rows`, `show(ui, area, body)`) — the framework's floating canvas bar |
+| `lasso_ui::pinched` | `ToolHost::cancel(ctx, canvas, &mut tool, CancelReason)` (`ui-canvas/canvas/tool_host.rs:869`) |
+| `canvas::{tool_event, strokes_live}` | not needed: the guard's "drop or end the stroke" is that same `ToolHost::cancel`, which needs no tool allow-list and synthesises no events |
+| `layer_row_ui::{recorded, renaming}` | `craft::layers::ui::panel::LayersEvent::rename(layer, text)` (the rows draw the editor; the app applies the event); rows and renames are the layers crate's |
+| `mask_thumbs_ui::recorded` | `craft::layers::ui::thumbs::LayerThumb::{pixels, mask, vector_mask, filter_mask}` |
+| `tool_memory::select` | unchanged (`crates/ui-egui/src/tool_memory.rs:39`); the call stays, only the path resolution that broke goes |
+| `cjk_fonts::add_to_all_families` | `craft::ui::fonts::UiFonts` builder (`app_face`, `app_scripts`, `craft_faces`, `prefer(script, family)`), already wired at `app/framework.rs:886` from `text/cjk_fonts.rs` |
+| `gpu_canvas` | `crate::gpu_canvas` is re-exported (`lib.rs:113`); only the module path in `virtual_mouse` changes |
+| `mobile::top_bar_rect` | `ShellCx::regions()` |
+| `theme::semibold` | still here (`theme.rs:1140`); craft's `text::TypeRole` for new code |
+| `direction::{is_rtl, direction_scope}` | `text/direction.rs:32,38`, re-exported as `crate::direction`; the shell already mirrors slots for RTL |
+| `phone_sheet_layout::*` | no counterpart and none needed: the sheet becomes a slot (`SlotSize::Content` measures its content) instead of a floating panel with a resize grip |
+| `swipe_cadence::*` | `scroll_extent` / `scroll_position` (`ui-contract/contract/body/scroll.rs`) plus the rail's own `Scroll::vertical()`; `ToolRail` already scrolls under an overlay bar (`bar_at_rest`) |
+| `donate_button::*` | plain egui over `buttons::IconButton`; `paint_heart`/`paint_three_color_ring` port as-is |
+
+## 4. What ports almost unchanged
+
+Android behaviour, not interface:
+
+- **`virtual_mouse`** — pointer model, tap/glide maths, loupe. Seams that change: the top-bar rect (from
+  `ShellRegions`) and the loupe's GPU capture (module path only).
+- **`virtual_input`** — keys, rows, `key_widths`, `typed_text`, Persian/English pages. It gains the IME rule worked out
+  in PR #36: `ime_last_requested_show: Option<bool>` (so the first request is not swallowed), a 250 ms idle grace
+  before treating "focus lost" as real, and a Java-side `keyboardRequestGeneration` counter so a delayed show cannot
+  outlive a newer hide.
+- **`touch_guard`** — the two-finger latch and `QUICK_SECS = 0.35`. Only its "drop or end" call changes.
+- `action_diagnostic_log`, `canvas/loupe_contrast`, `swipe_cadence` maths — untouched.
+
+`ToolRail`/`FlyoutButton` are worth reusing for the tool strip rather than hand-rolling it: `ToolRail::new(label,
+slots, current, last_used)` takes `Tracked<Vec<ToolSlot<T>>>`, `RailDensity::Dense` packs buttons tighter,
+`bar_at_rest()` keeps the scroll bar out of the way, `Footer` is a closure with the rail's `columns`, and the output
+reports `select`, `double_clicked`, `flyout`, `edit_toolbar`, `dropped`, `torn_off`, `last_used`. The app already
+builds the slots (`panels::tool_commands::ToolbarSlots::get/extras/remembered`), so the phone strip and the desktop
+toolbar show the same layout. A single-row phone strip is `show_rail` in a 56 pt bottom slot; the long-press flyout is
+`out.flyout` → `FlyoutButton`/`ToolbarDrawer` (or the rail's own `opens(Side)`).
+
+## 5. Gaps to close before the shell returns to the workspace
+
+1. `apps/photocraft-android/src/shell.rs` sets `custom_titlebar`, `integrated_titlebar`, `background_jobs` and
+   `phone_layout` on `PhotocraftApp`; **none of those fields exist in this tree**. It must move onto
+   `PhotocraftApp::setup_window` + `with_context` + `open_suite`, with a phone flag the new UI reads
+   (`app/prefs.rs:63,72,79`, `app.rs:43`).
+2. The phone modules' `mod` declarations go back into `lib.rs`, and `apps/photocraft-android` back into
+   `Cargo.toml` `members`, only when it compiles. The CI `apk` job's `if: false` is uncommented at the same time.
+3. Android-only translation rows (Virtual mouse, Magnifier, Virtual keyboard, Save Diagnostic Log, …) have no home in
+   `craft-i18n` yet; they belong with this work.
+4. The About window now renders through the framework, so re-check that contributors reach it
+   (`build.rs` → `contributors.json` → `people.toml`).
+
+## 6. Order of work
+
+Step 1 landed and compiles (`crates/ui-egui/src/phone.rs`, wired from `app/frame.rs`'s `ui_body` behind
+`PhotocraftApp::phone_layout`). The rest are still open, with what the port learned written beside them so the next step
+does not rediscover it.
+
+1. **Layout module — done.** The four bands over `AppShell`: the title slot holds the phone's top bar (menus, phone
+   settings, undo, redo, panels sheet), the options bar is docked at the bottom through
+   `OptionsBarPlace::new(true, false, None)`, a `bottom` slot under it holds the tool strip, and the body is the dock's
+   own `panel_docking::show`. The top bar is `TitleBar::show_titled` over `IconButton`s. It compiles and the CI job
+   `Check the UI crate` is green.
+   *Learned:* containers (`Dialog`, `Row`, `Panel`) need `craft::ui::contract::ShowContainer` in scope, not just `Show`;
+   `panels::toolbar::last_used` had to become `pub(crate)` for the strip to read the same remembered tools as the
+   desktop rail; a sheet opens and closes on `DialogOutput::closed` from the footer's Cancel button, since
+   `Dialog::new(..)` starts closed.
+2. **Tool strip — done.** `ToolRail` over `app.toolbar_slots`, drawn with `show_rail` and no footer: the same slots, the
+   same order, and the same remembered tool as the desktop palette, so a customized toolbar fits both.
+   *Learned:* `panels::toolbar::rail` is private and takes the slots itself, so the strip builds the rail from the same
+   three reads; `extras` is an `Arc<Tracked<…>>` and the rail takes it by reference.
+3. **Sheet — done for the dock.** One group of `SHEET_GROUPS` at a time, group icons on a `Row` above, each panel drawn
+   by `panel_docking::body` under a `sections::Panel` title.
+   *Learned:* the dialog's body may run twice (a costing run after the real one), so what the body draws is owned and
+   handed over once; anything the body answers lands in an `Rc<RefCell<…>>` the sheet reads after the pass.
+4. **Menu page — done for one level per page, over the model's menus.** The first page lists the menus; a later page the
+   level's items and submenus; Back returns a level. Every row runs its own command with its own parameters through
+   `PhotocraftApp::run`, and a refusal writes the status line.
+   *Learned:* the model's bar must be laid out for the phone's platform rather than filtered by hand —
+   `craft::menu::layout(&source, Target::Linux, &options)` drops the AppKit and Win32 rows and tidies the submenus they
+   empty; the pages read that laid-out bar, not `MenuModel::source()`. Still open: the search field, which reuses
+   `SearchIndex` + `rank`, and `menus::bar::help_entries` for Help.
+5. **Keyboard band — done for the drawing and the IME.** `virtual_input` is a module of the crate again and the app
+   carries its state; the keys take a bottom slot of their own under the tool strip, as tall as their content and shown
+   only while the keyboard is on, and `virtual_input::logic` runs with the frame (the system keyboard asked away from a
+   text field, the Persian face loaded once). The keyboard's script font goes through the new `cjk_fonts::add_face`,
+   which keeps the bytes and installs the font stack again so the face reaches every family.
+   *Learned:* the old `cjk_fonts::add_to_all_families` is gone; `SlotSize::Content` is the slot size that grows with
+   its content. Still open: the modal/floating copy of the keys over a dialog (`mobile.rs:2565`) and the panel's own
+   `covered` handling.
+6. **Virtual mouse and loupe — done for the state, the drawing and the capture.** `virtual_mouse` is a module again; the
+   pointer and the loupe draw over the picture, under the sheets; the document area brackets its canvas pass with
+   `begin_loupe_capture`/`finish_loupe_capture`, and the GPU picture records its first draw through
+   `record_loupe_gpu_for_paint`, so the loupe repaints that view at its own scale (a callback cannot be transformed like
+   a shape). `icons::paint` and `icons::cursor` draw the key and pointer glyphs through the framework's `paint_icon`.
+   *Learned:* `ViewParams` no longer carries `shadow`, `pixel_grid` or `offset`; `crate::gpu_canvas` still resolves
+   through the `lib.rs` re-export of `canvas::gpu_canvas`. Still open: `set_covered` while a dialog or a sheet is up,
+   the pointer's own floating buttons (`mobile.rs`'s `mouse_bar`), and the raw-input hook that queues the pointer's
+   events.
+7. **Touch layer — done.** `phone::touch_screen` and `phone::held_or_double` are the layer's two readings; the
+   customize-toolbar letter row takes a hold on a phone, where the second tap of a double click usually comes too late.
+   `phone::pinching` gives two fingers the picture: the tool's pass gets `PressState::IDLE` while they are down — the
+   lift's frame included, so a pinch's release is no click — and a second finger landing within `QUICK_SECS` cancels
+   the stroke it interrupted through `tool_changed`, the canvas tools' one cancel path. The pointer's own bar (right
+   click, precise pointer) floats at the picture's foot again, and the keys are drawn above a dialog's dimming.
+   There is no `row_sense` of our own: craft's list rows already sense `Sense::CLICK` alone and take `Sense::DRAG`
+   only on an explicit drag handle (`ui-widgets/src/list/row/show.rs:330`), and the text editor picks click-only on a
+   touch screen (`ui-contract/runtime/egui/text_edit.rs:448`).
+   *Learned:* `touch_guard.rs` and `swipe_cadence.rs` were fossils of the pre-craft tree — neither was a module, and
+   `touch_guard` named fields (`press_stroke`, `app.drag`, `lasso_ui::pinched`) that no longer exist, so its logic was
+   carried over rather than its code. The `ToolRail` decides its own double click inside the framework
+   (`double_clicked: bool` in `rails/flyout.rs:88`), so a hold cannot reach a rail slot without a change in craft.
+   The old sheet never paged by a swipe — the plan said it would, and `mobile.rs` has no such gesture — so there is
+   nothing to port there.
+8. **Donation button — done.** `donate_button.rs` is a module again and owns its own dialog too: the addresses, their
+   copy buttons and the copy's status moved out of `mobile.rs` into it, so the phone's top bar opens the same dialog the
+   old bar did and anything else can reach it without the old chrome.
+   *Learned:* the dialog read `mobile.rs`'s `is_set`/`set_flag`, `TOUCH`, `Services::copy_text` and `icons::button`,
+   none of which exist in this tree; it copies through `egui::Context::copy_text` and closes with the framework's
+   `IconButton`.
+9. **Shell back in the workspace** — rebase `shell.rs` (which sets `phone_layout = true` at `:66`), re-enable the APK
+   job (`if: false` today), then port the phone's own tests (`mobile::`, `virtual_input::`, `virtual_mouse::`, the touch
+   guards in `.github/workflows/android.yml`).
+
+### 6.9 The top bar: drawn by the layout, in a finger's squares
+
+The bar is the old `mobile.rs` bar's eight controls, in its order — the menus, phone settings, undo, redo, the virtual
+mouse, the magnifier, the virtual keyboard and the panels toggle — and the settings square opens the popup the old one
+opened (the system keyboard's switch, then the donation button; the Donate card is not a control in the bar, it is a
+row of that popup). The bar draws its own squares: a `TitleBar` from the frame was wrong twice over, because the frame
+puts a drag band over the header that takes a press before a button sees it, and because an `IconButton` measures
+itself by its glyph, which the theme caps at 32 pt — a bar of 22 pt buttons is a bar nothing can be tapped in.
+
+Each square is `FINGER` (44) points on `TOP_BAR` (48) of chrome: the whole square senses the press, the glyph sits
+inside it at 0.28 of the side, and a lit square (a sheet that is open, a mode that is on) carries the accent's wash.
+A narrow bar divides its width into eight, so 360 pt still gives each a finger.
+
+The sheet the panels square opens scrolls with egui's own scroll area and draws each panel's body under its name.
+Wrapping a body in `Panel` makes that body a scrolling one, and the Layers body is a collection, which craft refuses
+inside a body that scrolls along its rows (`items/hooks.rs:98`); the dialog's own scroll is off for the same reason.
+
+*Learned:* `IconButton` cannot be made a touch target from outside — its `measure` is exactly `cx.style.glyph.side` and
+an `ui.interact` square drawn over it still reports the glyph's side. The sensing square has to be the widget itself.
+`egui::Popup::menu(&response)` works off a response the layout built, so the settings popup needs no separate button.
+`AppSizes::parse_or_default` drops a whole `sizes.json` on one out-of-range value, which is why the 44 pt glyph this
+bar first asked for silently did nothing.
+
+### 6.10 Four reports from the phone, and what each one was
+
+*The bar's controls did nothing.* The bar was drawn in the shell's **title slot**, and the title slot is where the frame
+keeps the move band of the window: a press on a control could be taken by the move before the control saw it. The bar
+takes the shell's own top pane now (`Slot::new(BAR_SLOT).size(SlotSize::TitleBar)`), and a phone has no window to move.
+
+*The icons were far too big.* `bar_button` painted the glyph across 72 % of its square, so a 44 pt target carried a
+32 pt mark — the mark almost was the button. It is half the square now (`GLYPH_INSET = 0.25`): the old bar's 22 pt mark
+in its 44 pt target.
+
+*The tool strip could not be swiped.* It was a `ToolRail` with `show_rail`, which makes a **vertical** scrolling rail;
+on a 56 pt strip that scroll has nowhere to go and the rail runs off the window with no way to reach it. The strip is
+now one row of a dense rail inside egui's horizontal `ScrollArea`, with the offset kept by egui (`use_state`), so a
+16-tool toolbar on a 360 pt phone is reachable and a tap that does not move is still a tap.
+
+*The log never appeared in `Download/PhotoDroid/log`.* `diag::take_dirty` was read by nothing and
+`Services::queue_diagnostic_log` was called by nothing: the background writer existed, the log existed, and no frame
+ever asked for the write. So the log sat in memory until a panic or a manual *Save Diagnostic Log*.
+`app::diagnostic_log::save_if_due` now asks, at most every two seconds, and never while a strip is being dragged (the
+platform's write is synchronous and a stalled swipe reads as a broken strip). The queue is no longer a refusal either:
+`Worker::enqueue_latest` says whether the snapshot was taken or the writer is busy with one, because the log is a whole
+file and a newer snapshot always beats an older one.
+
+*Learned:* a shell slot's pane is not a title container — only the title slot carries the move band. `ScrollArea`'s
+`State::offset` is private; `ScrollArea` keeps its own offset and a host that wants to read it asks `use_state`.
+
+### 6.11 What the second round found: a swallowed menu, a rail that wraps, and a switch that was never there
+
+The strip-as-rail fix in 6.10 was wrong in a way only a device shows, and the reports were right.
+
+*The menu still never opened.* Not the button: the sheet. `.options_bar(!home, ..)`, the strip's `.visible(!home)` and
+`Sheet::Menu if !home` in the sheet dispatch made every one of them a document-screen thing, and a phone starts on Home
+(`general.auto_show_home_screen` defaults true). The Menu button toggled `app.ui.phone.sheet`, the frame set it, and no
+sheet was drawn, so the tap looked dead. The old `mobile.rs` chrome had no such gate — it stacked the strip, the
+options and the sheet whatever the canvas held. The three gates are gone, and `the_menu_opens_on_the_home_screen_too`
+opens no document, taps Menu, and asks for the sheet's title.
+
+*The strip still could not be swiped, and a rail inside it could never be.* `ToolRail` takes as many columns as the room
+it is shown in holds — that is what makes it a rail rather than a row. Shown inside the strip it folded 16 tools into
+columns that fit the window exactly, so `content_width - inner_width` was 0: nothing to scroll, and the test that
+dragged a finger across it read `max: 0.0`. Offering the rail an unbounded rect did not help either
+(`ui.scope_builder` with a 100 000 pt max rect; the rail still sized to the strip). The strip draws its own squares now,
+as the bar draws its own: one row, the row's own width, `ScrollArea` with `ScrollSource::NONE` cutting the end, and
+`StripScroll` moving the offset from the finger. A slot of several tools opens the rest on a hold.
+
+*And the log had nowhere to be turned on from.* `crash_report::debug_enabled` reads a marker file in a release build;
+the marker is written by `Services::set_debug_log`; the only caller was the old menu's Debug row, which called
+`menus::set_diagnostic_debug` — **a function that did not exist**. That row never compiled in the new layout because the
+new layout never drew it, so a release APK started with the log off and stayed off. `set_diagnostic_debug` exists now
+(turns the log on, hands the switch to the platform, says so in the log when it cannot be kept), and the menu sheet's
+first page carries it beside `Save Diagnostic Log`.
+
+*Learned:* a `!home` gate on a sheet's dispatch is a button that does nothing on the screen a phone boots into; a
+component that chooses its own layout by its room cannot be made into a scrolling row by giving it more room; and a
+release-build switch with no UI is a log that never exists.
+
+### 6.12 What the first log from a phone said
+
+The user ran the build and sent back two logs. They answered three of the four reports and found two more.
+
+*The menu opened onto two rows.* "از منوها فایلا و اینا نمیاد فقط دوتا گزینه مربوط به سیو کردن لاگ" — exactly the two
+rows the foot had just gained, and no File, Edit or anything else. The sheet's body ran twice in a pass (the framework
+says so itself: `ui-contract/src/contract/mod.rs`, "A body may run twice in a pass (the measuring run, then …)"), and
+the rows were handed over with `Option::take()`. The measuring run emptied the list; the drawing run drew the foot and
+nothing else. The lists are read by reference now.
+
+*The screen went flat grey when the keyboard opened.* Two finds, one cause. The service test that reads the picture's
+own room said the virtual keyboard took **0 pt** off it. The keys' slot is `SlotSize::Content`, so the shell measures
+what the keys' content reports — and the content was an `egui::Panel::bottom`, which reports the rect left over
+*after* its bar: zero in a slot that is exactly the bar's height. The shell kept a zero measure, drew the slot at
+nothing, and the panel's `Frame::fill(t.chrome)` painted the chrome colour over the picture and the sheet. The keys are
+a plain band of `PANEL_H` now. The log's insets line agrees: the IME's 994 px arrives in `applied`/`ime` while
+`stable`/`frame` stay at 64 px, which is a window that has not made room for anything.
+
+The keyboard also opened *for the menu*, 32 ms after the tap on Menu: `virtual_input::logic` decided with
+`ctx.egui_wants_keyboard_input()`, which is true whenever anything in the framework would take typing — a dialog asking
+for focus is enough. It decides with `text_edit_focused()` plus the app's own Type editor now, which is what the old
+layout's `mobile.rs` used.
+
+*And the log could not say which build made it.* The first line was `PhotoCraft 0.23.1 started`; every build between
+releases says that. It carries `build_info::short_sha` now, and `android.yml` sets `PHOTOCRAFT_BUILD_SHA` so the phone
+records the commit it was built from.
+
+*Learned:* a shell slot sized by its content measures the **response rect of its content**, so content that repaints
+inside a shrinking panel (or reports a leftover rect) measures zero and the slot is drawn at nothing while its frame
+still fills the window. A `SlotSize::Content` band reports the rect it drew in. And a log without a build id is a log
+about an unknown app.
+
+### 6.13 A finger that scrolls, a menu that comes back, and five icons that were not there
+
+The build from §6.12 ran on the phone. Three reports came back, and each one had a single cause.
+
+*"بعضی آیکون‌های نوار بالا نیست" — some icons of the top bar are absent.* Not a drawing problem and not a missing
+asset: the bar names its glyphs after the SVGs in `assets/icons/`, and `align-justify`, `undo-2` and
+`mouse-pointer-2` were in **no** icon set. `icons::paint` draws nothing for a name nothing registers, and logs nothing,
+so the bar drew five controls of eight and looked merely thin. The catalog's own spellings are `undo`, `redo` and
+`mouse_pointer_2`; the app's set now registers the three hyphenated names the bar asks for, and
+`every_glyph_the_phone_chrome_asks_for_is_drawn` fails if a name the chrome draws ever stops resolving. The same check
+found the dock sheet's Properties square: `SHEET_GROUPS` named `sliders-horizontal`, which is a file name, while the
+catalog calls that icon `adjustments`.
+
+*"منو دوباره باز نمی‌شود" — the menu never reopened.* A `Dialog` with no `open` binding keeps its state in its
+**opener's** slot (`contract/body/open.rs`, `open_now`), and the sheet's opener is the bar's Menu button. Closing the
+sheet — its Back button, or a press outside — wrote `closed` into that slot; the next pass read the slot again, and the
+bar's press had already been spent, so the sheet read itself open once more. The button then closed what looked
+closed: with the state stuck, Menu was a dead control. Both sheets bind `opened` to the app's own `PhoneLayout::sheet`
+now, so the bar is the only owner of that state and a close sticks.
+
+*"اسکرول کار نمی‌کند، خیلی جاهای دیگه هم نمی‌شد اسکرول کنی" — scrolling did not work, in many other places too.* The
+framework's scroll regions move with a wheel, a bar's thumb or track, the scroll strips and a drag in an edge band —
+and never with a finger dragged across their content (8.6: scrolling is scroll parts; `egui::ScrollArea`, the one thing
+with drag-to-scroll, is refused by the design lint). A phone sends no wheel at all, so every region the phone showed
+was frozen. The new `phone_scroll` reads a pass's events before egui does (`raw_input_hook`, after the virtual mouse)
+and turns a finger's drag over a region the chrome names as scrollable into the wheel those regions take: past an 8 pt
+slop the press ends off-screen — so a swipe does not also click the row it began on, and a drag that never leaves the
+slop is a tap and passes untouched — and every later step is the finger's own travel. The regions are the Home page's
+room (which is where the phone boots, and where the old screenshot's scrollbar was) and the whole room while a sheet
+is up. A document's canvas is deliberately not one: there a drag is the tool's, and the virtual mouse's.
+
+The two `ScrollArea`s the phone layout still used went with this, both of them against the contract:
+
+- the **tool strip** lays its row out past its own edge in a clipped child and moves the row by the finger's travel
+  (`strip_scroll_track`, which already existed for exactly this reason and was fighting egui's own drag); the travel
+  is counted from the squares, not measured from the child's `min_rect`;
+- the **dock sheet** scrolls no region at all. It had a vertical `Stack`, and the Layers tree is a collection: 16.3
+  refuses a collection shown in a body that scrolls along its rows, which the Panels check caught as a panic inside
+  `contract/items/hooks.rs`. A panel owns its own scroll; the finger over the sheet moves the panel under it.
+
+*Learned:* a name that resolves to nothing is invisible twice over — nothing is drawn and nothing is said, so a
+`has_icon` check per name the chrome draws is the only thing that catches it. A framework container's open state lives
+with its **opener**, not with the app, so an owner that keeps its own state must bind it. And on a touch screen with no
+wheel, "the region scrolls" and "a finger over it scrolls it" are two different sentences.
+
+Run `48695297489` is green in all five jobs (`PhotoDroid-apk`).
+
+## 6.14 The round that made the scroll work, the log real and the page look like the old one
+
+Three complaints, one build: *"هیچیو ثبت نمیکنه"* (the log records nothing), *"الآن اصلا اسکرول نمیشه کرد باز"* (scrolling
+still does not work at all), and a screenshot of the old README home page beside the new one.
+
+### 6.14.1 The log recorded nothing because it was off, and because no one wrote to it
+
+Two separate holes:
+
+1. **The switch.** `crash_report::debug_enabled` read a marker file a *release* build needed before it logged anything, and
+   the only way to write that marker was the Debug row in the phone's menu — one the user had never been told about. Every
+   APK from CI is a release build, so every APK logged nothing at all. The log is **on by default** now: the marker means
+   *off* (`debug-off`), `PHOTOCRAFT_DEBUG_LOG=0/1` still settles it, and an older install's `debug-enabled` file is simply
+   ignored. The menu keeps the switch (to turn it off) and the Save row (to hand the file over now).
+2. **The writers.** Twelve call sites wrote to `diag`, and those twelve were engine events (a decode, a stroke, a cache
+   key). Nothing in the interface. A report of "the button does nothing" therefore arrived with a log that had no button
+   in it. `crates/ui-egui/src/avatar.rs` is the missing half, one line per thing that happened:
+   - **input**: every touch press, move and key of the pass, with the point and *what it was over* (the top bar, the
+     tool strip, the picture, a sheet, a bar), the wheel's travel, and the swipe's own line when a gesture ends;
+   - **state**: a snapshot compared frame to frame — the tool, the sheet and its menu depth, the panels sheet's group, the
+     keyboard (its page, its language, its modifier holds), the virtual mouse and magnifier, the documents and the active
+     document's layer count, the status line, and the rects of the top bar, the picture's room and the tool strip. Only
+     the difference is written, so an idle frame costs nothing;
+   - **commands**: `menus::invoke` writes `command <id>: ran` or `command <id>: refused: <why>` for every menu row, key
+     chord and sheet row — the id is a registry name, never a path;
+   - **the frame**: a pass that took over 60 ms says so, with the fps and the commands run;
+   - **the bar's glyphs**: how many of the eight the pass drew, and a line per glyph whose name resolves to nothing.
+
+**What it must never write** (the user's own line: *"اطلاعات شخصی ثبت نشود"*): `diag::redact_name` turns any file name
+into its format — `/home/them/holiday/beach 2019.psd` and `beach 2019.psd` both become `a document (psd)`, a name with no
+extension `a document` — and the engine's four open/decode lines use it. No typed word, layer name, document name or
+colour is ever formatted into a line; ids and counts are.
+
+### 6.14.2 Why the swipe still scrolled nothing, after §6.13
+
+`phone_scroll` did run, and its wheel was made. The framework then **dropped it**: the wheel is delivered to the layer
+under the pointer (`overlay::layer_under` at `pointer.hover`, `wheel::begin` in `ui-contract/src/runtime/wheel.rs`), and
+the gesture's first step ended the press ten thousand points away (`off_screen()`), so `hover_pos()` was `None` and no
+taker was eligible. Every swipe was a wheel with no recipient.
+
+The press now ends **under the finger**: the pointer follows it (`PointerMoved(pos)` on the first step and on every
+later one), the release carries the finger's own place, and the wheel is delivered where the finger is. The slop is
+`9.0`, past egui's own `max_click_dist = 6.0`, so egui has already decided the press is a drag by the time the release
+comes and counts no click — a swipe still does not press the row it started on, and a drift of a couple of points on a
+44 pt button is still a tap.
+
+*Learned:* "the wheel was produced" and "the wheel reached a region" are different sentences, and only the second one is
+visible on the screen. The `avatar` log now writes both: the swipe's line (`a swipe of -0,-240 over the picture
+scrolls`) and, in the same pass, the wheel's own travel.
+
+### 6.14.3 The page, back to the old screenshot
+
+The old home page (`assets/screenshots/01.png`) and the new build differed in six places, all of them fixed here:
+
+| | old (README) | new build | now |
+|---|---|---|---|
+| the options row | docked at the **bottom**, above the strip | a second row **under the top bar** | bottom (`OptionsBarPlace::new(true, …)`) |
+| the foot's order | strip, options, picture | bar, options, picture | keys, strip, options (bottom slots claim the foot first) |
+| the page's head | `01  PhotoDroid` | `PhotoCraft` | `01` badge + `PhotoDroid` |
+| the buttons | `New file` / `Open...` | `New…` / `Open…` | `New file` / `Open...` |
+| the empty page | rounded, inset card + **Join us on Telegram** pill | flat full-width card, no pill | card + pill (`links::TELEGRAM`) |
+| the rail | the links under the content | a side rail with its own scroll | the links stacked under the page |
+
+The phone's Home is its own page now (`start_screen::phone_start_screen`), not the desktop `StartScreen`: the desktop
+page keeps its rail, its `PhotoCraft` title and its gallery, and the phone gets the old column. The page stands on the
+dock's surface, a page scroll region of its own is deliberately absent (a region inset in the body's region is exactly
+the case the wheel's split cannot place), and the `Home` row is gone from under the page it is: a row that goes where the
+reader already is does nothing.
+
+The top bar's glyphs are also drawn from the control's own left edge and sized to the control, not to the rect
+`allocate_exact_size` hands back: that rect is clamped to the cursor's room, which is how one bar's magnifier came out a
+few points late and wider than its square.
+
+Run `48834073225` is green in all five jobs (`PhotoDroid-apk`), on commit `9f513ba`: the UI crate checks, the
+phone's geometry tests, the engine tests, the Java-side policy tests, and the arm64 APK. The first attempt of that run
+failed on nothing of ours — Maven answered `429 Too Many Requests` for the Android Gradle plugin's own dependencies —
+and a re-run of the failed job built the APK.
+
+*Learned once more:* an interface crate with 2,700 lines of logging in it does not compile the first time. The four
+mistakes here were all the same shape: a helper the log calls that the module never grew (`diag_line`, `trail_id`,
+`carry`, `taken`), and a state a closure owned that the code below it read (`avatar_pass`). The `diag_line` one is worth
+keeping: `photocraft_doc::diag::note` takes a closure precisely so a line costs nothing when the log is off, and every
+caller in the interface now reaches it through **one** door in `lib.rs`.
+
+## 6.15 The swipe that never became a drag, and the page that was no scroll region
+
+A build (`48834073225`, commit `9f513ba`) went to a phone with two claims in its hands — that the log records everything,
+and that a swipe scrolls. The log it came back with was excellent and proved both claims false.
+
+### 6.15.1 What the log said
+
+109 gestures in six minutes, and **not one `a swipe` line**. Every drag wrote its presses and moves (`ui: 2 finger
+move(s) in this frame`), but the bridge's own line — which is written when a gesture becomes a scroll — never appeared.
+That is not a scroll that moved the wrong amount; it is a scroll that was never made.
+
+The cause is four lines of `fold`:
+
+```rust
+Event::Touch { phase: TouchPhase::Move, pos, .. } if drag.origin.is_some() => {
+    if drag.dragging { advance(...) } else { out.push(event) }
+}
+```
+
+`advance` is where the `SLOP` test lives, and `dragging` is what that test sets. The branch only called `advance` when
+`dragging` was **already** true — which it could never be, because nothing else ever set it. Every gesture sat armed at
+its origin and passed its moves straight through, so no wheel was ever built and the page never moved. A one-character
+inversion of the condition, and the whole feature was dead in a build whose tests were green:
+
+```rust
+// The move that passes the slop is what makes the press a scroll, so the armed gesture goes to `advance` too.
+Event::Touch { phase: TouchPhase::Move, pos, .. } if drag.origin.is_some() => advance(...),
+```
+
+**Why the tests did not catch it.** `phone_scroll`'s unit tests existed, tested exactly this, and **never ran**: the CI's
+phone job asked for `phone_layout_tests::` and nothing else, so the only tests of the swipe bridge were the ones nothing
+invoked. The job now runs `phone_scroll::` in the same step, with two `cargo test` calls and one log (`cargo test` takes
+one filter, and `--lib a:: b::` silently means `a::`). The new test walks a **slow** drag — eight moves of 3 pt, the way
+a thumb makes one — because every existing test moved 40 pt in a single pass and would have passed either way.
+
+### 6.15.2 The second reason it would still not have scrolled
+
+Fixing `advance` makes a wheel, and a wheel needs a **taker**. The framework splits the wheel among the takers
+registered in the *previous* pass, at the layer under the pointer. The phone's page was **not a scroll region at all** —
+§6.14 removed the `Stack::scroll` it had, on the argument that the body's own region would catch the drag. The body is
+not a scroll region either: it is a slot of the shell. So the page registered no taker, the wheel was split among
+nobody, and the page would have sat still however correctly the finger's travel became a wheel.
+
+The page is a real scroll region again — `Stack::fill().scroll(Scroll::vertical())` filling the body's room, with no
+padding, so the rect it registers is the rect the chrome records as scrollable and the two agree about where a swipe
+counts. §6.14's worry (a region inset inside the body's region is a case the wheel's split cannot place) was about a
+region *smaller* than the body; this one is the body.
+
+### 6.15.3 The log's own gaps, closed
+
+The three lines a report of "the scroll does not work" needs, and the log did not have:
+
+- **a gesture that ended without scrolling.** A press that armed and then lifted after crossing the screen used to be
+  silent. It now writes `a swipe of -0,-365 from 149,662 scrolled nothing` — the line that would have named §6.15.1 in
+  the first minute, without a build.
+- **the options row's rect.** A tap at `y = 662` was logged `over a bar` while the picture's room was `91…823`; nothing
+  in the file said which band that was. The row records its rect where it is drawn, the snapshot writes it beside the
+  top bar's, the picture's and the strip's, and the log names it: `over the options row`.
+- **what a swipe was over.** The line already says the travel; it now comes with its origin, so the region is named
+  rather than inferred from the numbers.
+
+Run `48860536502` is green in all five jobs, on commit `17c980c`: the `phone_scroll` tests run in CI from this build on,
+and they pass.
+
+*A pattern worth naming:* this is the third round in a row where the failing thing was not the design but a single
+condition that made the design unreachable — §6.13's off-screen release, §6.14's unregistered taker, and now a branch
+that could not be entered. The log has to say *what was attempted*, not only what happened, or the next one of these
+will be just as quiet.
+
+## 6.16 The bar above the tools scrolled the wrong way, and shed its own controls
+
+*"برای بالای سر tools بخشی هست که با سواپ تکون نمی‌خوره، بعضی چیزاش هی غیب می‌شه"* — there is a part above the tools that
+does not move with a swipe, and some of its things keep vanishing. The tool strip (lasso and the rest) swipes correctly.
+
+The build in the user's hands was the one with §6.15's fix in it, and the log says so: 801 swipe lines, and the picture
+moves on every one of them. Screenshots made the second complaint exact: the options row, between the picture and the
+tool strip, was drawn **half above its own slot** — its buttons' tops cut off, a stray strip of its background hanging
+below the slot, and a row of clipped controls under the strip. Three separate causes.
+
+### 6.16.1 A sideways region was handed the vertical part of a diagonal drag
+
+The options row is a craft `Bar`. A bar's body is `Scroll::horizontal().overlay()`: it lays its members out in a row and
+scrolls *sideways* when they do not fit. `phone_scroll` was not a region for it at all — it is a band, not the picture —
+so it never became a scroll; but the *whole room under a sheet* and the *page* were, and the row is neither. What the
+screenshots show is the row's own body being scrolled **down** inside the 56 pt slot the shell gives it: a bar's body
+scrolls on x, but its `ContainerProps` still carries both axes, and a wheel was delivered to it with a **vertical**
+delta. The row moved up by 40 pt, its slot clipped it, and the row's controls sat above the slot's top edge — out of the
+band, out of reach, and looking "vanished" when the next frame clipped a different sliver.
+
+**The fix is that a region carries the axis it scrolls on.** `phone_scroll::Region` is now a rect plus `horizontal` /
+`vertical`, `Region::down` for a page or a sheet's column and `Region::across` for a bar. A swipe's travel — and the slop
+that decides whether a press is a swipe at all — is measured **on the region's own axis**: a finger dragged diagonally
+across the options row moves it sideways by the sideways part and not one point up. The row is now recorded as a region
+(`Region::across(phone::options_rect(ctx))`), so it also gained what it never had: it scrolls under a finger, which is
+what the user asked for first.
+
+*Learned:* one wheel delta for every region is a lie about half of them. The old layout had two strip scrollers that
+tracked their own drags for exactly this reason (`mobile.rs`'s `begin_strip_scroll` had a `horizontal` and a `vertical`
+mode), and moving to the framework's regions lost the distinction.
+
+### 6.16.2 A sheet was drawn over the bands
+
+The panels sheet in the screenshot covers the options row and the strip: its frame runs past the foot of the picture and
+its own foot — Close, and the dock's Channels and Paths rows — is painted on top of the bar. The sheet is drawn after
+the shell *in the window's flow*, so its frame took the window's room to the bottom of the screen. It now stands in the
+room the body recorded (the picture's room, the same rect a sheet's swipe scrolls), in a child `Ui` with that max rect
+and that clip. The bands below it are the screen's furniture again, and the sheet's own Close is reachable.
+
+### 6.16.3 What the log can now say about it
+
+- a swipe that ends without scrolling names the axis of the region it began in:
+  `a swipe of -3,-120 from 200,790 scrolled nothing (a region that scrolls sideways)` — which is the sentence that would
+  have named §6.16.1 in one line;
+- the options row's rect is in the snapshot beside the bar's, the picture's and the strip's (§6.15.3), so a band that
+  moves inside its slot is a line in the file.
+
+*A fourth round, a fourth single cause:* the design was right, the wheel was right, the layer was right, and the last
+thing left — which axis a region spends a finger's travel on — was never written down.
+
+Run `48870991962` is green in all five jobs, on commit `bc68191`: the phone's geometry and the swipe bridge's own tests
+(the axis test among them), the UI crate, the Java-side policy tests, and the arm64 APK.

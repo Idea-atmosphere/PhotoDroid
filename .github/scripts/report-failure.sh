@@ -15,10 +15,28 @@ escape() {
   sed -e 's/%/%25/g' -e 's/\r/%0D/g' | awk '{ print; print "%0A" }' | tr -d '\n'
 }
 
-errors=$(grep -E "(^|: )error(\[|:)" "$log" | head -n 25 | escape | head -c 3500)
-if [ -n "$errors" ]; then
+# Cargo colours its lines unless CARGO_TERM_COLOR says otherwise, and the escapes break both the
+# patterns below and the annotation; drop them first.
+strip_ansi() {
+  sed -e 's/\x1b\[[0-9;]*[a-zA-Z]//g'
+}
+
+# Each error with the location line under it (`  --> file:line`), so one round trip names every
+# error and where it is. Lines that are not an error or a location are dropped.
+errors=$(strip_ansi < "$log" | awk '
+  /(^|: )error(\[|:)/ { print; want = 1; next }
+  want && /--> / { print; want = 0; next }
+  { want = 0 }
+' "$log" | head -n 60 | escape | head -c 6000)
+# A failing test says more than cargo's summary line does (`error: test failed, to rerun pass …`), so the
+# tests are read first: their names and the panic's own words, which is what a reader needs.
+if grep -qE "^test .* FAILED|panicked at" <(strip_ansi < "$log"); then
+  message=$(strip_ansi < "$log" | grep -E "^test .* FAILED|^---- |panicked at|assertion|^  left|^ right|^test result" | head -n 40 | escape | head -c 3500)
+elif [ -n "$errors" ]; then
   message=$errors
 else
-  message=$(tail -n 40 "$log" | escape | head -c 3500)
+  # No `error` line: a link failure, a missing tool, a warning that says why. The end of the log is
+  # where that lives, and `head -c` would keep its beginning, so take the tail's last characters.
+  message=$(strip_ansi < "$log" | tail -n 60 | escape | tail -c 3500)
 fi
 echo "::error title=${title}::${message}"
