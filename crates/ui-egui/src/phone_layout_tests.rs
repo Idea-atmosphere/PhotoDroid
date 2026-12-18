@@ -668,26 +668,18 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     // wherever it starts.
     let mut h = harness(app_on(200, 200), UPRIGHT);
     frames(&mut h, 4);
-    // Zoom the picture past the room first: a picture fitted to the room leaves the view nowhere to pan — the clamp
-    // holds it — and a drag that asks for travel the view does not have is no proof of the drag's route.
+    // The picture at 200 percent: fit to the room's width it leaves the view almost no travel sideways, and a drag
+    // that asks for travel the view does not have is no proof of the drag's route.
     let index = h.state().session.active_index().expect("the app holds its document open");
-    h.state_mut().ui.views[index].zoom = 4.0;
+    h.state_mut().ui.views[index].zoom = 2.0;
     h.state_mut().ui.views[index].clear_pending();
     frames(&mut h, 2);
-    let room = phone::body_rect(&h.ctx).expect("the body records its room");
-    let image = h.state().last_canvas_rect;
-    // A point on the backdrop: inside the picture's room, off the document's picture. The picture is fit to the
-    // room's width, so the backdrop is above and below it first, and the rulers take the room's top and left edges.
-    let candidates = [
-        egui::pos2(room.center().x, room.bottom() - 8.0),
-        egui::pos2(room.center().x, room.top() + 8.0),
-        egui::pos2(room.right() - 8.0, room.center().y),
-        egui::pos2(room.left() + 8.0, room.center().y),
-    ];
-    let at = *candidates
-        .iter()
-        .find(|p| room.contains(**p) && !image.contains(**p))
-        .unwrap_or_else(|| panic!("the room has backdrop around the 200 x 200 picture: room {room:?} around {image:?}"));
+    let canvas = h.state().last_canvas_rect;
+    let image = egui::Rect::from_center_size(canvas.center(), egui::vec2(400.0, 400.0));
+    // A point on the backdrop: inside the canvas's own rect, off the picture, and away from the rulers the canvas
+    // draws along its top and left edges — the picture is fit to the canvas's width, so the space is above and below.
+    let at = egui::pos2(canvas.center().x, canvas.bottom() - 16.0);
+    assert!(canvas.contains(at) && !image.contains(at), "the test's point is on the backdrop: {at:?} in canvas {canvas:?} around picture {image:?}");
     let before = h.state().ui.views[index].center;
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -695,14 +687,14 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     h.step();
     let held = h.state().canvas_tools.momentary.held().is_some();
     let armed = crate::canvas::tools::backdrop_finger(h.state(), &h.ctx);
-    println!("---- §6.18 the backdrop probe: a momentary tool held {held}, backdrop finger {armed}, at {at:?} in room {room:?}");
+    println!("---- §6.18 the backdrop probe: a momentary tool held {held}, backdrop finger {armed}, at {at:?} in canvas {canvas:?}");
     for i in 1..=4 {
-        let here = at + egui::vec2(25.0 * i as f32, 0.0);
+        let here = at + egui::vec2(0.0, 25.0 * i as f32);
         h.input_mut().events.extend([touch(egui::TouchPhase::Move, here), egui::Event::PointerMoved(here)]);
         h.step();
         println!("---- §6.18 the backdrop probe step {i}: center {:?}", h.state().ui.views[index].center);
     }
-    let end = at + egui::vec2(100.0, 0.0);
+    let end = at + egui::vec2(0.0, 100.0);
     h.input_mut().events.extend([touch(egui::TouchPhase::End, end), press(end, false)]);
     h.step();
     let after = h.state().ui.views[index].center;
@@ -710,6 +702,27 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     assert!(
         moved > 5.0,
         "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?}; momentary held {held}, backdrop finger {armed})"
+    );
+}
+
+#[test]
+fn a_finger_drag_across_the_dock_panels_scrolls_them() {
+    // The first hands-on run's log (§6.18): two fingers dragged across the dock's panel columns and one along the
+    // tool rail moved nothing — "nothing happens when I tap and drag some buttons". The panels' bodies scroll
+    // themselves; the bridge simply never handed those drags to them, while the same bodies inside a sheet scrolled.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    let room = phone::body_rect(&h.ctx).expect("the body records its room");
+    let canvas = h.state().last_canvas_rect;
+    // A press beside the canvas: in the room, off the canvas's own rect — the dock's column of panels.
+    let at = egui::pos2(room.right() - 12.0, room.center().y);
+    assert!(room.contains(at) && !canvas.contains(at), "the test's point is beside the canvas: {at:?} in room {room:?} around canvas {canvas:?}");
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(7), phase, pos, force: None };
+    let events = vec![touch(egui::TouchPhase::Start, at), touch(egui::TouchPhase::Move, at + egui::vec2(0.0, -30.0))];
+    let out = crate::phone_scroll::fold_recorded(&h.ctx, events);
+    assert!(
+        out.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })),
+        "a finger's drag across the dock's panels becomes the wheel that scrolls them (§6.18): the bridge sent {out:?}"
     );
 }
 

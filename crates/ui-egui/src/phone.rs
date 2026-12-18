@@ -369,16 +369,22 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             }
             // A sheet's column takes both axes (§6.17): the panels scroll up and down and their rows sideways when
             // they run past the room. The wheel's split hands each axis to its own taker, so both may be sent. The page
-            // behind no sheet is vertical only, and a document's canvas is none of these.
-            let scrollable = if sheet != Sheet::Closed {
-                Some(crate::phone_scroll::Region::both(room_rect(ui.ctx()).unwrap_or(ui.max_rect())))
+            // behind no sheet is vertical only, and a document's canvas is none of these. With a document docked the
+            // dock's own columns beside the canvas take both axes: the first hands-on run's log (§6.18) had a finger
+            // dragged across the panels move nothing, while the sheet's same panel bodies scrolled — the bridge never
+            // handed those drags to them. The canvas between the strips keeps its drags; they are the tool's.
+            if sheet != Sheet::Closed {
+                regions.push(crate::phone_scroll::Region::both(room_rect(ui.ctx()).unwrap_or(ui.max_rect())));
             } else if home {
-                Some(crate::phone_scroll::Region::down(ui.max_rect()))
-            } else {
-                None
-            };
-            if let Some(region) = scrollable {
-                regions.push(region);
+                regions.push(crate::phone_scroll::Region::down(ui.max_rect()));
+            } else if let Some(room) = room_rect(ui.ctx()) {
+                let canvas = app.last_canvas_rect;
+                if canvas.left() - room.left() > 8.0 {
+                    regions.push(crate::phone_scroll::Region::both(egui::Rect::from_min_max(room.min, egui::pos2(canvas.left(), room.max.y))));
+                }
+                if room.right() - canvas.right() > 8.0 {
+                    regions.push(crate::phone_scroll::Region::both(egui::Rect::from_min_max(egui::pos2(canvas.right(), room.min.y), room.max)));
+                }
             }
             crate::phone_scroll::record(ui.ctx(), regions);
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.

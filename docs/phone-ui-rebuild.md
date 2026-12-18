@@ -681,13 +681,21 @@ content-sized and scrollable. It returns when a landscape phone asks for the des
 The user's diagnostic log of a real session — build `f2b3be4`, a 406 pt screen — is the design's best evidence, and it
 found four things the tests could not:
 
-- **A finger on the canvas's backdrop moved nothing.** Drag after drag across the empty space around the document
-  logged `1 finger move(s)` with no scroll, no pan and no tool under them: a press there reaches the tool (the canvas
-  delivers every press away from its controls to the active tool), and no tool has anything to act on off the picture.
-  Now the Hand stands in for the selected tool while a finger is down on the backdrop — the same stand-in a held Space
-  takes — so the drag pans the picture and a second finger's pinch drops that stroke as it drops any other
-  (`touch_guard`). `a_finger_on_the_canvas_backdrop_drags_the_picture` pins it. The picture itself stays the tool's:
-  a drag on the image with the Move tool is the layer's.
+- **"Nothing happens when I tap and drag some buttons."** Three drags that crossed the screen logged `1 finger
+  move(s)` with no scroll under them: 40 s (254, 489) → (339, 112), 49.6 s (14, 531) → (38, 378) and 62 s
+  (327, 630) → (369, 471). Each began on a band the log calls "a bar" — the classifier's word for anything that is
+  not the top bar, the strip, the options row, a sheet or the canvas: here the dock's column of panels on the right
+  (twice) and the tool rail on the left. The panels' bodies scroll themselves — the same bodies scrolled all through
+  the run inside the Panels sheet — but the phone's drag bridge hands a finger's drag only to the regions the pass
+  recorded, and a docked document recorded none beside the canvas. The columns' sides are now the recorded regions,
+  both axes like the sheet's own column (§6.16, §6.17), and
+  `a_finger_drag_across_the_dock_panels_scrolls_them` pins it. The same silence covers a finger dragged across the
+  canvas's empty backdrop — the pasteboard around the picture, a press that reaches the tool where no tool has
+  anything to act on off the picture. Now the Hand stands in for the selected tool while a finger is down on the
+  backdrop — the same stand-in a held Space takes — so the drag pans the picture and a second finger's pinch drops
+  that stroke as it drops any other (`touch_guard`). `a_finger_on_the_canvas_backdrop_drags_the_picture` pins it.
+  The picture itself stays the tool's: a drag on the image with the Move tool is the layer's. (A fourth drag —
+  50.5 s (55, 384) → (76, 299) — began on the picture and the brush it held drew there: that one was working.)
 - **The system keyboard opened over the Panels sheet** the moment it appeared (the picture shrank to half the screen),
   twice in the run. A dialog's default focus is its first editable field (`FocusPolicy::DIALOG`, `Initial::FirstField`)
   and that focus is what asked Android for the keyboard — the same bug the menu sheet had under the older trigger. The

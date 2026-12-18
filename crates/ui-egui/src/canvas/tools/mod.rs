@@ -718,6 +718,22 @@ fn with_rig<R>(
     result
 }
 
+/// The document's picture on the canvas's room: the canvas's centre shows the view's centre, so the picture is the
+/// document's size at the zoom about it. (`last_canvas_rect`, the panel's document area, is the whole canvas with the
+/// backdrop inside it; the log's word "the picture" for it was read too literally at first.) A turned picture errs
+/// toward the picture: its bounding box is what the question uses.
+fn picture_rect(app: &PhotocraftApp) -> Option<egui::Rect> {
+    let idx = app.session.active_index()?;
+    let view = app.ui.views.get(idx)?;
+    if view.doc_size == [0, 0] {
+        return None;
+    }
+    let size = egui::vec2(view.doc_size[0] as f32, view.doc_size[1] as f32) * view.zoom;
+    let (s, c) = view.rotation.to_radians().sin_cos();
+    let size = egui::vec2(size.x * c.abs() + size.y * s.abs(), size.x * s.abs() + size.y * c.abs());
+    Some(egui::Rect::from_center_size(app.last_canvas_rect.center(), size))
+}
+
 /// Is a one-finger press down on the phone's canvas backdrop: the press began inside the picture's room and not on the
 /// document's picture (nor a window floating over it) — the empty space around the image. The sheet takes the room for
 /// itself while it is up, so a press there is the sheet's and not the backdrop's. What the context is asked is asked
@@ -728,7 +744,7 @@ pub(crate) fn backdrop_finger(app: &PhotocraftApp, ctx: &egui::Context) -> bool 
     }
     let room = crate::phone::body_rect(ctx);
     let down = ctx.input(|i| i.pointer.primary_down().then(|| i.pointer.press_origin()).flatten());
-    down.is_some_and(|at| room.is_some_and(|room| room.contains(at)) && !crate::phone::screen_is_canvas(app, at))
+    down.is_some_and(|at| room.is_some_and(|room| room.contains(at)) && !picture_rect(app).is_some_and(|pic| pic.contains(at)))
 }
 
 /// Runs the tool host for the canvas `host` on the canvas's tool input `out`, in the canvas's body after its controls
