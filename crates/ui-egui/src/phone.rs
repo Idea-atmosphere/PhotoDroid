@@ -820,13 +820,13 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
-/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, over the viewport the
-/// dialog's cap is taken in — the old design's rule that a dialog never runs off the screen (§6.18). Measured per
-/// pass, so the rule is exact at every width the phone turns to.
+/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, over the room the
+/// dialog's cap is taken in (the room is the whole window on a phone, the same rect the safe rect the framework caps
+/// against is) — the old design's rule that a dialog never runs off the screen (§6.18). Measured per pass, so the rule
+/// is exact at every width the phone turns to.
 fn margin_share(ui: &egui::Ui) -> f32 {
-    let room_w = ui.max_rect().width();
-    let viewport_w = ui.ctx().screen_rect().width().max(1.0);
-    ((room_w - 48.0) / viewport_w).clamp(0.1, 1.0)
+    let room_w = ui.max_rect().width().max(1.0);
+    ((room_w - 48.0) / room_w).clamp(0.1, 1.0)
 }
 
 /// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
