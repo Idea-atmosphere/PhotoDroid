@@ -820,14 +820,15 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
-/// The share of the viewport a sheet's dialog may take: the screen less a 24 pt margin each side — the old design's
-/// rule that a dialog never runs off the screen (§6.18). The screen is the rect the framework caps against (`safe_rect`
-/// builds it from the window's inner rect, else the content), and the share is measured per pass, so the rule is exact
-/// at every width the phone turns to.
-fn margin_share(ui: &egui::Ui) -> f32 {
-    let screen = ui.ctx().input(|i| i.viewport().inner_rect).unwrap_or_else(|| ui.ctx().content_rect());
-    let screen_w = screen.width().max(1.0);
-    ((screen_w - 48.0) / screen_w).clamp(0.1, 1.0)
+/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, on both axes — the old
+/// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
+/// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
+/// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
+fn margin_share(ui: &egui::Ui) -> ViewportShare {
+    let room = ui.max_rect();
+    let room_w = room.width().max(1.0);
+    let room_h = room.height().max(1.0);
+    ViewportShare::new(((room_w - 48.0) / room_w).clamp(0.1, 1.0), ((room_h - 48.0) / room_h).clamp(0.1, 1.0))
 }
 
 /// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
@@ -849,7 +850,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .title_icon(IconId::new(icon))
         // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
         // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(ViewportShare::new(share, 0.9))).body_scroll(false))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)).body_scroll(false))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
@@ -914,7 +915,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let share = margin_share(ui);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(ViewportShare::new(share, 0.9))))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {

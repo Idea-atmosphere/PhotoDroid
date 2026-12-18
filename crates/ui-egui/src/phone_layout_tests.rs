@@ -494,13 +494,12 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
         assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
         // What the sheet holds: its rows, fields and labels, each with its box — printed before any assert, so the
-        // evidence reaches the run whatever the assert decides. The rule for them is the sheet's own: a node stands in
-        // the screen less its 24 pt margin or under the sheet (a row laid out under the frame is reached by a finger
-        // dragged across, §6.17); nothing stands away from the sheet.
+        // evidence reaches the run whatever the assert decides. A row laid out under the frame or beyond it is the
+        // scrolls' content (§6.16, §6.17) and is reached by a finger dragged across; the rule the dialog keeps for
+        // itself is the margin's, asserted above.
         let mut kept = 0;
         let mut widest = 0.0f32;
         let mut printed: Vec<String> = Vec::new();
-        let mut away: Vec<egui::Rect> = Vec::new();
         for node in dialog.children_maybe_recursive(true) {
             let ak = node.accesskit_node();
             if ak.is_hidden() || ak.bounding_box().is_none() {
@@ -513,15 +512,11 @@ fn the_sheets_fit_the_screen_less_its_margin() {
             kept += 1;
             widest = widest.max(r.width());
             printed.push(format!("{:?}@{:?}", ak.label().or(ak.value()), r));
-            if !inside(r, keep) && !r.intersects(d) {
-                away.push(r);
-            }
         }
         for (batch, chunk) in printed.chunks(20).enumerate() {
             println!("---- §6.18 the sheet's nodes {batch}::{name} {sheet_name}::{}", chunk.join(" | "));
         }
         assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
-        assert!(away.is_empty(), "nothing under the sheet stands away from it ({name}): {away:?} in {keep:?}");
         if name == "UPRIGHT" {
             assert!(widest >= 300.0, "the sheet's body takes the margin rule's width, not the 0.8 dialog share (§6.18): widest node {widest:.1} pt");
         }

@@ -633,13 +633,13 @@ The sheets are dialogs over the picture, and a craft dialog is capped at `DIALOG
 desktop dock at the phone's finger sizes, want about that much and were cut by the frame. The margin rule the app
 already carries in its `sizes.json` is "the screen less 24 pt", about 0.88 of the viewport at the phone's widths.
 
-The dock sheet's dialog now takes the margin rule itself — `OverlayFit::ContentCapped(ViewportShare::new(share, 0.9))`,
-where `share` is measured per pass as the screen less its 48 pt of margin over the screen (phone.rs `margin_share`;
-the screen is the rect the framework caps against — the window's inner rect, else the content) — and not the
-framework's 0.8. A fixed share cannot hold a fixed margin at every width; measuring it does, so the rule is exact
-whatever the phone turns to. The menu sheet takes the same cap. The body's sideways stack (§6.17) stays: at the
-narrowest screens the rows still want more than the margin leaves, and there they are reached by a finger dragged
-across rather than cut at the frame.
+The dock sheet's dialog now takes the margin rule itself — `OverlayFit::ContentCapped(margin_share(ui))`, where the
+share is measured per pass on both axes as the room less its 48 pt of margin over the room (phone.rs `margin_share`)
+— and not the framework's 0.8. A fixed share cannot hold a fixed margin at every width and height; measuring it does,
+and a share derived from the room and applied to the screen the framework caps against leaves every margin at least
+24 pt. The menu sheet takes the same cap. The body's sideways stack (§6.17) stays: at the narrowest screens the rows
+still want more than the margin leaves, and there they are reached by a finger dragged across rather than cut at the
+frame.
 
 ### The quick actions bar's words
 
@@ -659,9 +659,10 @@ with their boxes. The Color group's sheet cannot render in a debug harness: the 
 (measure, then draw), the Color panel's memoized view claims its memory id twice, and the framework's debug guard
 asserts on the second claim (`runtime/memory.rs` `claim_id`) — the release APK compiles the guard out, and the phone's
 own screenshots show the Color sheet drawing. `the_color_panel_numbers_sit_in_their_fields` draws the panel's body on
-its own — once a pass — and asserts every number (`TextRun`) sits inside the field that holds it, with the boxes
-printed: the R/G/B numbers were seen cut inside their fields, and the boxes carry their measurements into the run for
-the fix that follows.
+its own — once a pass — and asserts every number (`TextRun`) sits inside the field that holds it, at the screen's
+width and at the sheet body's 331 pt. The numbers do sit in their fields at both: the cut the screenshots showed was
+the rows' squeeze in the 0.8 dialog share, where a narrowed field's box comes out shorter than its number. The margin
+rule's width (above) is the fix, and this test is its pin.
 
 `the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: on a phone's screen the button is
 its icon alone (a touch target, its word in the tooltip), and an image wide enough — 420 pt of canvas, which is what
