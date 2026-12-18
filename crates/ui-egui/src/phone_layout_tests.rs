@@ -58,9 +58,15 @@ fn a_window_at_the_phone_limit_still_gets_the_phone_layout() {
 /// The app as the Android shell hands it to the framework: one app, the phone flag set, a document open, and its own
 /// context (which is where the fonts are bound).
 fn app() -> Box<crate::PhotocraftApp> {
+    app_on(64, 64)
+}
+
+/// The same app with a `width` x `height` document — the quick actions bar is as wide as the image it stands under,
+/// so its two forms are asked for on two documents (§6.18).
+fn app_on(width: u32, height: u32) -> Box<crate::PhotocraftApp> {
     let mut app = crate::PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
     app.phone_layout = true;
-    app.run("file.new", json!({"width": 64, "height": 64})).unwrap();
+    app.run("file.new", json!({"width": width, "height": height})).unwrap();
     // The root the bands and the buttons take their sizes from. An app gets it from its window's frame; a test sets it
     // itself, with the app's own size overrides (`app::SIZES`), which is the same root `frame_input` builds.
     let ctx = app.ctx().clone();
@@ -488,11 +494,14 @@ fn the_sheets_fit_the_screen_less_its_margin() {
             let d = dialog.rect();
             println!("::notice title=§6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
             assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
-            // Every node under the dialog — the rows and the fields — keeps inside the same margin. At the upright
-            // screen the nodes print in batches: what the access kit names, with each box.
+            // What the sheet holds: its rows, fields and labels, each with its box — collected and printed before any
+            // assert, so the evidence reaches the run whatever the assert decides. The rule for them is the sheet's
+            // own: a node stands in the screen less its 24 pt margin or under the sheet (a row laid out under the
+            // frame is reached by a finger dragged across, §6.17); nothing stands away from the sheet.
             let mut kept = 0;
             let mut widest = 0.0f32;
             let mut printed: Vec<String> = Vec::new();
+            let mut away: Vec<egui::Rect> = Vec::new();
             for node in dialog.children_maybe_recursive(true) {
                 let ak = node.accesskit_node();
                 if ak.is_hidden() || ak.bounding_box().is_none() {
@@ -502,17 +511,18 @@ fn the_sheets_fit_the_screen_less_its_margin() {
                 if r.width() <= 0.0 || r.height() <= 0.0 {
                     continue;
                 }
-                assert!(inside(r, keep), "every node under the dialog stays in the screen less its 24 pt margin ({name}): {r:?} in {keep:?}");
                 kept += 1;
                 widest = widest.max(r.width());
-                if name == "UPRIGHT" {
-                    printed.push(format!("{:?} role={:?} value={:?} at {r:?}", ak.label(), ak.role(), ak.value()));
+                printed.push(format!("{:?} role={:?} value={:?} at {r:?}", ak.label(), ak.role(), ak.value()));
+                if !inside(r, keep) && !r.intersects(d) {
+                    away.push(r);
                 }
             }
-            assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
             for (batch, chunk) in printed.chunks(5).enumerate() {
                 println!("::notice title=§6.18 the sheet's nodes {batch}::{name} {sheet_name}::{}", chunk.join(" | "));
             }
+            assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
+            assert!(away.is_empty(), "nothing under the sheet stands away from it ({name}): {away:?} in {keep:?}");
             if name == "UPRIGHT" {
                 assert!(widest >= 300.0, "the sheet's body takes the margin rule's width, not the 0.8 dialog share (§6.18): widest node {widest:.1} pt");
             }
@@ -523,9 +533,9 @@ fn the_sheets_fit_the_screen_less_its_margin() {
 #[test]
 fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
     // The bug this pins: on a phone's screen the bar's text button was cut to "Remove b…" (§6.18). The row of five
-    // controls at the finger's size wants about 440 points for the words; on a phone's screen the button is its icon
-    // with the same label and tooltip — a button whose word is cut is worse than a button that is its icon. A window
-    // wide enough to hold the row whole keeps the words.
+    // controls at the finger's size wants about 400 points for the words; on a phone's screen the button is its icon
+    // with the same label and tooltip — a button whose word is cut is worse than a button that is its icon. An image
+    // wide enough to hold the row whole keeps the words: the bar is as wide as the image it stands under.
     use egui_kittest::kittest::{NodeT, Queryable};
     for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW)] {
         let mut h = harness(app(), size);
@@ -538,7 +548,9 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
         println!("::notice title=§6.18 the quick actions bar::{name} Remove background {icon:?}");
         assert!(icon.width() <= 66.0, "on a phone, Remove background is its icon alone ({name}, §6.18): {:.1} pt wide", icon.width());
     }
-    let mut h = harness(app(), vec2(560.0, 800.0));
+    // The wide window carries a wide document — the bar is as wide as the image it stands under, so the words come
+    // back where a wide image gives them room.
+    let mut h = harness(app_on(500, 300), vec2(560.0, 800.0));
     h.state_mut().ui.panels.context_task_bar = true;
     frames(&mut h, 4);
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();

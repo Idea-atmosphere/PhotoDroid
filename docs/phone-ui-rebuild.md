@@ -645,11 +645,11 @@ across rather than cut at the frame.
 
 The contextual task bar below the picture carries five controls, and its first is a text button: "Remove background".
 On a narrow screen the row could not show the word and cut it to "Remove b…" — the ellipsis is the row doing its job
-(narrow elidable text first) but a button whose word is cut is worse than a button that is its icon. Where the canvas
-area is under 400 pt (the row wants about that for the words at the finger's size), the text buttons — "Remove
-background" and the empty layer's "Add from device" — show as their icon alone, with the same label and the same
-tooltip. The choice follows the area's width, which every layout pass sees alike, so no pass draws another button than
-the rest.
+(narrow elidable text first) but a button whose word is cut is worse than a button that is its icon. The bar is as wide
+as the image it stands under; where that width is under 420 pt (the row wants about 400 for the words at the finger's
+size), the text buttons — "Remove background" and the empty layer's "Add from device" — show as their icon alone, with
+the same label and the same tooltip. The choice follows the image's width, which every layout pass sees alike, so no
+pass draws another button than the rest.
 
 ### The tests
 
@@ -659,9 +659,9 @@ rows' and the color fields' boxes print as notices: the R/G/B numbers were seen 
 screenshots, and the fields' boxes now carry their measurements into the run for the fix that follows.
 
 `the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: on a phone's screen the button is
-its icon alone (a touch target, its word in the tooltip), and a window wide enough for the row — 420 pt of canvas —
-keeps the whole word (145 pt of label or more). The wide window's run prints every control's box, so the width the
-words need is measured on record rather than guessed.
+its icon alone (a touch target, its word in the tooltip), and an image wide enough — 420 pt of canvas, which is what
+the row stands under — keeps the whole word (145 pt of label or more). The wide run prints every control's box, so the
+width the words need is measured on record rather than guessed.
 
 `the_bands_stack_the_same_way_on_every_screen_size` asserts the §6.14 foot and the §6.13 bands on all three screens:
 the top bar at the top, the strip at the foot, the options row between the picture and the strip, no band off the room.
