@@ -781,6 +781,9 @@ pub(crate) struct StripScroll {
     /// Where the press began, and how far the row was scrolled then.
     origin: Option<egui::Pos2>,
     start_offset: f32,
+    /// The touch the row follows (`None` while a mouse's press is the one followed): a second finger's moves never
+    /// take the row over mid-drag (§6.18) — the strip is exactly where a stray thumb lands.
+    finger: Option<egui::TouchId>,
 }
 
 /// The room the strip offers its row: a row that is never wrapped, so the strip's clip is what limits it.
@@ -792,20 +795,43 @@ const STRIP_SCROLL_SLOP: f32 = 11.0;
 
 /// Follows a finger across `strip`, moving `st.offset` by its travel once it has gone past [`STRIP_SCROLL_SLOP`]. The
 /// row moves with the finger, as a touch screen's scroll does: dragging toward the start shows what is further along.
+/// The row follows one contact only — the press the drag began with, by its touch id — so a second finger's move never
+/// takes the row over mid-drag (§6.18): the strip is exactly where a stray thumb lands, and the first hands-on run's
+/// swipes carried two and three fingers.
 fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
-    let (pressed, down, pos) = ui.input(|i| (i.pointer.any_pressed(), i.pointer.any_down(), i.pointer.interact_pos().or_else(|| i.pointer.latest_pos())));
-    let Some(pos) = pos else { return };
-    if pressed && strip.contains(pos) && !st.pressed {
-        st.pressed = true;
-        st.dragging = false;
-        st.origin = Some(pos);
-        st.start_offset = st.offset;
-    } else if !down {
-        st.pressed = false;
-        st.dragging = false;
-        st.origin = None;
-    } else if st.pressed {
-        let Some(origin) = st.origin else { return };
+    // What this pass's events ask of the row: the followed contact's move, or its end. A press arms the gesture only
+    // while none is armed; the emulated pointer of a touch is ignored while a touch is the one followed.
+    let mut follow: Option<egui::Pos2> = None;
+    let mut ended = false;
+    for event in ui.input(|i| i.raw.events.clone()) {
+        match event {
+            egui::Event::Touch { id, phase, pos, .. } => match phase {
+                egui::TouchPhase::Start if !st.pressed && strip.contains(pos) => {
+                    st.pressed = true;
+                    st.dragging = false;
+                    st.origin = Some(pos);
+                    st.start_offset = st.offset;
+                    st.finger = Some(id);
+                }
+                egui::TouchPhase::Move if st.finger == Some(id) => follow = Some(pos),
+                egui::TouchPhase::End | egui::TouchPhase::Cancel if st.finger == Some(id) => ended = true,
+                _ => {}
+            },
+            egui::Event::PointerButton { pos, pressed, button: egui::PointerButton::Primary, .. } => {
+                if pressed && !st.pressed && st.finger.is_none() && strip.contains(pos) {
+                    st.pressed = true;
+                    st.dragging = false;
+                    st.origin = Some(pos);
+                    st.start_offset = st.offset;
+                } else if !pressed && st.pressed && st.finger.is_none() {
+                    ended = true;
+                }
+            }
+            egui::Event::PointerMoved(pos) if st.pressed && st.finger.is_none() => follow = Some(pos),
+            _ => {}
+        }
+    }
+    if let (Some(pos), Some(origin)) = (follow, st.origin) {
         let travel = pos.x - origin.x;
         if !st.dragging && travel.abs() > STRIP_SCROLL_SLOP {
             st.dragging = true;
@@ -817,6 +843,17 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
             st.offset = (st.start_offset - moved).clamp(0.0, st.max);
             ui.ctx().request_repaint();
         }
+    }
+    if ended {
+        if st.dragging {
+            // What the drag did, for the log: the strip's scroll is its own and prints nothing else (§6.18).
+            let at = st.offset;
+            crate::diag_line(move || format!("ui: the tool strip scrolled to {at:.0}"));
+        }
+        st.pressed = false;
+        st.dragging = false;
+        st.origin = None;
+        st.finger = None;
     }
 }
 
@@ -845,9 +882,14 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // dialog share, which cut the panels' rows by the frame (§6.18).
     let share = margin_share(ui);
     // The sheet's title carries the group's icon and name, as the old layout's dock sheet did.
+    // The keyboard stays away while the sheet opens (§6.18): a dialog's default focus is its first editable field,
+    // and that focus is what asked Android for the system keyboard over the panels — the picture shrank to half the
+    // screen before a finger had touched a field. The user taps the field they want to type in; the keyboard opens
+    // then, and Find Layers still puts the caret in its Name field by its own request.
     let out = Dialog::new(Label::from(name))
         .opened(Bind::bound(&mut open))
         .title_icon(IconId::new(icon))
+        .initial_focus(craft::ui::runtime::focus::Initial::Keep)
         // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
         // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
         .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)).body_scroll(false))

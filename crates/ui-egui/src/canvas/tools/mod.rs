@@ -29,7 +29,7 @@ use craft::ui::canvas::{
     ToolClaims, ToolContext, ToolHost, ToolHostResponse, ToolKey, ToolPass, ToolPath, ToolPointer, ToolRegion, ZoomTool,
 };
 use craft::ui::primitives::Draw;
-use craft::ui::runtime::{keys, pointer};
+use craft::ui::runtime::{commands::FirePhase, keys, pointer};
 
 use super::document_display::{self, CanvasHost};
 use super::scroll_all_windows::{self, Source};
@@ -107,6 +107,10 @@ pub(crate) struct CanvasTools {
     /// The document and canvas a running gesture began on: the canvas pass ends it with `tool_changed` once another
     /// document is the one shown.
     gesture_on: Option<(u64, CanvasHost)>,
+    /// Whether the momentary Hand is this pass's backdrop pan (§6.18), held by the app and not by a key: a finger on
+    /// the phone's canvas backdrop drags the picture, and the hold ends with that finger. A key's own hold (Space) is
+    /// never released by this.
+    backdrop_hand: bool,
     /// The app context's frame loop for the canvas test driver (`canvas::testing`).
     #[cfg(test)]
     pub(crate) frames: Option<craft::ui::testing::Frames>,
@@ -140,6 +144,7 @@ impl Default for CanvasTools {
             perspective: Default::default(),
             crop: Default::default(),
             gesture_on: None,
+            backdrop_hand: false,
             #[cfg(test)]
             frames: None,
             #[cfg(test)]
@@ -713,6 +718,20 @@ fn with_rig<R>(
     result
 }
 
+/// Is a one-finger press down on the phone's canvas backdrop: the press began inside the picture's room and not on the
+/// document's picture (nor a window floating over it) — the empty space around the image. The sheet takes the room for
+/// itself while it is up, so a press there is the sheet's and not the backdrop's.
+pub(crate) fn backdrop_finger(app: &PhotocraftApp, ctx: &egui::Context) -> bool {
+    crate::phone::active(app, ctx)
+        && app.ui.phone.sheet == crate::phone::Sheet::Closed
+        && ctx.input(|i| {
+            i.pointer.primary_down()
+                && i.pointer.press_origin().is_some_and(|at| {
+                    crate::phone::body_rect(ctx).is_some_and(|room| room.contains(at)) && !crate::phone::screen_is_canvas(app, at)
+                })
+        })
+}
+
 /// Runs the tool host for the canvas `host` on the canvas's tool input `out`, in the canvas's body after its controls
 /// (`shown` is what they reported) and before its picture, and applies what it reports: the view a tool or the
 /// autoscroll moved (in the response's `view`), the Scroll All Windows follow, and each family's drain, which feeds
@@ -736,6 +755,19 @@ pub(crate) fn run(app: &mut PhotocraftApp, ui: &egui::Ui, host: CanvasHost, out:
     // A pick a dialog arms on the canvas stands in for the selected tool, so the Hand's Cmd and Alt zoom is not in effect.
     let dialog_picks = app.session.active_index() == Some(host.idx) && crate::dialogs::canvas_input::armed(app).is_some();
     tools.momentary.hand_selected(tool == Tool::Hand && app.ui.transform.is_none() && !dialog_picks);
+    // A finger on the phone's canvas backdrop drags the picture (§6.18): the backdrop is the canvas's empty space,
+    // where a tool has nothing to act on and a drag there would move nothing at all — the log of the first hands-on
+    // run is a line of moves with no scroll under them. The Hand stands in for the selected tool while that finger is
+    // down, as a held Space does, so the drag pans the view; a second finger's pinch drops this stroke the way it
+    // drops any other (`touch_guard`), and the pinch still reaches the canvas.
+    let backdrop = primary && backdrop_finger(app, &ctx);
+    if backdrop && !tools.backdrop_hand && tools.momentary.held().is_none() {
+        tools.backdrop_hand = true;
+        tools.momentary.fired(MomentaryCommands::Hand, FirePhase::Press);
+    } else if !backdrop && tools.backdrop_hand {
+        tools.backdrop_hand = false;
+        tools.momentary.fired(MomentaryCommands::Hand, FirePhase::Release);
+    }
     let mut momentary_navigation = navigation;
     if !app.ui.tool_options.zoom_scrubby {
         let mods = pointer::mods(&ctx);

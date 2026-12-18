@@ -100,9 +100,18 @@ pub fn run(app: AndroidApp) {
                 let build = photocraft_engine::build_info::short_sha().map_or_else(|| "unrecorded build".to_owned(), |sha| format!("build {sha}"));
                 let screen = photo.ctx().viewport_rect();
                 let (w, h, ppp) = (screen.width(), screen.height(), photo.ctx().pixels_per_point());
+                // Before the first frame the viewport is egui's placeholder (10 000 × 10 000), not a screen: the
+                // platform's real size is in the "Android insets updated" line that follows. A log that claims a
+                // screen nobody reported is worse than one that says it does not know yet (§6.18).
+                let measured = w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 && w < 9_999.0 && h < 9_999.0;
                 diag::note(move || {
+                    let screen = if measured {
+                        format!("screen {w:.0} x {h:.0} pt at {ppp:.2} px/pt")
+                    } else {
+                        "screen not yet reported".to_owned()
+                    };
                     format!(
-                        "PhotoCraft {} started ({build}; {}; screen {w:.0} x {h:.0} pt at {ppp:.2} px/pt)",
+                        "PhotoCraft {} started ({build}; {}; {screen})",
                         env!("CARGO_PKG_VERSION"),
                         photocraft_doc::cpu::diag_summary()
                     )

@@ -475,6 +475,10 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         frames(&mut h, 4);
         tap(&mut h, "Panels");
         assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "the Panels button opens the dock sheet ({name})");
+        // The keyboard stays away while the sheet opens (§6.18): a dialog's default focus is its first editable
+        // field, and that focus is what asked the system keyboard over the panels on the first hands-on run — the
+        // picture shrank to half the screen before a finger had touched a field.
+        assert!(!h.ctx.text_edit_focused(), "opening the sheet focuses no field, so no keyboard covers it ({name})");
         let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
         // The screen the dialog's rule is measured against: the window's inner rect — the same rect the framework caps
         // a dialog against (§6.18) — else the content.
@@ -654,4 +658,75 @@ fn the_color_panel_numbers_sit_in_their_fields() {
         assert!(inside(tr, fr), "the field's number sits inside its field at the sheet's width (§6.18): text {tr:?} in field {fr:?}");
     }
     assert!(seen > 0, "the Color panel's numbers are in the access kit at the sheet's width");
+}
+
+#[test]
+fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
+    // The first hands-on run's log is a line of finger moves under a drag on the canvas's empty backdrop and nothing
+    // under them: a drag there reached no tool and no scroll region. On a phone the backdrop is the picture's to drag
+    // — the Hand stands in for the selected tool while the finger is down (§6.18) — so the picture follows the finger
+    // wherever it starts.
+    let mut h = harness(app_on(200, 200), UPRIGHT);
+    frames(&mut h, 4);
+    let room = phone::body_rect(&h.ctx).expect("the body records its room");
+    let image = h.state().last_canvas_rect;
+    // A point on the backdrop: inside the picture's room, off the document's picture.
+    let at = egui::pos2(image.left().max(room.left()) - 20.0, room.center().y);
+    assert!(room.contains(at) && !image.contains(at), "the test's point is on the backdrop: {at:?} in {room:?} around {image:?}");
+    let index = h.state().session.active_index().expect("the app holds its document open");
+    let before = h.state().ui.views[index].center;
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, at), egui::Event::PointerMoved(at), press(at, true)]);
+    h.step();
+    for i in 1..=4 {
+        let here = at + egui::vec2(25.0 * i as f32, 0.0);
+        h.input_mut().events.extend([touch(egui::TouchPhase::Move, here), egui::Event::PointerMoved(here)]);
+        h.step();
+    }
+    let end = at + egui::vec2(100.0, 0.0);
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, end), press(end, false)]);
+    h.step();
+    let after = h.state().ui.views[index].center;
+    let moved = f32::hypot(after[0] - before[0], after[1] - before[1]);
+    assert!(
+        moved > 10.0,
+        "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?})"
+    );
+}
+
+#[test]
+fn a_second_finger_never_takes_the_tool_strip_from_the_first() {
+    // The strip is where a stray thumb lands: the first hands-on run's swipes carried two and three fingers, and the
+    // row followed whatever egui's pointer was — a jump between fingers, not a finger's travel (§6.18). The row now
+    // follows the press the drag began with, by its touch id, and ignores every other contact.
+    let mut h = harness(app(), NARROW);
+    frames(&mut h, 4);
+    let strip = phone::tool_strip_rect(&h.ctx).expect("the strip draws");
+    let offset = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> f32 {
+        h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll"))).map_or(0.0, |st| st.offset)
+    };
+    let touch = |id: u64, phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos, force: None };
+    let start = egui::pos2(strip.right() - 30.0, strip.center().y);
+    // The first finger presses the strip and travels a quarter of the way across.
+    h.input_mut().events.extend([touch(1, egui::TouchPhase::Start, start)]);
+    h.step();
+    let first = start - egui::vec2(40.0, 0.0);
+    h.input_mut().events.extend([touch(1, egui::TouchPhase::Move, first)]);
+    h.step();
+    // A second finger lands far along and swipes the other way: the row must not follow it.
+    let stray = egui::pos2(strip.left() + 20.0, strip.center().y);
+    h.input_mut().events.extend([touch(2, egui::TouchPhase::Start, stray)]);
+    h.step();
+    let before_stray = offset(&h);
+    h.input_mut().events.extend([touch(2, egui::TouchPhase::Move, stray + egui::vec2(120.0, 0.0))]);
+    h.step();
+    assert_eq!(offset(&h), before_stray, "the second finger moves the strip's row by nothing (was {:.1}, now {:.1})", before_stray, offset(&h));
+    // The first finger keeps its travel: the row follows it, not the stray.
+    let more = first - egui::vec2(40.0, 0.0);
+    h.input_mut().events.extend([touch(1, egui::TouchPhase::Move, more)]);
+    h.step();
+    assert!(offset(&h) > before_stray + 20.0, "the first finger still drags the row: {:.1} after it was {:.1}", offset(&h), before_stray);
+    h.input_mut().events.extend([touch(1, egui::TouchPhase::End, more), touch(2, egui::TouchPhase::End, stray)]);
+    frames(&mut h, 2);
 }

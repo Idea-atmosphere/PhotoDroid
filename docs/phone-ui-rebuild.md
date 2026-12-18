@@ -646,7 +646,7 @@ frame.
 The contextual task bar below the picture carries five controls, and its first is a text button: "Remove background".
 On a narrow screen the row could not show the word and cut it to "Remove b…" — the ellipsis is the row doing its job
 (narrow elidable text first) but a button whose word is cut is worse than a button that is its icon. The bar is as wide
-as the image it stands under; where that width is under 420 pt (the row wants about 400 for the words at the finger's
+as the image it stands under; where that width is under 460 pt (the row wants about 440 for the words at the finger's
 size), the text buttons — "Remove background" and the empty layer's "Add from device" — show as their icon alone, with
 the same label and the same tooltip. The choice follows the image's width, which every layout pass sees alike, so no
 pass draws another button than the rest.
@@ -665,7 +665,7 @@ the rows' squeeze in the 0.8 dialog share, where a narrowed field's box comes ou
 rule's width (above) is the fix, and this test is its pin.
 
 `the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: on a phone's screen the button is
-its icon alone (a touch target, its word in the tooltip), and an image wide enough — 420 pt of canvas, which is what
+its icon alone (a touch target, its word in the tooltip), and an image wide enough — 460 pt of canvas, which is what
 the row stands under — keeps the whole word (145 pt of label or more). The wide run prints every control's box, so the
 width the words need is measured on record rather than guessed.
 
@@ -675,6 +675,30 @@ the top bar at the top, the strip at the foot, the options row between the pictu
 The panels sheet beside the picture in landscape — `the_panels_sheet_goes_beside_the_picture_only_when_the_phone_is_
 sideways`, the old design's name — is **not restored here**: the sheet stands over the picture in every orientation now,
 content-sized and scrollable. It returns when a landscape phone asks for the desktop dock back.
+
+### The first hands-on run's log (2026-12-05)
+
+The user's diagnostic log of a real session — build `f2b3be4`, a 406 pt screen — is the design's best evidence, and it
+found four things the tests could not:
+
+- **A finger on the canvas's backdrop moved nothing.** Drag after drag across the empty space around the document
+  logged `1 finger move(s)` with no scroll, no pan and no tool under them: a press there reaches the tool (the canvas
+  delivers every press away from its controls to the active tool), and no tool has anything to act on off the picture.
+  Now the Hand stands in for the selected tool while a finger is down on the backdrop — the same stand-in a held Space
+  takes — so the drag pans the picture and a second finger's pinch drops that stroke as it drops any other
+  (`touch_guard`). `a_finger_on_the_canvas_backdrop_drags_the_picture` pins it. The picture itself stays the tool's:
+  a drag on the image with the Move tool is the layer's.
+- **The system keyboard opened over the Panels sheet** the moment it appeared (the picture shrank to half the screen),
+  twice in the run. A dialog's default focus is its first editable field (`FocusPolicy::DIALOG`, `Initial::FirstField`)
+  and that focus is what asked Android for the keyboard — the same bug the menu sheet had under the older trigger. The
+  sheets now open with `Initial::Keep`: the keyboard opens when a finger taps a field, and Find Layers still puts the
+  caret in its Name field by its own request. The sheets test asserts the sheet focuses nothing on opening.
+- **The tool strip's row jumped between fingers.** The swipes on the strip carried two and three fingers; the row
+  tracked egui's pointer, which each contact moves — a stray thumb took the row mid-drag. The row now follows the
+  press the drag began with, by its touch id (`strip_scroll_track`), and prints where it scrolled to when a drag ends.
+  `a_second_finger_never_takes_the_tool_strip_from_the_first` pins it.
+- **The log's first line claimed a screen nobody reported** (10 000 × 10 000 pt — egui's placeholder viewport before
+  the first frame). It now says the screen is not yet reported, and the insets line that follows carries the real one.
 
 *Run note (2026-12-05):* the run `50294041851` is green on all five jobs with these fixes and tests. What the runs
 taught along the way: the cap's bounds are the window's inner rect, not the room the harness insets to; the bar is as
