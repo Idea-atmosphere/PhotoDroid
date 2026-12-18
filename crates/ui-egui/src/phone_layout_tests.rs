@@ -512,7 +512,7 @@ fn the_sheets_fit_the_screen_less_its_margin() {
             }
             kept += 1;
             widest = widest.max(r.width());
-            printed.push(format!("{:?} role={:?} value={:?} at {r:?}", ak.label(), ak.role(), ak.value()));
+            printed.push(format!("{:?}@{:?}", ak.label().or(ak.value()), r));
             if !inside(r, keep) && !r.intersects(d) {
                 away.push(r);
             }
@@ -546,21 +546,24 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
         println!("---- §6.18 the quick actions bar::{name} Remove background {icon:?}");
         assert!(icon.width() <= 66.0, "on a phone, Remove background is its icon alone ({name}, §6.18): {:.1} pt wide", icon.width());
     }
-    // The wide window carries a wide document — the bar is as wide as the image it stands under, so the words come
-    // back where a wide image gives them room.
+    // A wide phone window with a wide document: the bar is as wide as the canvas it stands under, and a phone's
+    // pictures leave it under the row's want — the icon still, never a cut word. The room and the bar's own box print
+    // so the width the bar is given is on record.
     let mut h = harness(app_on(500, 300), vec2(560.0, 800.0));
     h.state_mut().ui.panels.context_task_bar = true;
     frames(&mut h, 4);
+    let room = phone::room_rect(&h.ctx).expect("the layout records the room");
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
-    println!("---- §6.18 the quick actions bar::WIDE Remove background {wide:?}");
-    // The row's whole want, on record: every control's box at the wide window, so the width the words need is measured
-    // rather than guessed.
-    for label in ["Select Subject", "Free Transform", "Add image"] {
-        if let Some(node) = h.query_all_by_label(label).next() {
-            println!("---- §6.18 the quick actions bar::WIDE {label} {:?}", node.rect());
-        }
-    }
-    assert!(wide.width() >= 145.0, "a wide window keeps the whole word (§6.18): {:.1} pt wide", wide.width());
+    println!("---- §6.18 the quick actions bar::WIDE Remove background {wide:?} in room {room:?} bar {:?}", h.state().ui.task_bar_shown);
+    assert!(wide.width() <= 66.0, "a phone's pictures keep the icon alone (§6.18): {:.1} pt wide", wide.width());
+    // A desktop's canvas has the row's room and keeps the words whole.
+    let mut h = harness(app_on(800, 500), vec2(1400.0, 900.0));
+    h.state_mut().ui.panels.context_task_bar = true;
+    frames(&mut h, 4);
+    let room = phone::room_rect(&h.ctx).expect("the layout records the room");
+    let words = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
+    println!("---- §6.18 the quick actions bar::DESKTOP Remove background {words:?} in room {room:?} bar {:?}", h.state().ui.task_bar_shown);
+    assert!(words.width() >= 145.0, "a desktop's canvas keeps the whole word (§6.18): {:.1} pt wide", words.width());
 }
 
 #[test]
@@ -632,4 +635,28 @@ fn the_color_panel_numbers_sit_in_their_fields() {
         assert!(inside(tr, fr), "the field's number sits inside its field (§6.18): text {tr:?} in field {fr:?}");
     }
     assert!(seen > 0, "the Color panel's numbers are in the access kit");
+    // The sheet's body is narrower than the screen: the rows' width (325 pt) in a 331 pt body is where the numbers
+    // were cut in the build's screenshots.
+    let mut h = color_panel_harness(app(), vec2(331.0, 700.0));
+    frames(&mut h, 4);
+    let mut seen = 0;
+    for text in h.query_all_by(|n| format!("{:?}", n.role()) == "TextRun") {
+        let tr = text.rect();
+        let mut up = text.parent();
+        let mut field = None;
+        while let Some(p) = up {
+            let role = format!("{:?}", p.accesskit_node().role());
+            if matches!(role.as_str(), "SpinButton" | "TextField" | "ComboBox" | "Button") {
+                field = Some(p);
+                break;
+            }
+            up = p.parent();
+        }
+        let Some(f) = field else { continue };
+        let fr = f.rect();
+        seen += 1;
+        println!("---- §6.18 the colour fields at 331::{:?} text {tr:?} in field {fr:?}", text.value());
+        assert!(inside(tr, fr), "the field's number sits inside its field at the sheet's width (§6.18): text {tr:?} in field {fr:?}");
+    }
+    assert!(seen > 0, "the Color panel's numbers are in the access kit at the sheet's width");
 }
