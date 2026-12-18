@@ -460,8 +460,9 @@ fn inside(r: egui::Rect, room: egui::Rect) -> bool {
 #[test]
 fn the_sheets_fit_the_screen_less_its_margin() {
     // The rule the old design set for every dialog: it never runs off the screen — the screen less a 24 pt margin
-    // (§6.18). The sheets are dialogs over the picture; on every screen a phone has, their rows stand inside that
-    // margin, and the rows' boxes print so a number that does not fit its field shows the field's size, not a mystery.
+    // (§6.18). The sheets are dialogs over the picture; on every screen a phone has the dialog and every node under it
+    // stand inside that margin. At the upright screen the sheet's nodes print with their boxes: the row labels and the
+    // colour fields' boxes are the evidence the R/G/B number fix rests on.
     use egui_kittest::kittest::{NodeT, Queryable};
     for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)] {
         let mut h = harness(app(), size);
@@ -470,65 +471,76 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "the Panels button opens the dock sheet ({name})");
         let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
         let keep = room.shrink(24.0);
-        // The Layers sheet, the sheet opens with. The labels are the panel's own words — the ones no other band uses.
-        let mut found = 0;
-        let mut widest = 0.0f32;
-        for label in ["Kind", "Blend mode", "Lock:"] {
-            for node in h.query_all_by_label(label) {
+        // The sheet's dialog: the "Layers" node standing over the picture — of the nodes so named, the biggest is the
+        // dialog and the smaller its title's words and the group's button. Checked twice: as the Layers sheet the sheet
+        // opens with, then as the Color sheet, whose fields carry the numbers.
+        for sheet_name in ["Layers", "Color & Swatches"] {
+            if sheet_name == "Color & Swatches" {
+                tap(&mut h, "Color & Swatches");
+            }
+            let dialog = h
+                .query_all_by(|n| n.label() == Some(sheet_name))
+                .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
+                .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
+            let d = dialog.rect();
+            println!("::notice title=§6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
+            assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
+            // Every node under the dialog — the rows and the fields — keeps inside the same margin. At the upright
+            // screen the nodes print in batches: what the access kit names, with each box.
+            let mut kept = 0;
+            let mut widest = 0.0f32;
+            let mut printed: Vec<String> = Vec::new();
+            for node in dialog.children_maybe_recursive(true) {
+                let ak = node.accesskit_node();
+                if ak.is_hidden() || ak.bounding_box().is_none() {
+                    continue;
+                }
                 let r = node.rect();
-                println!("::notice title=§6.18 the sheet's rows::{name} '{label}' {r:?} in room {room:?}");
-                assert!(inside(r, keep), "the '{label}' row stays in the screen less its 24 pt margin ({name}): {r:?} in {keep:?}");
-                found += 1;
+                if r.width() <= 0.0 || r.height() <= 0.0 {
+                    continue;
+                }
+                assert!(inside(r, keep), "every node under the dialog stays in the screen less its 24 pt margin ({name}): {r:?} in {keep:?}");
+                kept += 1;
                 widest = widest.max(r.width());
+                if name == "UPRIGHT" {
+                    printed.push(format!("{:?} role={:?} value={:?} at {r:?}", ak.label(), ak.role(), ak.value()));
+                }
+            }
+            assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
+            for (batch, chunk) in printed.chunks(5).enumerate() {
+                println!("::notice title=§6.18 the sheet's nodes {batch}::{name} {sheet_name}::{}", chunk.join(" | "));
+            }
+            if name == "UPRIGHT" {
+                assert!(widest >= 300.0, "the sheet's body takes the margin rule's width, not the 0.8 dialog share (§6.18): widest node {widest:.1} pt");
             }
         }
-        assert!(found > 0, "the Layers sheet's rows are in the access kit ({name})");
-        // The body's width is the margin rule's, not the framework's 0.8 dialog share that cut the rows by the frame.
-        if name == "UPRIGHT" {
-            assert!(widest >= 300.0, "the sheet's rows take the margin rule's width, not the 0.8 dialog share (§6.18): widest row {widest:.1} pt");
-        }
-        // The Color sheet's number fields, with their boxes printed: a field whose number is cut inside its box shows
-        // the box's measurements here.
-        tap(&mut h, "Color & Swatches");
-        let mut found = 0;
-        for label in ["R", "G", "B", "H", "S"] {
-            for node in h.query_all_by_label(label) {
-                let r = node.rect();
-                println!("::notice title=§6.18 the colour fields::{name} '{label}' {r:?} in room {room:?}");
-                assert!(inside(r, keep), "the '{label}' field stays in the screen less its 24 pt margin ({name}): {r:?} in {keep:?}");
-                found += 1;
-            }
-        }
-        assert!(found > 0, "the Color sheet's channel fields are in the access kit ({name})");
     }
 }
 
 #[test]
 fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
-    // The bug this pins: on a narrow screen the bar's text button was cut to "Remove b…" (§6.18). Where the row of
-    // five controls cannot show its words, the button is its icon with the same tooltip; where it can, the words stay
-    // whole. A button whose word is cut is worse than a button that is its icon.
+    // The bug this pins: on a phone's screen the bar's text button was cut to "Remove b…" (§6.18). The row of five
+    // controls at the finger's size wants about 440 points for the words; on a phone's screen the button is its icon
+    // with the same label and tooltip — a button whose word is cut is worse than a button that is its icon. A window
+    // wide enough to hold the row whole keeps the words.
     use egui_kittest::kittest::{NodeT, Queryable};
-    // Upright, the row has room for the words: the button is its text form and shows the whole label.
-    let mut h = harness(app(), UPRIGHT);
+    for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW)] {
+        let mut h = harness(app(), size);
+        h.state_mut().ui.panels.context_task_bar = true;
+        frames(&mut h, 4);
+        for label in ["Remove background", "Select Subject", "Free Transform", "Add image"] {
+            assert!(h.query_all_by_label(label).next().is_some(), "the quick actions bar shows {label} on a phone ({name})");
+        }
+        let icon = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
+        println!("::notice title=§6.18 the quick actions bar::{name} Remove background {icon:?}");
+        assert!(icon.width() <= 66.0, "on a phone, Remove background is its icon alone ({name}, §6.18): {:.1} pt wide", icon.width());
+    }
+    let mut h = harness(app(), vec2(560.0, 800.0));
     h.state_mut().ui.panels.context_task_bar = true;
     frames(&mut h, 4);
-    for label in ["Remove background", "Select Subject", "Free Transform", "Add image"] {
-        assert!(h.query_all_by_label(label).next().is_some(), "the quick actions bar shows {label} on a phone");
-    }
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
-    println!("::notice title=§6.18 the quick actions bar::UPRIGHT Remove background {wide:?}");
-    assert!(wide.width() >= 145.0, "upright, Remove background keeps its whole word (§6.18): {:.1} pt wide", wide.width());
-    // Narrow, the row cannot: the control is its icon, the word in its tooltip rather than cut mid-word.
-    let mut h = harness(app(), NARROW);
-    h.state_mut().ui.panels.context_task_bar = true;
-    frames(&mut h, 4);
-    for label in ["Remove background", "Select Subject", "Free Transform", "Add image"] {
-        assert!(h.query_all_by_label(label).next().is_some(), "the quick actions bar shows {label} on a narrow phone");
-    }
-    let icon = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
-    println!("::notice title=§6.18 the quick actions bar::NARROW Remove background {icon:?}");
-    assert!(icon.width() <= 66.0, "narrow, Remove background is its icon alone (§6.18): {:.1} pt wide", icon.width());
+    println!("::notice title=§6.18 the quick actions bar::WIDE Remove background {wide:?}");
+    assert!(wide.width() >= 145.0, "a wide window keeps the whole word (§6.18): {:.1} pt wide", wide.width());
 }
 
 #[test]

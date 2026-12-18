@@ -102,9 +102,10 @@ fn bounds(doc: &photocraft_doc::Document, l: &photocraft_doc::Layer) -> photocra
 // ── show ─────────────────────────────────────────────────────────────────────
 
 /// The width of the canvas area under which the bar's text buttons show as their icon alone (§6.18). The row of five
-/// controls at the finger's size wants about 400 points for the text button's words; narrower, the row cut the word to
-/// "Remove b…", and a button whose word is cut is worse than a button that is its icon with the same tooltip.
-const TEXT_BUTTON_ROOM: f32 = 400.0;
+/// controls at the finger's size wants about 440 points for the text button's words; on a phone's screen the row cut
+/// the word to "Remove b…", and a button whose word is cut is worse than a button that is its icon with the same
+/// tooltip. The words return on a window wide enough to hold them whole.
+const TEXT_BUTTON_ROOM: f32 = 480.0;
 
 /// Draws the image Quick Actions contextual task bar below the canvas bottom edge.
 /// Called from the active-document canvas overlay (`canvas::document_display`).

@@ -633,9 +633,12 @@ The sheets are dialogs over the picture, and a craft dialog is capped at `DIALOG
 desktop dock at the phone's finger sizes, want about that much and were cut by the frame. The margin rule the app
 already carries in its `sizes.json` is "the screen less 24 pt", about 0.88 of the viewport at the phone's widths.
 
-The dock sheet's dialog now takes the margin rule's share — `OverlayFit::ContentCapped(ViewportShare::new(0.88,
-0.9))` — and not the framework's 0.8. The body's sideways stack (§6.17) stays: at the narrowest screens the rows still
-want more than the margin leaves, and there they are reached by a finger dragged across rather than cut at the frame.
+The dock sheet's dialog now takes the margin rule itself — `OverlayFit::ContentCapped(ViewportShare::new(share, 0.9))`,
+where `share` is measured per pass as the room less its 48 pt of margin over the viewport (phone.rs `margin_share`) —
+and not the framework's 0.8. A fixed share cannot hold a fixed margin at every width; measuring it does, so the rule is
+exact whatever the phone turns to. The menu sheet takes the same cap. The body's sideways stack (§6.17) stays: at the
+narrowest screens the rows still want more than the margin leaves, and there they are reached by a finger dragged
+across rather than cut at the frame.
 
 ### The quick actions bar's words
 
@@ -654,8 +657,9 @@ every row and field the access kit names stands inside the screen less its 24 pt
 rows' and the color fields' boxes print as notices: the R/G/B numbers were seen cut inside their fields in a build's
 screenshots, and the fields' boxes now carry their measurements into the run for the fix that follows.
 
-`the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: upright the button keeps its whole
-word (145 pt of label or more), narrow it is its icon alone (a touch target, its word in the tooltip).
+`the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: on a phone's screen the button is
+its icon alone (a touch target, its word in the tooltip), and a window wide enough for the row — about 480 pt of
+canvas — keeps the whole word (145 pt of label or more).
 
 `the_bands_stack_the_same_way_on_every_screen_size` asserts the §6.14 foot and the §6.13 bands on all three screens:
 the top bar at the top, the strip at the foot, the options row between the picture and the strip, no band off the room.

@@ -820,6 +820,15 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
+/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, over the viewport the
+/// dialog's cap is taken in — the old design's rule that a dialog never runs off the screen (§6.18). Measured per
+/// pass, so the rule is exact at every width the phone turns to.
+fn margin_share(ui: &egui::Ui) -> f32 {
+    let room_w = ui.max_rect().width();
+    let viewport_w = ui.ctx().screen_rect().width().max(1.0);
+    ((room_w - 48.0) / viewport_w).clamp(0.1, 1.0)
+}
+
 /// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
 /// the dock's own body for it, so the sheet and the desktop column never drift apart.
 fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
@@ -830,15 +839,16 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
     // the pass after the press that closed it (see [`menu_sheet`]).
     let mut open = app.ui.phone.sheet == Sheet::Panels;
+    // The dialog's cap is the room's margin rule — the screen less its 24 pt margins — and not the framework's 0.8
+    // dialog share, which cut the panels' rows by the frame (§6.18).
+    let share = margin_share(ui);
     // The sheet's title carries the group's icon and name, as the old layout's dock sheet did.
     let out = Dialog::new(Label::from(name))
         .opened(Bind::bound(&mut open))
         .title_icon(IconId::new(icon))
         // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
         // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
-        // The dialog takes the room's margin rule — the screen less its 24 pt margins, 0.88 of it at the phone's
-        // widths — and not the framework's 0.8 dialog share, which cut the panels' rows by the frame (§6.18).
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(ViewportShare::new(0.88, 0.9))).body_scroll(false))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(ViewportShare::new(share, 0.9))).body_scroll(false))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
@@ -899,8 +909,11 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
+    // The same margin rule's cap as the dock sheet's (§6.18).
+    let share = margin_share(ui);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(ViewportShare::new(share, 0.9))))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {
