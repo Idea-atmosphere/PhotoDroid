@@ -451,3 +451,104 @@ fn the_log_counts_the_top_bar_own_glyphs_only() {
     let drawn = phone::bar_glyphs();
     assert_eq!(drawn, 8, "the top bar drew {drawn} of 8 glyphs");
 }
+
+/// Whether `r` stands wholly inside `room`, a point of slack for the record's rounding.
+fn inside(r: egui::Rect, room: egui::Rect) -> bool {
+    r.min.x >= room.min.x - 1.0 && r.min.y >= room.min.y - 1.0 && r.max.x <= room.max.x + 1.0 && r.max.y <= room.max.y + 1.0
+}
+
+#[test]
+fn the_sheets_fit_the_screen_less_its_margin() {
+    // The rule the old design set for every dialog: it never runs off the screen — the screen less a 24 pt margin
+    // (§6.18). The sheets are dialogs over the picture; on every screen a phone has, their rows stand inside that
+    // margin, and the rows' boxes print so a number that does not fit its field shows the field's size, not a mystery.
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)] {
+        let mut h = harness(app(), size);
+        frames(&mut h, 4);
+        tap(&mut h, "Panels");
+        assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "the Panels button opens the dock sheet ({name})");
+        let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
+        let keep = room.shrink(24.0);
+        // The Layers sheet, the sheet opens with. The labels are the panel's own words — the ones no other band uses.
+        let mut found = 0;
+        let mut widest = 0.0f32;
+        for label in ["Kind", "Blend mode", "Lock:"] {
+            for node in h.query_all_by_label(label) {
+                let r = node.rect();
+                println!("::notice title=§6.18 the sheet's rows::{name} '{label}' {r:?} in room {room:?}");
+                assert!(inside(r, keep), "the '{label}' row stays in the screen less its 24 pt margin ({name}): {r:?} in {keep:?}");
+                found += 1;
+                widest = widest.max(r.width());
+            }
+        }
+        assert!(found > 0, "the Layers sheet's rows are in the access kit ({name})");
+        // The body's width is the margin rule's, not the framework's 0.8 dialog share that cut the rows by the frame.
+        if name == "UPRIGHT" {
+            assert!(widest >= 300.0, "the sheet's rows take the margin rule's width, not the 0.8 dialog share (§6.18): widest row {widest:.1} pt");
+        }
+        // The Color sheet's number fields, with their boxes printed: a field whose number is cut inside its box shows
+        // the box's measurements here.
+        tap(&mut h, "Color & Swatches");
+        let mut found = 0;
+        for label in ["R", "G", "B", "H", "S"] {
+            for node in h.query_all_by_label(label) {
+                let r = node.rect();
+                println!("::notice title=§6.18 the colour fields::{name} '{label}' {r:?} in room {room:?}");
+                assert!(inside(r, keep), "the '{label}' field stays in the screen less its 24 pt margin ({name}): {r:?} in {keep:?}");
+                found += 1;
+            }
+        }
+        assert!(found > 0, "the Color sheet's channel fields are in the access kit ({name})");
+    }
+}
+
+#[test]
+fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
+    // The bug this pins: on a narrow screen the bar's text button was cut to "Remove b…" (§6.18). Where the row of
+    // five controls cannot show its words, the button is its icon with the same tooltip; where it can, the words stay
+    // whole. A button whose word is cut is worse than a button that is its icon.
+    use egui_kittest::kittest::{NodeT, Queryable};
+    // Upright, the row has room for the words: the button is its text form and shows the whole label.
+    let mut h = harness(app(), UPRIGHT);
+    h.state_mut().ui.panels.context_task_bar = true;
+    frames(&mut h, 4);
+    for label in ["Remove background", "Select Subject", "Free Transform", "Add image"] {
+        assert!(h.query_all_by_label(label).next().is_some(), "the quick actions bar shows {label} on a phone");
+    }
+    let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
+    println!("::notice title=§6.18 the quick actions bar::UPRIGHT Remove background {wide:?}");
+    assert!(wide.width() >= 145.0, "upright, Remove background keeps its whole word (§6.18): {:.1} pt wide", wide.width());
+    // Narrow, the row cannot: the control is its icon, the word in its tooltip rather than cut mid-word.
+    let mut h = harness(app(), NARROW);
+    h.state_mut().ui.panels.context_task_bar = true;
+    frames(&mut h, 4);
+    for label in ["Remove background", "Select Subject", "Free Transform", "Add image"] {
+        assert!(h.query_all_by_label(label).next().is_some(), "the quick actions bar shows {label} on a narrow phone");
+    }
+    let icon = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
+    println!("::notice title=§6.18 the quick actions bar::NARROW Remove background {icon:?}");
+    assert!(icon.width() <= 66.0, "narrow, Remove background is its icon alone (§6.18): {:.1} pt wide", icon.width());
+}
+
+#[test]
+fn the_bands_stack_the_same_way_on_every_screen_size() {
+    // Responsive, as the old design ruled it: whatever the screen, the top bar is at the top, the tool strip at the
+    // foot, the options row between the picture and the strip (§6.14), and no band runs off the room.
+    for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)] {
+        let mut h = harness(app(), size);
+        frames(&mut h, 4);
+        let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
+        let bar = phone::top_bar_rect(&h.ctx).expect("the top bar draws");
+        let body = phone::body_rect(&h.ctx).expect("the picture's room records itself");
+        let options = phone::options_rect(&h.ctx).expect("the options row records itself");
+        let strip = phone::tool_strip_rect(&h.ctx).expect("the tool strip draws");
+        for (band, r) in [("top bar", bar), ("picture", body), ("options", options), ("strip", strip)] {
+            assert!(inside(r, room), "the {band} stands inside the room ({name}): {r:?} in {room:?}");
+        }
+        assert!(bar.bottom() <= body.top() + 1.0, "the picture starts under the top bar ({name}): {body:?} under {bar:?}");
+        assert!(body.bottom() <= options.top() + 1.0, "the options row stands below the picture ({name}): {options:?} under {body:?}");
+        assert!(options.bottom() <= strip.top() + 1.0, "the tool strip stands below the options row ({name}): {strip:?} under {options:?}");
+        assert!(strip.bottom() >= room.bottom() - 2.0, "the tool strip sits at the room's foot ({name}): {strip:?} in {room:?}");
+    }
+}

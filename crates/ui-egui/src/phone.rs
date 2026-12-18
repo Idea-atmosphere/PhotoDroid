@@ -43,6 +43,7 @@ use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
+use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::{Row, Stack};
@@ -835,7 +836,9 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .title_icon(IconId::new(icon))
         // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
         // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
-        .overlay(|overlay| overlay.body_scroll(false))
+        // The dialog takes the room's margin rule — the screen less its 24 pt margins, 0.88 of it at the phone's
+        // widths — and not the framework's 0.8 dialog share, which cut the panels' rows by the frame (§6.18).
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(ViewportShare::new(0.88, 0.9))).body_scroll(false))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {

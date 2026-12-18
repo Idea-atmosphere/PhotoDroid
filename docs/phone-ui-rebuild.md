@@ -618,3 +618,50 @@ background" to "Remove b…".
 Runs `50255661919` (the merge that brought the rebuild onto the branch) and `50261609872` (this change) are green in
 all five jobs each. The Panels sheet opens over the sideways body in the layout tests, so the collection rule of 16.3
 is confirmed not to fire on an across-axis body.
+
+## 6.18. Responsive: the screen less its margin, on every screen a phone has
+
+*Dec 2026.* «هرچی برای ریسپانسیو شدن لازمه» — the audit of what stands wrong when the window is not the one
+screenshot, and the fixes. The old design's rule set is the measure: **a dialog never runs off the screen (the screen
+less a 24 pt margin)**, **a touch target is 44 pt**, **the bands hold their heights and their order on every screen**,
+and **no word is cut mid-word**.
+
+### The dialog the sheets open in
+
+The sheets are dialogs over the picture, and a craft dialog is capped at `DIALOG_SHARE = 0.8` of the viewport
+(`contract/overlay/props.rs`). At the phone's 407 pt that is 325.6 pt of dialog — the panels' rows, drawn from the
+desktop dock at the phone's finger sizes, want about that much and were cut by the frame. The margin rule the app
+already carries in its `sizes.json` is "the screen less 24 pt", about 0.88 of the viewport at the phone's widths.
+
+The dock sheet's dialog now takes the margin rule's share — `OverlayFit::ContentCapped(ViewportShare::new(0.88,
+0.9))` — and not the framework's 0.8. The body's sideways stack (§6.17) stays: at the narrowest screens the rows still
+want more than the margin leaves, and there they are reached by a finger dragged across rather than cut at the frame.
+
+### The quick actions bar's words
+
+The contextual task bar below the picture carries five controls, and its first is a text button: "Remove background".
+On a narrow screen the row could not show the word and cut it to "Remove b…" — the ellipsis is the row doing its job
+(narrow elidable text first) but a button whose word is cut is worse than a button that is its icon. Where the canvas
+area is under 400 pt (the row wants about that for the words at the finger's size), the text buttons — "Remove
+background" and the empty layer's "Add from device" — show as their icon alone, with the same label and the same
+tooltip. The choice follows the area's width, which every layout pass sees alike, so no pass draws another button than
+the rest.
+
+### The tests
+
+`the_sheets_fit_the_screen_less_its_margin` opens the sheets on the upright, narrow and sideways screens and asserts
+every row and field the access kit names stands inside the screen less its 24 pt margin — the old rule, checked. The
+rows' and the color fields' boxes print as notices: the R/G/B numbers were seen cut inside their fields in a build's
+screenshots, and the fields' boxes now carry their measurements into the run for the fix that follows.
+
+`the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: upright the button keeps its whole
+word (145 pt of label or more), narrow it is its icon alone (a touch target, its word in the tooltip).
+
+`the_bands_stack_the_same_way_on_every_screen_size` asserts the §6.14 foot and the §6.13 bands on all three screens:
+the top bar at the top, the strip at the foot, the options row between the picture and the strip, no band off the room.
+
+The panels sheet beside the picture in landscape — `the_panels_sheet_goes_beside_the_picture_only_when_the_phone_is_
+sideways`, the old design's name — is **not restored here**: the sheet stands over the picture in every orientation now,
+content-sized and scrollable. It returns when a landscape phone asks for the desktop dock back.
+
+*Run note (2026-12-05):* the fixes land with this section; CI's run carries the geometry notices.

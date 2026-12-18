@@ -101,6 +101,11 @@ fn bounds(doc: &photocraft_doc::Document, l: &photocraft_doc::Layer) -> photocra
 
 // ── show ─────────────────────────────────────────────────────────────────────
 
+/// The width of the canvas area under which the bar's text buttons show as their icon alone (§6.18). The row of five
+/// controls at the finger's size wants about 400 points for the text button's words; narrower, the row cut the word to
+/// "Remove b…", and a button whose word is cut is worse than a button that is its icon with the same tooltip.
+const TEXT_BUTTON_ROOM: f32 = 400.0;
+
 /// Draws the image Quick Actions contextual task bar below the canvas bottom edge.
 /// Called from the active-document canvas overlay (`canvas::document_display`).
 pub fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) {
@@ -127,7 +132,9 @@ pub fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) {
     let shown = TaskBar::new(tl!("Contextual Task Bar"), &corners, Bind::bound(&mut place))
         .more_rows(vec![PanelRow::Command(CommandRef::with_params("window.panel.properties", json!({"show": true})))])
         .show(ui, area, |ui, cx| {
-            contents(app, ui, cx, &ctx);
+            // The area's width, not the row's own, chooses the text buttons' form: the area reads alike in the
+            // measure and the draw pass, so no pass draws another button than the rest (§6.18).
+            contents(app, ui, cx, &ctx, area.width());
         });
     app.ui.panels.task_bar = place;
 
@@ -150,7 +157,7 @@ pub fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) {
 /// 5. The ••• menu (More Properties, separator, Hide/Reset/Pin)
 ///
 /// For an empty pixel layer, "Add from device" shows as a text button.
-fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>, ctx: &egui::Context) {
+fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>, ctx: &egui::Context, area_width: f32) {
     let target_layer = app.session.active().and_then(|s| s.active_layer);
     let layer_param = if let Some(id) = target_layer { json!({"layer": id.0}) } else { json!({}) };
 
@@ -168,8 +175,14 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>, 
         matches!(layer.content, photocraft_doc::LayerContent::Raster(_)) && !st.doc.is_background(active_id) && bounds(&st.doc, layer).is_empty();
 
     if is_empty_pixel {
-        // Variant: For an empty pixel layer, Add from device should show as a text button.
-        if Button::new(tl!("Add from device")).icon(IconSpec::svg(IconId::new("image"))).show(ui).clicked() {
+        // Variant: For an empty pixel layer, Add from device should show as a text button — the icon alone where the
+        // word would be cut.
+        let add_clicked = if area_width >= TEXT_BUTTON_ROOM {
+            Button::new(tl!("Add from device")).icon(IconSpec::svg(IconId::new("image"))).show(ui).clicked()
+        } else {
+            IconButton::new(IconId::new("image")).label(tl!("Add from device")).tooltip(tl!("Add from device")).show(ui).clicked()
+        };
+        if add_clicked {
             set_active(app);
             if let Err(e) = crate::menus::invoke(app, ctx, "file.placeEmbedded", json!({})) {
                 crate::notices::error(app, e);
@@ -183,8 +196,18 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>, 
         // On Background, Free Transform is greyed.
         let can_transform = not_indexed && !st.doc.is_background(active_id);
 
-        // 1. Remove background (text button)
-        if Button::new(tl!("Remove background")).icon(IconSpec::svg(IconId::new("scissors"))).enabled(can_remove).show(ui).clicked() {
+        // 1. Remove background (text button; the icon alone with the same tip where the word would be cut)
+        let remove_clicked = if area_width >= TEXT_BUTTON_ROOM {
+            Button::new(tl!("Remove background")).icon(IconSpec::svg(IconId::new("scissors"))).enabled(can_remove).show(ui).clicked()
+        } else {
+            IconButton::new(IconId::new("scissors"))
+                .label(tl!("Remove background"))
+                .tooltip(tl!("Remove background"))
+                .enabled(can_remove)
+                .show(ui)
+                .clicked()
+        };
+        if remove_clicked {
             set_active(app);
             if let Err(e) = app.run("layer.removeBackground", layer_param) {
                 crate::notices::error(app, e);
