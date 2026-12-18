@@ -470,7 +470,10 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         tap(&mut h, "Panels");
         assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "the Panels button opens the dock sheet ({name})");
         let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
-        let keep = room.shrink(24.0);
+        // The screen the dialog's rule is measured against: the window's inner rect — the same rect the framework caps
+        // a dialog against (§6.18) — else the content.
+        let screen = h.ctx.input(|i| i.viewport().inner_rect).unwrap_or_else(|| h.ctx.content_rect());
+        let keep = screen.shrink(24.0);
         // The sheet's dialog: the "Layers" node standing over the picture — of the nodes so named, the biggest is the
         // dialog and the smaller its title's words and the group's button. Checked twice: as the Layers sheet the sheet
         // opens with, then as the Color sheet, whose fields carry the numbers.
@@ -540,6 +543,13 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
     frames(&mut h, 4);
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
     println!("::notice title=§6.18 the quick actions bar::WIDE Remove background {wide:?}");
+    // The row's whole want, on record: every control's box at the wide window, so the width the words need is measured
+    // rather than guessed.
+    for label in ["Select Subject", "Free Transform", "Add image"] {
+        if let Some(node) = h.query_all_by_label(label).next() {
+            println!("::notice title=§6.18 the quick actions bar::WIDE {label} {:?}", node.rect());
+        }
+    }
     assert!(wide.width() >= 145.0, "a wide window keeps the whole word (§6.18): {:.1} pt wide", wide.width());
 }
 
