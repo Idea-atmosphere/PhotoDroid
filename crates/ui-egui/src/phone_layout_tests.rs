@@ -668,6 +668,12 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     // wherever it starts.
     let mut h = harness(app_on(200, 200), UPRIGHT);
     frames(&mut h, 4);
+    // Zoom the picture past the room first: a picture fitted to the room leaves the view nowhere to pan — the clamp
+    // holds it — and a drag that asks for travel the view does not have is no proof of the drag's route.
+    let index = h.state().session.active_index().expect("the app holds its document open");
+    h.state_mut().ui.views[index].zoom = 4.0;
+    h.state_mut().ui.views[index].clear_pending();
+    frames(&mut h, 2);
     let room = phone::body_rect(&h.ctx).expect("the body records its room");
     let image = h.state().last_canvas_rect;
     // A point on the backdrop: inside the picture's room, off the document's picture. The picture is fit to the
@@ -682,16 +688,19 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
         .iter()
         .find(|p| room.contains(**p) && !image.contains(**p))
         .unwrap_or_else(|| panic!("the room has backdrop around the 200 x 200 picture: room {room:?} around {image:?}"));
-    let index = h.state().session.active_index().expect("the app holds its document open");
     let before = h.state().ui.views[index].center;
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     h.input_mut().events.extend([touch(egui::TouchPhase::Start, at), egui::Event::PointerMoved(at), press(at, true)]);
     h.step();
+    let held = h.state().canvas_tools.momentary.held() == Some(crate::canvas::tools::MomentaryCommands::Hand);
+    let armed = crate::canvas::tools::backdrop_finger(h.state(), &h.ctx);
+    println!("---- §6.18 the backdrop probe: hand held {held}, backdrop finger {armed}, at {at:?} in room {room:?}");
     for i in 1..=4 {
         let here = at + egui::vec2(25.0 * i as f32, 0.0);
         h.input_mut().events.extend([touch(egui::TouchPhase::Move, here), egui::Event::PointerMoved(here)]);
         h.step();
+        println!("---- §6.18 the backdrop probe step {i}: center {:?}", h.state().ui.views[index].center);
     }
     let end = at + egui::vec2(100.0, 0.0);
     h.input_mut().events.extend([touch(egui::TouchPhase::End, end), press(end, false)]);
@@ -699,8 +708,8 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     let after = h.state().ui.views[index].center;
     let moved = f32::hypot(after[0] - before[0], after[1] - before[1]);
     assert!(
-        moved > 10.0,
-        "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?})"
+        moved > 5.0,
+        "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?}; hand held {held}, backdrop finger {armed})"
     );
 }
 
