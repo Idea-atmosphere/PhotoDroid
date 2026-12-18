@@ -439,3 +439,15 @@ fn every_glyph_the_phone_chrome_asks_for_is_drawn() {
         assert!(has_icon(&IconId::new(*name)), "{name}: the sheet or the bar draws it");
     }
 }
+
+#[test]
+fn the_log_counts_the_top_bar_own_glyphs_only() {
+    // The bug this pins: the counter every square of every bar incremented — the strip's tools, the sheets' group
+    // icons and the pointer's buttons all added in — while only the top bar reset it, so the log's line read "the top
+    // bar drew 75 of 8 glyphs". The counter is the bar's own eight now, counted where the bar draws.
+    crate::icons::register();
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    let drawn = phone::bar_glyphs();
+    assert_eq!(drawn, 8, "the top bar drew {drawn} of 8 glyphs");
+}

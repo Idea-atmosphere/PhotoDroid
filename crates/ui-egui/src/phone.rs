@@ -43,9 +43,9 @@ use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::{Bind, CommandSet as _, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::Row;
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
@@ -366,15 +366,18 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             if let Some(options) = options_rect(ui.ctx()) {
                 regions.push(crate::phone_scroll::Region::across(options));
             }
-            let vertical = if sheet != Sheet::Closed {
-                Some(room_rect(ui.ctx()).unwrap_or(ui.max_rect()))
+            // A sheet's column takes both axes (§6.17): the panels scroll up and down and their rows sideways when
+            // they run past the room. The wheel's split hands each axis to its own taker, so both may be sent. The page
+            // behind no sheet is vertical only, and a document's canvas is none of these.
+            let scrollable = if sheet != Sheet::Closed {
+                Some(crate::phone_scroll::Region::both(room_rect(ui.ctx()).unwrap_or(ui.max_rect())))
             } else if home {
-                Some(ui.max_rect())
+                Some(crate::phone_scroll::Region::down(ui.max_rect()))
             } else {
                 None
             };
-            if let Some(rect) = vertical {
-                regions.push(crate::phone_scroll::Region::down(rect));
+            if let Some(region) = scrollable {
+                regions.push(region);
             }
             crate::phone_scroll::record(ui.ctx(), regions);
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.
@@ -456,8 +459,11 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
             // Eight controls fit even on a narrow phone, without removing any existing action: each takes an eighth of the
             // bar's width, up to a finger's square. A 360 pt phone gives each 44; a narrower one shrinks them together.
             let side = (ui.available_width() / 8.0).clamp(0.0, FINGER);
-            // Every control the bar draws is counted, so the log can say "8 of 8" or name the gap (§6.13).
-            GLYPHS.with(|n| n.set(0));
+            // The count the log reads ("the top bar drew N of 8 glyphs"): the bar's own eight glyphs, counted here
+            // once a pass (§6.13). The counter used to be bumped by every square of every bar — the strip's tools and
+            // the sheets' group icons added in — while only this row reset it, so the log said "75 of 8" (§6.17).
+            let asked = ["align-justify", "settings", "undo-2", "redo-2", "mouse-pointer-2", "search", "keyboard", "layers"];
+            GLYPHS.with(|n| n.set(asked.iter().filter(|icon| craft::ui::primitives::has_icon(&IconId::new(*icon))).count()));
             menus = bar_button(ui, "align-justify", side, sheet == Sheet::Menu, true, t("Menu"));
             settings_popup(app, ui, side);
             undo = bar_button(ui, "undo-2", side, false, can_undo, t("Undo"));
@@ -546,12 +552,7 @@ const GLYPH_INSET: f32 = 0.25;
 /// title bar hands the press to the frame's drag band before the button sees it. A square egui is asked to sense takes the
 /// press itself, and a finger anywhere on it is a click.
 fn bar_button_response(ui: &mut egui::Ui, icon: &'static str, side: f32, on: bool, enabled: bool, label: &str) -> egui::Response {
-    if craft::ui::primitives::has_icon(&IconId::new(icon)) {
-        GLYPHS.with(|n| n.set(n.get() + 1));
-        // Before the square is allocated: `allocate_exact_size` clamps the rect it returns to the cursor's room, and a
-        // glyph whose ink is wider than its square then inks outside the square — the bars showed a magnifier a little
-        // after the one before it, off its own control.
-    } else {
+    if !craft::ui::primitives::has_icon(&IconId::new(icon)) {
         // A glyph the sets lack draws nothing: the square is still a target, but the user sees an empty one.
         crate::diag_line(|| format!("ui: the top bar has no glyph for {icon:?}"));
     }
@@ -845,11 +846,14 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     }
                 }
             });
-            // The group's panels, each body drawn under the name the dock's column gives it. No region scrolls here: a
-            // panel whose body is one collection (the Layers tree) owns its scroll, and 16.3 refuses a collection shown
-            // in a body that scrolls along its rows. A finger's drag over the room is a scroll by `phone_scroll`, which
-            // moves the panel under the finger — the framework's own regions take no finger drag (8.6).
-            ui.scope(|ui| {
+            // The group's panels, each body drawn under the name the dock's column gives it, in a body that scrolls
+            // **sideways** (§6.17). The rows are the desktop dock's and at the phone's finger sizes their controls ask
+            // for more width than the sheet has: "10 presets" was cut to "10 prese", the Opacity field lost its spinner
+            // to the frame's edge. A sideways body reaches the rest with a finger, and it is the one axis a body may
+            // scroll under a collection (16.3: a collection owns the scroll along its own rows' overflow, never a body
+            // that scrolls along them — across is fine). `phone_scroll`'s both-axes sheet region drives it; the
+            // framework's own regions take no finger drag (8.6).
+            Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
                 for id in SHEET_GROUPS[picked_group].0 {
                     let Some(entry) = panels::registry::entry(id) else { continue };
                     let tokens = crate::theme::Tokens::get(ui.ctx());

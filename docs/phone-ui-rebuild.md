@@ -572,3 +572,45 @@ thing left — which axis a region spends a finger's travel on — was never wri
 
 Run `48870991962` is green in all five jobs, on commit `bc68191`: the phone's geometry and the swipe bridge's own tests
 (the axis test among them), the UI crate, the Java-side policy tests, and the arm64 APK.
+
+## 6.17 The sheets' rows ran past the frame, and the log's glyph count ran past its own
+
+Two reports left over from the screenshots of §6.16's build: the sheets are cut at the right edge ("10 presets" read
+"10 prese", the Layers sheet's Opacity field lost its spinner and the kind row's fifth icon to the frame), and the log
+said `the top bar drew 75 of 8 glyphs`. The first is a layout fact of the phone's sizes; the second was a counter that
+counted the wrong things.
+
+### 6.17.1 The sheet's rows are the desktop dock's, at a finger's sizes
+
+The panels the sheet draws are the dock's own bodies. They are laid out for a desktop dock column — the phone's own
+`sizes.json` gives it `size.dock.column: 290` — and the phone draws every control at the finger's size
+(`size.control.md: 44`), so a row like "Normal + Opacity:" asks for more width than any phone sheet has. The dialog
+sizes to what the rows measure and the drawing overflows the frame; the parts past the edge are not elided, they are
+**clipped mid-glyph**.
+
+The fix is the one axis a scrolling body may have under a collection (16.3: a collection owns the scroll along its own
+rows' overflow — a body may scroll *across* it, never along it): the sheet's body is now `Stack::fill()` with
+`Scroll::horizontal()`, and `phone_scroll` gives a sheet's room a `Region::both` — the finger's travel goes out on both
+axes and the framework's wheel split hands each one to its own taker. This is not a guess about the split: `split_at`
+(craft-libs `wheel.rs`) builds one axis-pure share per axis — `Vec2::new(0, y)` to the innermost vertical taker,
+`Vec2::new(x, 0)` to the innermost horizontal one — and a scroller consumes only the axes its `Scroll` turns on
+(`scroll_moved(SCROLL_X/SCROLL_Y)`). §6.16.1's bar misbehaved because the bridge sent the *wrong axis to a region that
+had no taker for it*; here each axis arrives where its taker is.
+
+*Learned:* the wheel runtime was axis-aware all along; §6.16.1's lesson ("a region carries its axis") and this one
+("two regions of one room may each carry their own axis") are the same lesson read from both ends.
+
+### 6.17.2 The glyph counter counted every bar but the top bar's
+
+`GLYPHS` was reset where the top bar's row began and incremented in `bar_button_response` — the shared square of *every*
+bar. The strip's tools, the sheets' group icons and the pointer's buttons all added in between the top bar's resets, so
+one frame's passes summed to 75 over a bar of 8. The count is now taken where the bar draws: the eight names the bar
+asks the icon set for, counted once a pass, which is exactly what "N of 8" was always supposed to mean.
+
+### 6.17.3 Still open
+
+The sideways body makes the cut rows *reachable*; the numbers that decide whether the dialog should also be wider —
+each row's measured width against `room.shrink(24)` (the design rule the old tests named: a dialog fits the screen
+less a 24 pt margin) — are the next round's diagnostic, printed by the layout tests. Beside them: the R/G/B fields of
+the Color panel clip their own numbers at the box's bottom edge, and the floating document window elides "Remove
+background" to "Remove b…".

@@ -103,13 +103,14 @@ fn regions_id() -> egui::Id {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Region {
     pub(crate) rect: Rect,
-    /// The axis the region's body scrolls on: `None` for both.
+    /// The region's body takes the finger's sideways travel.
     pub(crate) horizontal: bool,
+    /// The region's body takes the finger's up-and-down travel.
     pub(crate) vertical: bool,
 }
 
 impl Region {
-    /// A region that scrolls vertically, as a page or a sheet's column does.
+    /// A region that scrolls vertically, as a page does.
     pub(crate) const fn down(rect: Rect) -> Region {
         Region { rect, horizontal: false, vertical: true }
     }
@@ -117,6 +118,13 @@ impl Region {
     /// A region that scrolls sideways, as a bar of members does.
     pub(crate) const fn across(rect: Rect) -> Region {
         Region { rect, horizontal: true, vertical: false }
+    }
+
+    /// A region that scrolls both ways, as a sheet's column does: the panels up and down, their rows sideways when
+    /// they run past the room (§6.17). Both axes may be sent because the framework's wheel split hands each one to its
+    /// own taker — the sideways body takes the x share and the panels' own scrollers the y (craft-libs `wheel::split_at` builds one axis-pure share per axis) — and each scroller consumes only the axes its `Scroll` turns on.
+    pub(crate) const fn both(rect: Rect) -> Region {
+        Region { rect, horizontal: true, vertical: true }
     }
 }
 
@@ -223,7 +231,8 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) 
         {
             let axis = match drag.region {
                 Some(region) if region.horizontal && !region.vertical => "sideways",
-                Some(_) => "up and down",
+                Some(region) if region.vertical && !region.horizontal => "up and down",
+                Some(_) => "both ways",
                 None => "no region",
             };
             crate::diag_line(move || {
@@ -405,6 +414,25 @@ mod tests {
         fold(&fresh, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[bar]);
         let steep = fold(&fresh, vec![touch(TouchPhase::Move, at + vec2(2.0, -200.0)), Event::PointerMoved(at + vec2(2.0, -200.0))], &[bar]);
         assert!(wheels(&steep).is_empty(), "2 pt across is not a sideways drag: {steep:?}");
+    }
+
+    /// A sheet's column scrolls both ways, so the finger's travel goes out whole on both axes: the wheel's split hands
+    /// each axis to its own taker (the sideways rows and the panels' own scrollers), and each takes only its own.
+    #[test]
+    fn a_both_axes_region_keeps_the_whole_of_a_diagonal_drag() {
+        let ctx = self::ctx();
+        let sheet = Region::both(Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0)));
+        let at = pos2(200.0, 500.0);
+        fold(&ctx, vec![touch(TouchPhase::Start, at), Event::PointerMoved(at), press(at, true)], &[sheet]);
+        let moved = fold(&ctx, vec![touch(TouchPhase::Move, at + vec2(-30.0, -120.0)), Event::PointerMoved(at + vec2(-30.0, -120.0))], &[sheet]);
+        let deltas: Vec<Vec2> = moved
+            .iter()
+            .filter_map(|e| match e {
+                Event::MouseWheel { delta, .. } => Some(*delta),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(deltas, vec![vec2(-30.0, -120.0)], "a sheet's drag keeps both axes: {moved:?}");
     }
 
     /// A drag that starts off a scrollable region — the canvas, or a bar — is the tool's or the bar's, and no wheel.
