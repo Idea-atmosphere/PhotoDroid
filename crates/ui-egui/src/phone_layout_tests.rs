@@ -670,9 +670,18 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     frames(&mut h, 4);
     let room = phone::body_rect(&h.ctx).expect("the body records its room");
     let image = h.state().last_canvas_rect;
-    // A point on the backdrop: inside the picture's room, off the document's picture.
-    let at = egui::pos2(image.left().max(room.left()) - 20.0, room.center().y);
-    assert!(room.contains(at) && !image.contains(at), "the test's point is on the backdrop: {at:?} in {room:?} around {image:?}");
+    // A point on the backdrop: inside the picture's room, off the document's picture. The picture is fit to the
+    // room's width, so the backdrop is above and below it first, and the rulers take the room's top and left edges.
+    let candidates = [
+        egui::pos2(room.center().x, room.bottom() - 8.0),
+        egui::pos2(room.center().x, room.top() + 8.0),
+        egui::pos2(room.right() - 8.0, room.center().y),
+        egui::pos2(room.left() + 8.0, room.center().y),
+    ];
+    let at = *candidates
+        .iter()
+        .find(|p| room.contains(**p) && !image.contains(**p))
+        .unwrap_or_else(|| panic!("the room has backdrop around the 200 x 200 picture: room {room:?} around {image:?}"));
     let index = h.state().session.active_index().expect("the app holds its document open");
     let before = h.state().ui.views[index].center;
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };

@@ -720,16 +720,15 @@ fn with_rig<R>(
 
 /// Is a one-finger press down on the phone's canvas backdrop: the press began inside the picture's room and not on the
 /// document's picture (nor a window floating over it) — the empty space around the image. The sheet takes the room for
-/// itself while it is up, so a press there is the sheet's and not the backdrop's.
+/// itself while it is up, so a press there is the sheet's and not the backdrop's. What the context is asked is asked
+/// one read at a time: egui's locks do not nest, and `body_rect` inside `input`'s read is a lock inside a lock.
 pub(crate) fn backdrop_finger(app: &PhotocraftApp, ctx: &egui::Context) -> bool {
-    crate::phone::active(app, ctx)
-        && app.ui.phone.sheet == crate::phone::Sheet::Closed
-        && ctx.input(|i| {
-            i.pointer.primary_down()
-                && i.pointer.press_origin().is_some_and(|at| {
-                    crate::phone::body_rect(ctx).is_some_and(|room| room.contains(at)) && !crate::phone::screen_is_canvas(app, at)
-                })
-        })
+    if !crate::phone::active(app, ctx) || app.ui.phone.sheet != crate::phone::Sheet::Closed {
+        return false;
+    }
+    let room = crate::phone::body_rect(ctx);
+    let down = ctx.input(|i| i.pointer.primary_down().then(|| i.pointer.press_origin()).flatten());
+    down.is_some_and(|at| room.is_some_and(|room| room.contains(at)) && !crate::phone::screen_is_canvas(app, at))
 }
 
 /// Runs the tool host for the canvas `host` on the canvas's tool input `out`, in the canvas's body after its controls
