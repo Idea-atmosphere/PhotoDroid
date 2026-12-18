@@ -654,9 +654,14 @@ pass draws another button than the rest.
 ### The tests
 
 `the_sheets_fit_the_screen_less_its_margin` opens the sheets on the upright, narrow and sideways screens and asserts
-every row and field the access kit names stands inside the screen less its 24 pt margin — the old rule, checked. The
-rows' and the color fields' boxes print as notices: the R/G/B numbers were seen cut inside their fields in a build's
-screenshots, and the fields' boxes now carry their measurements into the run for the fix that follows.
+the dialog and its rows stand inside the screen less its 24 pt margin — the old rule, checked. The sheet's nodes print
+with their boxes. The Color group's sheet cannot render in a debug harness: the dialog's body runs twice a pass
+(measure, then draw), the Color panel's memoized view claims its memory id twice, and the framework's debug guard
+asserts on the second claim (`runtime/memory.rs` `claim_id`) — the release APK compiles the guard out, and the phone's
+own screenshots show the Color sheet drawing. `the_color_panel_numbers_sit_in_their_fields` draws the panel's body on
+its own — once a pass — and asserts every number (`TextRun`) sits inside the field that holds it, with the boxes
+printed: the R/G/B numbers were seen cut inside their fields, and the boxes carry their measurements into the run for
+the fix that follows.
 
 `the_quick_actions_bar_keeps_its_word_whole_on_a_phone` pins the bar's two forms: on a phone's screen the button is
 its icon alone (a touch target, its word in the tooltip), and an image wide enough — 420 pt of canvas, which is what

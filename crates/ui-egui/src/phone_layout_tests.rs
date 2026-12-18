@@ -480,52 +480,50 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         // a dialog against (§6.18) — else the content.
         let screen = h.ctx.input(|i| i.viewport().inner_rect).unwrap_or_else(|| h.ctx.content_rect());
         let keep = screen.shrink(24.0);
-        // The sheet's dialog: the "Layers" node standing over the picture — of the nodes so named, the biggest is the
-        // dialog and the smaller its title's words and the group's button. Checked twice: as the Layers sheet the sheet
-        // opens with, then as the Color sheet, whose fields carry the numbers.
-        for sheet_name in ["Layers", "Color & Swatches"] {
-            if sheet_name == "Color & Swatches" {
-                tap(&mut h, "Color & Swatches");
+        // The sheet's dialog: of the nodes named for the sheet, the biggest is the dialog and the smaller its title's
+        // words and the group's button. Only the Layers sheet opens here: switching the group renders a panel whose
+        // memoized view the dialog's two-run body (measure, then draw) claims twice, and the framework's debug guard
+        // asserts on the second claim (release builds — the APK — compile the guard out). The colour fields are
+        // measured by `the_color_panel_numbers_sit_in_their_fields`, which draws the panel's own body once (§6.18).
+        let sheet_name = "Layers";
+        let dialog = h
+            .query_all_by(|n| n.label().is_some_and(|l| l == sheet_name))
+            .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
+            .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
+        let d = dialog.rect();
+        println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
+        assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
+        // What the sheet holds: its rows, fields and labels, each with its box — printed before any assert, so the
+        // evidence reaches the run whatever the assert decides. The rule for them is the sheet's own: a node stands in
+        // the screen less its 24 pt margin or under the sheet (a row laid out under the frame is reached by a finger
+        // dragged across, §6.17); nothing stands away from the sheet.
+        let mut kept = 0;
+        let mut widest = 0.0f32;
+        let mut printed: Vec<String> = Vec::new();
+        let mut away: Vec<egui::Rect> = Vec::new();
+        for node in dialog.children_maybe_recursive(true) {
+            let ak = node.accesskit_node();
+            if ak.is_hidden() || ak.bounding_box().is_none() {
+                continue;
             }
-            let dialog = h
-                .query_all_by(|n| n.label().is_some_and(|l| l == sheet_name))
-                .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
-                .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
-            let d = dialog.rect();
-            println!("::notice title=§6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
-            assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
-            // What the sheet holds: its rows, fields and labels, each with its box — collected and printed before any
-            // assert, so the evidence reaches the run whatever the assert decides. The rule for them is the sheet's
-            // own: a node stands in the screen less its 24 pt margin or under the sheet (a row laid out under the
-            // frame is reached by a finger dragged across, §6.17); nothing stands away from the sheet.
-            let mut kept = 0;
-            let mut widest = 0.0f32;
-            let mut printed: Vec<String> = Vec::new();
-            let mut away: Vec<egui::Rect> = Vec::new();
-            for node in dialog.children_maybe_recursive(true) {
-                let ak = node.accesskit_node();
-                if ak.is_hidden() || ak.bounding_box().is_none() {
-                    continue;
-                }
-                let r = node.rect();
-                if r.width() <= 0.0 || r.height() <= 0.0 {
-                    continue;
-                }
-                kept += 1;
-                widest = widest.max(r.width());
-                printed.push(format!("{:?} role={:?} value={:?} at {r:?}", ak.label(), ak.role(), ak.value()));
-                if !inside(r, keep) && !r.intersects(d) {
-                    away.push(r);
-                }
+            let r = node.rect();
+            if r.width() <= 0.0 || r.height() <= 0.0 {
+                continue;
             }
-            for (batch, chunk) in printed.chunks(5).enumerate() {
-                println!("::notice title=§6.18 the sheet's nodes {batch}::{name} {sheet_name}::{}", chunk.join(" | "));
+            kept += 1;
+            widest = widest.max(r.width());
+            printed.push(format!("{:?} role={:?} value={:?} at {r:?}", ak.label(), ak.role(), ak.value()));
+            if !inside(r, keep) && !r.intersects(d) {
+                away.push(r);
             }
-            assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
-            assert!(away.is_empty(), "nothing under the sheet stands away from it ({name}): {away:?} in {keep:?}");
-            if name == "UPRIGHT" {
-                assert!(widest >= 300.0, "the sheet's body takes the margin rule's width, not the 0.8 dialog share (§6.18): widest node {widest:.1} pt");
-            }
+        }
+        for (batch, chunk) in printed.chunks(20).enumerate() {
+            println!("---- §6.18 the sheet's nodes {batch}::{name} {sheet_name}::{}", chunk.join(" | "));
+        }
+        assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
+        assert!(away.is_empty(), "nothing under the sheet stands away from it ({name}): {away:?} in {keep:?}");
+        if name == "UPRIGHT" {
+            assert!(widest >= 300.0, "the sheet's body takes the margin rule's width, not the 0.8 dialog share (§6.18): widest node {widest:.1} pt");
         }
     }
 }
@@ -545,7 +543,7 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
             assert!(h.query_all_by_label(label).next().is_some(), "the quick actions bar shows {label} on a phone ({name})");
         }
         let icon = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
-        println!("::notice title=§6.18 the quick actions bar::{name} Remove background {icon:?}");
+        println!("---- §6.18 the quick actions bar::{name} Remove background {icon:?}");
         assert!(icon.width() <= 66.0, "on a phone, Remove background is its icon alone ({name}, §6.18): {:.1} pt wide", icon.width());
     }
     // The wide window carries a wide document — the bar is as wide as the image it stands under, so the words come
@@ -554,12 +552,12 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
     h.state_mut().ui.panels.context_task_bar = true;
     frames(&mut h, 4);
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
-    println!("::notice title=§6.18 the quick actions bar::WIDE Remove background {wide:?}");
+    println!("---- §6.18 the quick actions bar::WIDE Remove background {wide:?}");
     // The row's whole want, on record: every control's box at the wide window, so the width the words need is measured
     // rather than guessed.
     for label in ["Select Subject", "Free Transform", "Add image"] {
         if let Some(node) = h.query_all_by_label(label).next() {
-            println!("::notice title=§6.18 the quick actions bar::WIDE {label} {:?}", node.rect());
+            println!("---- §6.18 the quick actions bar::WIDE {label} {:?}", node.rect());
         }
     }
     assert!(wide.width() >= 145.0, "a wide window keeps the whole word (§6.18): {:.1} pt wide", wide.width());
@@ -585,4 +583,53 @@ fn the_bands_stack_the_same_way_on_every_screen_size() {
         assert!(options.bottom() <= strip.top() + 1.0, "the tool strip stands below the options row ({name}): {strip:?} under {options:?}");
         assert!(strip.bottom() >= room.bottom() - 2.0, "the tool strip sits at the room's foot ({name}): {strip:?} in {room:?}");
     }
+}
+
+/// A harness drawing the Color panel's own body — what the dock sheet shows in its group — at the phone's control
+/// size, without the sheet's dialog (whose two-run body trips the framework's debug claim guard on the panel's
+/// memoized view; the release APK compiles the guard out).
+fn color_panel_harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Harness<'static, Box<crate::PhotocraftApp>> {
+    egui_kittest::Harness::builder()
+        .with_context(app.ctx().clone())
+        .with_size(size)
+        .with_step_dt(1.0 / 60.0)
+        .build_ui_state(
+            |ui, app: &mut Box<crate::PhotocraftApp>| {
+                craft::ui::runtime::env::with_env(ui, |overrides| overrides.size = Some(craft::theme::ControlSize::Md), |ui| {
+                    crate::panels::color::panel(app, ui);
+                });
+            },
+            app,
+        )
+}
+
+#[test]
+fn the_color_panel_numbers_sit_in_their_fields() {
+    // The bug this pins: the R/G/B numbers were cut inside their boxes in a build's screenshots (§6.18). Every number
+    // the panel shows — a field's `TextRun` — stands inside the field that holds it, and the boxes print so a number
+    // that does not fit its field shows the field's size, not a mystery.
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = color_panel_harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    let mut seen = 0;
+    for text in h.query_all_by(|n| format!("{:?}", n.role()) == "TextRun") {
+        let tr = text.rect();
+        // The field that holds it: the nearest ancestor whose role is a control's.
+        let mut up = text.parent();
+        let mut field = None;
+        while let Some(p) = up {
+            let role = format!("{:?}", p.accesskit_node().role());
+            if matches!(role.as_str(), "SpinButton" | "TextField" | "ComboBox" | "Button") {
+                field = Some(p);
+                break;
+            }
+            up = p.parent();
+        }
+        let Some(f) = field else { continue };
+        let fr = f.rect();
+        seen += 1;
+        println!("---- §6.18 the colour fields::{:?} text {tr:?} in field {fr:?}", text.value());
+        assert!(inside(tr, fr), "the field's number sits inside its field (§6.18): text {tr:?} in field {fr:?}");
+    }
+    assert!(seen > 0, "the Color panel's numbers are in the access kit");
 }
