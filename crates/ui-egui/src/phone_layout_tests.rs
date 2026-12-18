@@ -479,7 +479,7 @@ fn the_sheets_fit_the_screen_less_its_margin() {
                 tap(&mut h, "Color & Swatches");
             }
             let dialog = h
-                .query_all_by(|n| n.label() == Some(sheet_name))
+                .query_all_by(|n| n.label().is_some_and(|l| l == sheet_name))
                 .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
                 .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
             let d = dialog.rect();
