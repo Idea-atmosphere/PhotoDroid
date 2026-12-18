@@ -614,3 +614,7 @@ each row's measured width against `room.shrink(24)` (the design rule the old tes
 less a 24 pt margin) — are the next round's diagnostic, printed by the layout tests. Beside them: the R/G/B fields of
 the Color panel clip their own numbers at the box's bottom edge, and the floating document window elides "Remove
 background" to "Remove b…".
+
+Runs `50255661919` (the merge that brought the rebuild onto the branch) and `50261609872` (this change) are green in
+all five jobs each. The Panels sheet opens over the sideways body in the layout tests, so the collection rule of 16.3
+is confirmed not to fire on an across-axis body.
