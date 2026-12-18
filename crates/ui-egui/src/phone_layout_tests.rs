@@ -693,9 +693,9 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     h.input_mut().events.extend([touch(egui::TouchPhase::Start, at), egui::Event::PointerMoved(at), press(at, true)]);
     h.step();
-    let held = h.state().canvas_tools.momentary.held() == Some(crate::canvas::tools::MomentaryCommands::Hand);
+    let held = h.state().canvas_tools.momentary.held().is_some();
     let armed = crate::canvas::tools::backdrop_finger(h.state(), &h.ctx);
-    println!("---- §6.18 the backdrop probe: hand held {held}, backdrop finger {armed}, at {at:?} in room {room:?}");
+    println!("---- §6.18 the backdrop probe: a momentary tool held {held}, backdrop finger {armed}, at {at:?} in room {room:?}");
     for i in 1..=4 {
         let here = at + egui::vec2(25.0 * i as f32, 0.0);
         h.input_mut().events.extend([touch(egui::TouchPhase::Move, here), egui::Event::PointerMoved(here)]);
@@ -709,7 +709,7 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     let moved = f32::hypot(after[0] - before[0], after[1] - before[1]);
     assert!(
         moved > 5.0,
-        "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?}; hand held {held}, backdrop finger {armed})"
+        "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?}; momentary held {held}, backdrop finger {armed})"
     );
 }
 
