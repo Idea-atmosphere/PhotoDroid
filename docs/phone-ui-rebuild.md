@@ -676,4 +676,10 @@ The panels sheet beside the picture in landscape — `the_panels_sheet_goes_besi
 sideways`, the old design's name — is **not restored here**: the sheet stands over the picture in every orientation now,
 content-sized and scrollable. It returns when a landscape phone asks for the desktop dock back.
 
-*Run note (2026-12-05):* the fixes land with this section; CI's run carries the geometry notices.
+*Run note (2026-12-05):* the run `50294041851` is green on all five jobs with these fixes and tests. What the runs
+taught along the way: the cap's bounds are the window's inner rect, not the room the harness insets to; the bar is as
+wide as the image it stands under, and every phone picture leaves it under the row's 440 pt of want; the sheet's
+"group" tap trips the framework's debug claim guard on a memoized panel (release builds compile it out); and the
+failure report keeps the lines a test prints with `---- ` at its head — the channel the geometry evidence came
+through. The numbers of the R/G/B fields, measured at both widths, sit inside their fields: the cut was the rows'
+squeeze in the 0.8 share, gone with the margin rule's width.
