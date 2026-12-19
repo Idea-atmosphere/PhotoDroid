@@ -676,14 +676,23 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     frames(&mut h, 2);
     let canvas = h.state().last_canvas_rect;
     let image = egui::Rect::from_center_size(canvas.center(), egui::vec2(400.0, 400.0));
-    // A point on the backdrop: between the picture's top and the canvas's rulers — the rulers take the canvas's top
-    // and left edges and the scroll bars its right and bottom when the picture runs past the view, so the press sits
-    // well inside all of them and off the picture.
-    let at = egui::pos2(canvas.center().x, image.top() - 24.0);
-    assert!(
-        canvas.shrink(32.0).contains(at) && !image.contains(at),
-        "the test's point is on the backdrop: {at:?} in canvas {canvas:?} around picture {image:?}"
-    );
+    // A point on the backdrop: inside the canvas's own rect, off the picture, clear of the rulers along the canvas's
+    // top and left edges and the scroll bars its right and bottom (they are `icon.md` thick), and under no floating
+    // task bar — the image bar stands over the picture when no other bar drew, and its layer takes the press.
+    let free = |p: egui::Pos2| {
+        canvas.shrink(32.0).contains(p)
+            && !image.contains(p)
+            && h.ctx.layer_id_at(p).is_none_or(|layer| !format!("{layer:?}").contains("task-bar"))
+    };
+    let candidates = [
+        egui::pos2(canvas.center().x, image.bottom() + 24.0),
+        egui::pos2(canvas.center().x, canvas.bottom() - 48.0),
+        egui::pos2(canvas.center().x, image.top() - 24.0),
+        egui::pos2(canvas.center().x, canvas.top() + 48.0),
+    ];
+    let at = *candidates.iter().copied().find(|p| free(*p)).unwrap_or_else(|| {
+        panic!("the canvas has backdrop the press reaches: canvas {canvas:?} around picture {image:?}, candidates {:?}", candidates.map(|p| (p, h.ctx.layer_id_at(p))))
+    });
     let before = h.state().ui.views[index].center;
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
