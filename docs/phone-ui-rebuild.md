@@ -715,3 +715,14 @@ wide as the image it stands under, and every phone picture leaves it under the r
 failure report keeps the lines a test prints with `---- ` at its head — the channel the geometry evidence came
 through. The numbers of the R/G/B fields, measured at both widths, sit inside their fields: the cut was the rows'
 squeeze in the 0.8 share, gone with the margin rule's width.
+
+*Run note (2026-12-05, the log's fixes):* the run `50498952268` is green on all five jobs — the backdrop drag, the
+panels' scroll, the keyboard and the strip's one finger, each with its own test. The probe's own trail is worth the
+file: three wrong points before the right one, each wrong one saying where a press may not land. The canvas draws its
+rulers along its top and left edges and its scroll bars `icon.md` thick along its right and bottom when the picture
+runs past the view; the image bar — the task bars' fallback — stands over the picture when no other bar drew, and its
+floating layer takes the press whole. A probe point is chosen by candidate, asking the layers at each, and the same
+press on the picture is the control that separates a press the harness never delivers from a press the question
+misroutes. The host's own answer — whether a gesture ran, whether the view moved, whether it was a pan, whether the
+press was ignored — printed under every probe step; the panel columns' fix needed none of this, its test feeding the
+bridge's own fold and reading the wheel out.
