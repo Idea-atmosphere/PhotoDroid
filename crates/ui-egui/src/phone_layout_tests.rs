@@ -676,10 +676,14 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     frames(&mut h, 2);
     let canvas = h.state().last_canvas_rect;
     let image = egui::Rect::from_center_size(canvas.center(), egui::vec2(400.0, 400.0));
-    // A point on the backdrop: inside the canvas's own rect, off the picture, and away from the rulers the canvas
-    // draws along its top and left edges — the picture is fit to the canvas's width, so the space is above and below.
-    let at = egui::pos2(canvas.center().x, canvas.bottom() - 16.0);
-    assert!(canvas.contains(at) && !image.contains(at), "the test's point is on the backdrop: {at:?} in canvas {canvas:?} around picture {image:?}");
+    // A point on the backdrop: between the picture's top and the canvas's rulers — the rulers take the canvas's top
+    // and left edges and the scroll bars its right and bottom when the picture runs past the view, so the press sits
+    // well inside all of them and off the picture.
+    let at = egui::pos2(canvas.center().x, image.top() - 24.0);
+    assert!(
+        canvas.shrink(32.0).contains(at) && !image.contains(at),
+        "the test's point is on the backdrop: {at:?} in canvas {canvas:?} around picture {image:?}"
+    );
     let before = h.state().ui.views[index].center;
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -687,12 +691,18 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     h.step();
     let held = h.state().canvas_tools.momentary.held().is_some();
     let armed = crate::canvas::tools::backdrop_finger(h.state(), &h.ctx);
-    println!("---- §6.18 the backdrop probe: a momentary tool held {held}, backdrop finger {armed}, at {at:?} in canvas {canvas:?}");
+    let answered = |app: &crate::PhotocraftApp| {
+        app.canvas_tools
+            .last_response
+            .as_ref()
+            .map(|r| (r.gesture.is_some(), r.view.is_some(), r.pan.is_some(), r.ignored_press.is_some()))
+    };
+    println!("---- §6.18 the backdrop probe: momentary held {held}, backdrop finger {armed}, answered (gesture, view, pan, ignored) {:?}", answered(h.state()));
     for i in 1..=4 {
         let here = at + egui::vec2(0.0, 25.0 * i as f32);
         h.input_mut().events.extend([touch(egui::TouchPhase::Move, here), egui::Event::PointerMoved(here)]);
         h.step();
-        println!("---- §6.18 the backdrop probe step {i}: center {:?}", h.state().ui.views[index].center);
+        println!("---- §6.18 the backdrop probe step {i}: center {:?}, answered {:?}", h.state().ui.views[index].center, answered(h.state()));
     }
     let end = at + egui::vec2(0.0, 100.0);
     h.input_mut().events.extend([touch(egui::TouchPhase::End, end), press(end, false)]);
