@@ -697,7 +697,13 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
             .as_ref()
             .map(|r| (r.gesture.is_some(), r.view.is_some(), r.pan.is_some(), r.ignored_press.is_some()))
     };
-    println!("---- §6.18 the backdrop probe: momentary held {held}, backdrop finger {armed}, answered (gesture, view, pan, ignored) {:?}", answered(h.state()));
+    let layer_at = h.ctx.layer_id_at(at);
+    let (down, origin) = h.ctx.input(|i| (i.pointer.primary_down(), i.pointer.press_origin()));
+    println!(
+        "---- §6.18 the backdrop probe: momentary held {held}, backdrop finger {armed}, egui down {down} at {origin:?}, layer at the press {layer_at:?} over the canvas's {:?}, answered (gesture, view, pan, ignored) {:?}",
+        h.state().last_canvas_layer,
+        answered(h.state())
+    );
     for i in 1..=4 {
         let here = at + egui::vec2(0.0, 25.0 * i as f32);
         h.input_mut().events.extend([touch(egui::TouchPhase::Move, here), egui::Event::PointerMoved(here)]);
@@ -709,6 +715,14 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     h.step();
     let after = h.state().ui.views[index].center;
     let moved = f32::hypot(after[0] - before[0], after[1] - before[1]);
+    // The control: the same press on the picture itself, where the brush has something to do. It separates a press
+    // the harness never delivers to the tool host from a press the backdrop question misroutes.
+    let on_image = image.center();
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, on_image), egui::Event::PointerMoved(on_image), press(on_image, true)]);
+    h.step();
+    println!("---- §6.18 the backdrop probe control: the same press on the picture at {on_image:?}, answered {:?}", answered(h.state()));
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, on_image), press(on_image, false)]);
+    h.step();
     assert!(
         moved > 5.0,
         "the picture follows a finger dragged across the backdrop (§6.18): the view moved {moved:.1} pt of its own (from {before:?} to {after:?}; momentary held {held}, backdrop finger {armed})"
