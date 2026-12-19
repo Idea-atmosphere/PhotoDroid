@@ -690,7 +690,7 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
         egui::pos2(canvas.center().x, image.top() - 24.0),
         egui::pos2(canvas.center().x, canvas.top() + 48.0),
     ];
-    let at = *candidates.iter().copied().find(|p| free(*p)).unwrap_or_else(|| {
+    let at = candidates.iter().copied().find(|p| free(*p)).unwrap_or_else(|| {
         panic!("the canvas has backdrop the press reaches: canvas {canvas:?} around picture {image:?}, candidates {:?}", candidates.map(|p| (p, h.ctx.layer_id_at(p))))
     });
     let before = h.state().ui.views[index].center;
