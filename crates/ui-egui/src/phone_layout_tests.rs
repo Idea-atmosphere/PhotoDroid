@@ -417,6 +417,39 @@ fn the_tool_strip_scrolls_sideways_under_a_finger() {
 }
 
 #[test]
+fn the_tool_strip_keeps_its_swipe_beside_a_document() {
+    // The report: with a document open the strip could not be swiped, and the run's log said why — the press was
+    // armed as a scroll of the dock's column beside the canvas and its swipe became wheels the strip does not take,
+    // while the strip's own tracker never saw a move. The columns were recorded over `room_rect` — the whole window
+    // the bands stand in — instead of the picture's room the body drew in. The region is the room now.
+    let mut h = harness(app_on(200, 200), NARROW);
+    frames(&mut h, 4);
+    let strip = phone::tool_strip_rect(&h.ctx).expect("the strip draws");
+    let offset = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> f32 {
+        h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll"))).map_or(0.0, |st| st.offset)
+    };
+    let start = egui::pos2(strip.right() - 30.0, strip.center().y);
+    let end = egui::pos2(strip.left() + 30.0, strip.center().y);
+    // A phone's finger: touches only, no pointer twin — the strip's tracker follows the contact by id.
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    h.input_mut().events.push(touch(egui::TouchPhase::Start, start));
+    h.step();
+    for i in 1..=10 {
+        let at = start + (end - start) * (i as f32 / 10.0);
+        h.input_mut().events.push(touch(egui::TouchPhase::Move, at));
+        h.step();
+    }
+    h.input_mut().events.push(touch(egui::TouchPhase::End, end));
+    frames(&mut h, 2);
+    let seen = h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll")));
+    assert!(
+        offset(&h) > 1.0,
+        "the strip keeps its swipe beside a document: the offset stayed {} (state {seen:?}, strip {strip:?})",
+        offset(&h)
+    );
+}
+
+#[test]
 fn the_shipped_sizes_parse_and_hold_the_keys_the_layout_names() {
     // The check that would have caught the sizes never applying: `AppSizes::parse_or_default` ignores a file that fails,
     // logging it, and the default set then applies — which looks exactly like a file nothing reads. Every key the phone

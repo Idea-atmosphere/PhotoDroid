@@ -373,11 +373,16 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // dock's own columns beside the canvas take both axes: the first hands-on run's log (§6.18) had a finger
             // dragged across the panels move nothing, while the sheet's same panel bodies scrolled — the bridge never
             // handed those drags to them. The canvas between the strips keeps its drags; they are the tool's.
+            //
+            // Every region here is the picture's room — `body_rect`, where the body drew — never `room_rect`, which is
+            // the whole window the bands stand in. A region that runs under the options row and the strip swallows the
+            // strip's swipe before its own tracker sees it: the second hands-on run's log had the strip's presses armed
+            // as a dock column's drag and the row never moved (§6.19).
             if sheet != Sheet::Closed {
-                regions.push(crate::phone_scroll::Region::both(room_rect(ui.ctx()).unwrap_or(ui.max_rect())));
+                regions.push(crate::phone_scroll::Region::both(body_rect(ui.ctx()).unwrap_or(ui.max_rect())));
             } else if home {
                 regions.push(crate::phone_scroll::Region::down(ui.max_rect()));
-            } else if let Some(room) = room_rect(ui.ctx()) {
+            } else if let Some(room) = body_rect(ui.ctx()) {
                 let canvas = app.last_canvas_rect;
                 if canvas.left() - room.left() > 8.0 {
                     regions.push(crate::phone_scroll::Region::both(egui::Rect::from_min_max(room.min, egui::pos2(canvas.left(), room.max.y))));
