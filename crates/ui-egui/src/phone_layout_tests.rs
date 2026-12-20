@@ -450,6 +450,63 @@ fn the_tool_strip_keeps_its_swipe_beside_a_document() {
 }
 
 #[test]
+fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
+    // The report: swiping the options row made its members vanish. A bar's line shows a member whole or not at all
+    // (craft-libs `run::cut_by_bar_view`), so a control the row's edge cut into was hidden whole until a scroll
+    // brought it in — while a phone's scroller keeps the half shown and the row going under the finger (§6.20). The
+    // member watched is the Move tool's "Show Transform Controls" check: the part of it its view shows (the interact
+    // rect) is the part a finger can still see and press, and a member the line cut away reports none of it however
+    // wide the member is laid out.
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    h.state_mut().ui.tool = crate::Tool::Move;
+    frames(&mut h, 2);
+    let band = phone::options_rect(&h.ctx).expect("the options row draws");
+    // One step of a finger's travel checked against the edge: the member moves with the row's scroll, and what its
+    // view shows of it must never be nothing while any part of the member is in the view's reach.
+    fn watch(h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, last_x: &mut Option<f32>, scrolled: &mut bool, crossing: &mut bool) {
+        let (rect, part) = crate::panels::options_bar::member_shown(&h.ctx, "Show Transform Controls")
+            .unwrap_or_else(|| panic!("the Move tool's checks draw on the row"));
+        let view = crate::panels::options_bar::body_view(&h.ctx).expect("the phone row records the view its members show in");
+        if last_x.is_some_and(|x| rect.min.x < x - 1.0) {
+            *scrolled = true;
+        }
+        *last_x = Some(rect.min.x);
+        // The shape the bar's line cut away whole: the member stands in the view's reach and reaches past its edge.
+        let in_reach = rect.min.x < view.max.x - 0.5 && rect.max.x > view.min.x + 0.5;
+        let outside = rect.min.x < view.min.x - 0.5 || rect.max.x > view.max.x + 0.5;
+        if in_reach && outside && rect.width() <= view.width() + 0.5 {
+            *crossing = true;
+            assert!(part.width() > 0.5, "a member half across the row's edge stays visible: member {rect:?}, view {view:?}, shown {part:?}");
+        }
+    }
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let (mut scrolled, mut crossing) = (false, false);
+    let mut last_x: Option<f32> = None;
+    // Short swipes across the row, so no step of the scroll skips the moment the member stands at the edge; the fold
+    // turns each travel into the sideways wheels the row scrolls by (§6.16).
+    for _ in 0..10 {
+        let from = egui::pos2(band.right() - 20.0, band.center().y);
+        let to = egui::pos2(band.right() - 100.0, band.center().y);
+        h.input_mut().events.extend([touch(egui::TouchPhase::Start, from), egui::Event::PointerMoved(from), press(from, true)]);
+        h.step();
+        watch(&h, &mut last_x, &mut scrolled, &mut crossing);
+        for i in 1..=8 {
+            let at = from + (to - from) * (i as f32 / 8.0);
+            h.input_mut().events.extend([touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
+            h.step();
+            watch(&h, &mut last_x, &mut scrolled, &mut crossing);
+        }
+        h.input_mut().events.extend([touch(egui::TouchPhase::End, to), press(to, false)]);
+        frames(&mut h, 2);
+        watch(&h, &mut last_x, &mut scrolled, &mut crossing);
+    }
+    assert!(scrolled, "the swipes scrolled the row: its member never moved");
+    assert!(crossing, "the swipes never stood the member at the row's edge: the vanishing was not tested");
+}
+
+#[test]
 fn the_shipped_sizes_parse_and_hold_the_keys_the_layout_names() {
     // The check that would have caught the sizes never applying: `AppSizes::parse_or_default` ignores a file that fails,
     // logging it, and the default set then applies — which looks exactly like a file nothing reads. Every key the phone

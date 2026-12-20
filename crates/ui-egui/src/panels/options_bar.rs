@@ -8,12 +8,12 @@ use craft::behavior::{EditEvents, IconId, NumberCodec};
 use craft::ui::bars::{Bar, BarHome, BarKind, BarOutput, BarTool};
 use craft::ui::buttons::{IconButton, PopupMark, ToggleButton};
 use craft::ui::choice::Checkbox;
-use craft::ui::contract::{Bind, Entry, Gap, MemoProps, MemoView, Outbox, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
+use craft::ui::contract::{Bind, Entry, Gap, InBar, MemoProps, MemoView, Outbox, PopupKind, Props as _, Show as _, ShowContainer as _, Trigger};
 use craft::ui::display::Divider;
 use craft::ui::form::Field;
 use craft::ui::layout_components::Row;
 use craft::ui::menu::Menu;
-use craft::ui::runtime::env::{Env, Label, UnitKind, WheelScope, with_env};
+use craft::ui::runtime::env::{Env, Label, UnitKind, WheelScope, in_room, with_env};
 use craft::ui::text::{NumberField, RangeAlert};
 use photocraft_paint::BrushSettings;
 
@@ -99,6 +99,20 @@ pub(crate) fn edit_key(app: &PhotocraftApp) -> (Option<End>, bool) {
 ///
 /// Each pass applies the commit or cancel its own bar took; a second pass of a frame applies none of the first pass's.
 pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    options_bar_in(app, ui, false);
+}
+
+/// The options bar as the phone draws it (§6.20 of `docs/phone-ui-rebuild.md`): the same bar, the same members, but
+/// the body stands in a room of its own. A bar's line shows a member whole or not at all (craft-libs
+/// `run::cut_by_bar_view`): a control the row's edge cut into was hidden whole until a scroll brought it in — so a
+/// swipe across the row made members vanish where a phone's scroller keeps them half shown and scrolling. In the room
+/// no bar line judges the members, and what clips them is the view's own edge. The row's scroll is unchanged: the same
+/// sideways wheels a finger's swipe folds into move it.
+pub fn phone_options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    options_bar_in(app, ui, true);
+}
+
+fn options_bar_in(app: &mut PhotocraftApp, ui: &mut egui::Ui, phone: bool) {
     let tool = app.ui.tool;
     let ending = ending(app, tool);
     // The bar's right end stays for every tool. It reads only copies of the app's state: the body holds the app.
@@ -121,7 +135,29 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         right_end(ui, searching, &workspaces, &mut ends);
     });
     // A value control of the bar takes the wheel without a click, as the Mode dropdown and the fields did.
-    let shown = bar.show(ui, |ui, _| with_env(ui, |set| set.wheel = Some(WheelScope::Free), |ui| body(app, ui)));
+    let shown = bar.show(ui, |ui, _| {
+        if !phone {
+            with_env(ui, |set| set.wheel = Some(WheelScope::Free), |ui| body(app, ui));
+            return;
+        }
+        // Where the row shows its members, for the layout tests (§6.20): the body's clip is the view's edge.
+        ui.ctx().data_mut(|d| d.insert_temp(body_view_id(), ui.clip_rect()));
+        // The members stand in a room of their own (`in_room`), as wide as the row's content and clipped to the view.
+        // A room leaves the bar (`InBar(false)`, so a pane opened from a bar is not the bar's line), which is what
+        // stops the line from cutting a member whole at the edge; the InBar look the members draw with is set back on,
+        // so nothing of their arrangement changes. The room's own reset of the wheel scope is undone too.
+        let room = ui.max_rect();
+        in_room(ui, room, |ui| {
+            with_env(
+                ui,
+                |set| {
+                    set.wheel = Some(WheelScope::Free);
+                    set.values.set(InBar(true));
+                },
+                |ui| body(app, ui),
+            )
+        });
+    });
     if share_clicked && let Err(e) = crate::menus::invoke(app, ui.ctx(), "file.export.shareJpg", json!({})) {
         app.ui.status = e;
     }
@@ -446,7 +482,33 @@ pub(super) fn labelled<R>(ui: &mut egui::Ui, label: &str, mut add: impl FnMut(&m
 
 /// A check box named `label` over `value`.
 pub(super) fn check(ui: &mut egui::Ui, label: &str, value: Bind<'_, bool>) {
-    Checkbox::new(value).label(label.to_owned()).show(ui);
+    let out = Checkbox::new(value).label(label.to_owned()).show(ui);
+    // The rect the check takes on the row and the part of it its view shows, for the layout tests (§6.20): the
+    // interact rect is the part clipping leaves a finger able to see and press, so a member a bar's line cut away
+    // whole reports none however wide it is laid out.
+    let rect = out.response.rect;
+    let shown = out.response.interact_rect;
+    ui.ctx().data_mut(|d| d.insert_temp(member_shown_id(label), (rect, shown)));
+}
+
+/// What [`check`] last recorded for the check box `label`: the rect it took on the row, and the part of it its view
+/// showed. The phone's layout tests read it (§6.20).
+pub(crate) fn member_shown(ctx: &egui::Context, label: &str) -> Option<(egui::Rect, egui::Rect)> {
+    ctx.data(|d| d.get_temp(member_shown_id(label)))
+}
+
+fn member_shown_id(label: &str) -> egui::Id {
+    egui::Id::new(("phone-options-member", label))
+}
+
+/// Where [`phone_options_bar`] last drew its members: the view whose edge clips them. The phone's layout tests read
+/// it (§6.20).
+pub(crate) fn body_view(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp(body_view_id()))
+}
+
+fn body_view_id() -> egui::Id {
+    egui::Id::unique("phone-options-body-view")
 }
 
 /// A number field named `label` over `value` (in `unit` when it is not empty), limited to `range`. The events of this

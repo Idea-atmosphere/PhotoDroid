@@ -748,3 +748,32 @@ and no builder turns the overlay off, so the phone cannot ask for the plain clip
 framework's (the pinned `craft-libs` revision) or a phone-side arrangement of the bar's members. The screenshots of
 the run show the shape of it: the Move bar reads Home, the tool, "Auto-Select:" and its checkbox, then empty room to
 the trailing group — the missing members' own space, painted over by the rule.
+
+### 6.20. The row that hides its members whole: a room of its own, and a phone scroller's clip
+
+The phone-side fix of the two offered for §6.19's vanishing members is in. Where the rule lives is now known exactly:
+a member of a bar's line is judged against the scroll's view (craft-libs `contract/run.rs`, `cut_by_bar_view` — the
+member is a bar line's when `InBar` is set and the body it stands in is a horizontal lazy view) and a member the view
+cuts into is run with a clip of `Rect::NOTHING` — painted nowhere, but keeping its tab stop — "until a scroll brings it
+in whole" (`label/step.rs` hides the captioned pair the same way). Every swipe therefore walked the row's members
+through a band of invisibility at both edges: half shown is not a thing the rule allows.
+
+The phone's options bar draws its body in a room of its own now (`in_room`, `panels::options_bar::phone_options_bar`).
+A room is a layout room of its own (`Env::new_room`), and it clears the lazy view: with no bar line judging the
+members, `cut_by_bar_view` cuts nothing, and what clips them at the edge is the body's own view clip — the half shown
+stays shown, and the rest scrolls in under the finger. The room also leaves the bar (`InBar(false)`, so a pane opened
+from a bar is not the bar's line), so the members' `InBar` look — a field's caption beside its control, a select that
+fits its entries, the in-bar gaps — is set back on over it and nothing of their arrangement changes. The bar itself is
+untouched: the same lead, the same trailing group outside the scroll, the same commit and cancel cells, the same
+sideways wheels moving the same scroll. The slot no longer memoizes the row by its content version (`|_| None`, as the
+top bar and the strip): a swipe's scroll is not a change of content, and a pass that replayed a kept paint would leave
+the row where it was while a finger moved it.
+
+What the tests read is what a finger sees. Every check box of the options row records the rect it took and the part of
+it its view shows (`options_bar::member_shown` — the interact rect, the part clipping leaves a finger able to press),
+and the phone's row records the view itself (`options_bar::body_view`).
+`the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it` walks the Move tool's "Show Transform
+Controls" across the row's edge with short touches-only swipes — the fold turns each into the sideways wheels the row
+scrolls by (§6.16) — and at every step where the member stands in the view's reach and reaches past its edge, the
+part shown must be more than nothing. Before the fix that is exactly the shape of the report: the member stood half
+across the edge and reported none of itself shown.
