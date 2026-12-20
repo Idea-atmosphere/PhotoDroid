@@ -726,3 +726,25 @@ press on the picture is the control that separates a press the harness never del
 misroutes. The host's own answer — whether a gesture ran, whether the view moved, whether it was a pan, whether the
 press was ignored — printed under every probe step; the panel columns' fix needed none of this, its test feeding the
 bridge's own fold and reading the wheel out.
+
+### 6.19. The strip's swipe, and a bar that hides its own members
+
+The second hands-on run (`photocraft-log-4.txt`) said the strip still could not be swiped with a document open, and
+the log said why in one line: the press on the strip was armed as a scroll of **the dock's column beside the canvas**
+(the swipe's wheels carried the vertical share only a `both` region sends), so the bridge turned the swipe into wheels
+the strip — which has no scroll part of the framework at all — cannot take, while its own tracker never saw a move.
+The columns and the sheet's room were recorded over `room_rect`, which on a phone is **the whole window the bands
+stand in** (`chrome_body` says so over the recording), so every page region ran under the options row and the strip.
+The regions are the body's room now — `body_rect`, where the body drew — and `the_tool_strip_keeps_its_swipe_beside_a_document`
+drags the strip with touches alone beside a document and reads the row's offset.
+
+The run also carried the report that the options row — the tool settings bar above the strip — **hides some of its
+members when it is swiped**. That is the framework's bar rule, not a phone bug of ours: a `Bar` scrolls under its
+overlay bar (the lead and the trailing group stand outside the scroll) and "a member … is not shown until a scroll
+brings it in whole" (craft-libs `bars/bar.rs`), so the members beside the viewport's edges — the Move bar's target
+select, Show Transform Controls and the align strip after Auto-Select — are painted nowhere instead of clipping at
+the edge like a phone's scroller. The bar's scroll is baked into the framework's `Bar::new` (`Scroll::horizontal().overlay()`)
+and no builder turns the overlay off, so the phone cannot ask for the plain clip from here; the fix is either the
+framework's (the pinned `craft-libs` revision) or a phone-side arrangement of the bar's members. The screenshots of
+the run show the shape of it: the Move bar reads Home, the tool, "Auto-Select:" and its checkbox, then empty room to
+the trailing group — the missing members' own space, painted over by the rule.
