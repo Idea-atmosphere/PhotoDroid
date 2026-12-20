@@ -777,3 +777,16 @@ Controls" across the row's edge with short touches-only swipes — the fold turn
 scrolls by (§6.16) — and at every step where the member stands in the view's reach and reaches past its edge, the
 part shown must be more than nothing. Before the fix that is exactly the shape of the report: the member stood half
 across the edge and reported none of itself shown.
+
+## 6.21 — 2026-12-05 — The row's own proof, and its swipe driven every way the harness can run
+
+Run `50678032010` (branch, `2fef32b`) failed one job: the layout geometry, at the new test's first gate — `assert!(scrolled)` — the row's member never moved under the test's swipes, so the cut fix's crossing check was never reached. Why the harness's swipes scrolled nothing is still open (the fold arms, the wheels are what the row scrolls by, and every wheel-of-a-swipe path in the test comes out the same); it is a test-harness gap more likely than the row's, since the user's own swipes did move the row's members across its edge (that is the vanish they reported).
+
+What the test does now:
+
+- **The fix is proven standing still.** The Move tool's members run past the view's edge at rest — one of them (the Auto-Select target select, or the check beside it) always stands across it. The watch now covers all three members, asserts at rest that one crosses the edge, and at every pass that the crossing member's shown part (its `interact_rect`) is more than half a point: the old cut reported **none** of it, and §6.20's room clip reports the half. No scrolling is needed to catch the vanish — which is exactly the frame the user screenshotted.
+- **The swipe is driven both ways, by both routes.** Touch swipes over the row's lead (buttons — no value control takes the wheel) alternate with the platform's own `MouseWheel` events sent straight, each way. Whatever the harness can run, the row must walk under it, and the member's x says so.
+- The select now reports its rects like the checks do (`panels::options_bar::note_member`), so the member the edge stands across at rest is watched too.
+- Failure messages carry the last member x and the view rect; the geometry job keeps its one failing test at most.
+
+Unresolved: why a swipe's wheels moved nothing in the harness (the layer delivery of `wheel::begin`, the frozen egui-kittest clock against gesture gaps, or the fold's arming on synthetic events). If `scrolled` still fails after this run, the row's finger tracking goes the tool strip's way (its own tracker under the fold's press swallow), which the harness drives fine.

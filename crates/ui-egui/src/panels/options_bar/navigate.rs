@@ -24,7 +24,9 @@ fn move_members(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (auto_select, target, transform) = bind_tracked!(app.ui.tool_options => move_auto_select, move_target, move_show_transform);
     check(ui, tl!("Auto-Select:"), auto_select);
     let targets = [Entry::new("group".to_owned(), tl!("Group").to_owned()), Entry::new("layer".to_owned(), tl!("Layer").to_owned())];
-    Select::new(tl!("Auto-Select:").to_owned(), target, &targets).show(ui);
+    let out = Select::new(tl!("Auto-Select:").to_owned(), target, &targets).show(ui);
+    // The row's member the edge stands across at rest is this select: its shown part is the layout tests' oracle (§6.20).
+    super::note_member(ui, "Auto-Select target", out.response.rect, out.response.interact_rect);
     Divider::vertical().show(ui);
     check(ui, tl!("Show Transform Controls"), transform);
     Divider::vertical().show(ui);
