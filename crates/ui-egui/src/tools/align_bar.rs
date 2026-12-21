@@ -102,6 +102,9 @@ enum GearOption {
 fn gear(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let label = tl!("Options").to_string();
     let button = IconButton::new(IconId::new("settings")).label(label.clone()).popup(PopupKind::Menu).show(ui);
+    // The row's last member: the layout tests watch the part of it its view shows (§6.22) — at a phone's width the
+    // gear is where the row runs past its view first.
+    crate::panels::options_bar::note_member(ui, "Align gear", button.response.rect, button.response.interact_rect);
     let o = &app.ui.tool_options;
     let entries = [
         Entry::new(GearOption::HoverBounds, tl!("Show layer bounds on hover").to_string()).checked(o.move_show_hover_bounds),

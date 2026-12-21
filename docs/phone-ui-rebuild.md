@@ -807,8 +807,9 @@ The round's four asks, in the order the review gave them:
    styles), History (history, actions, layer comps, notes), Color & Swatches (color, swatches, gradients, the
    gradient editor, patterns), Properties (properties, adjustments, shapes, tool presets), Navigator (navigator,
    histogram, info, the measurement log), Type (character, paragraph, glyphs), Brushes (brushes, the brush
-   settings, the clone source) and Timeline (timeline, the modifier keys). The groups' squares wrap in a grid of
-   four: one line of squares runs off a phone's frame before the last group is reachable.
+   settings, the clone source) and Timeline (timeline, the modifier keys). The groups' squares sit four in a line in
+   a fixed-column grid — the `Stack` fit of fill columns put them one under another in the dialog, which sizes from
+   its content, and the sheet grew eight rows of squares tall.
 
 3. **The quick-actions bar is one compact row.** At a phone's canvas the framework's task bar wrapped its six
    controls two by two into a popup over the middle of the screen, where the reference keeps one small row under

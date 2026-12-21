@@ -489,7 +489,7 @@ pub(super) fn check(ui: &mut egui::Ui, label: &str, value: Bind<'_, bool>) {
 /// The rect `rect` takes on the row and the part of it `shown` its view shows, under `label`'s name: for the layout
 /// tests (§6.20). The interact rect is the part clipping leaves a finger able to see and press, so a member a bar's
 /// line cut away whole reports none however wide it is laid out.
-pub(super) fn note_member(ui: &mut egui::Ui, label: &str, rect: egui::Rect, shown: egui::Rect) {
+pub(crate) fn note_member(ui: &mut egui::Ui, label: &str, rect: egui::Rect, shown: egui::Rect) {
     ui.ctx().data_mut(|d| d.insert_temp(member_shown_id(label), (rect, shown)));
 }
 

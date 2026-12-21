@@ -87,14 +87,25 @@ fn harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Ha
 
 /// `n` frames as the app's own frame runs them: the framework's per-frame work first (this is what installs the root
 /// the theme's sizes come from), then the pass. Without it the framework draws with its default sizes and every band
-/// comes out at the default density's height.
+/// comes out at the default density's height. The harness's clock is advanced by hand each frame: egui-kittest's
+/// `step_impl` sets only `predicted_dt` and never `input.time`, and the framework's wheel gestures time themselves on
+/// it (§6.22).
 fn frames(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, n: usize) {
     for _ in 0..n {
+        let at = h.input().time.unwrap_or(0.0) + 1.0 / 60.0;
+        h.input_mut().time = Some(at);
         let ctx = h.ctx.clone();
         h.state_mut().framework_before_input(&ctx);
         h.step();
         h.state_mut().framework_before_input(&ctx);
     }
+}
+
+/// One plain step with the harness's clock advanced, as [`frames`] does (§6.22).
+fn step_clocked(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
+    let at = h.input().time.unwrap_or(0.0) + 1.0 / 60.0;
+    h.input_mut().time = Some(at);
+    h.step();
 }
 
 #[test]
@@ -457,7 +468,9 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
     // Move tool's members fill the row wider than the room leaves, so at rest one of them stands across the view's
     // edge: the part of it its view shows (the interact rect) is the part a finger can still see and press, and a
     // member the line cut away reports none of it however wide the member is laid out.
-    let mut h = harness(app(), UPRIGHT);
+    // The row overflows its view where the fit stops covering it: a narrow phone runs its members past the edge at
+    // rest, so a crossing member exists without trusting the harness's scroll (the invariant is width-independent).
+    let mut h = harness(app(), vec2(300.0, 700.0));
     frames(&mut h, 4);
     h.state_mut().ui.tool = crate::Tool::Move;
     frames(&mut h, 2);
@@ -468,7 +481,7 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
         let view = crate::panels::options_bar::body_view(&h.ctx).expect("the phone row records the view its members show in");
         let mut lead_x = f32::INFINITY;
         let mut seen = Vec::new();
-        for label in ["Auto-Select:", "Auto-Select target", "Show Transform Controls"] {
+        for label in ["Auto-Select:", "Auto-Select target", "Show Transform Controls", "Align gear"] {
             let Some((rect, part)) = crate::panels::options_bar::member_shown(&h.ctx, label) else { continue; };
             seen.push((label, rect, part));
             lead_x = lead_x.min(rect.min.x);
@@ -502,7 +515,7 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
         crossing,
         "the members cross the view's edge at rest: none did — band {band:?}, view {:?}, members {:?}",
         crate::panels::options_bar::body_view(&h.ctx),
-        ["Auto-Select:", "Auto-Select target", "Show Transform Controls"].map(|label| crate::panels::options_bar::member_shown(&h.ctx, label))
+        ["Auto-Select:", "Auto-Select target", "Show Transform Controls", "Align gear"].map(|label| crate::panels::options_bar::member_shown(&h.ctx, label))
     );
     // Short swipes across the row's lead — buttons, so no value control takes the wheel — both ways, and with them the
     // platform's own wheels sent straight, both ways too: whichever the harness can run, the row must walk under it.
@@ -516,12 +529,12 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
             (egui::pos2(band.left() + 40.0, y), egui::pos2(band.left() + 120.0, y))
         };
         h.input_mut().events.extend([touch(egui::TouchPhase::Start, from), egui::Event::PointerMoved(from), press(from, true)]);
-        h.step();
+        step_clocked(&mut h);
         watch(&h, &mut last_x, &mut scrolled, &mut crossing);
         for i in 1..=8 {
             let at = from + (to - from) * (i as f32 / 8.0);
             h.input_mut().events.extend([touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
-            h.step();
+            step_clocked(&mut h);
             watch(&h, &mut last_x, &mut scrolled, &mut crossing);
         }
         h.input_mut().events.extend([touch(egui::TouchPhase::End, to), press(to, false)]);
@@ -529,10 +542,10 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
         watch(&h, &mut last_x, &mut scrolled, &mut crossing);
         let way = if step % 2 == 0 { -80.0 } else { 80.0 };
         h.input_mut().events.extend([egui::Event::PointerMoved(mid), wheel(egui::vec2(way, 0.0), egui::TouchPhase::Start)]);
-        h.step();
+        step_clocked(&mut h);
         watch(&h, &mut last_x, &mut scrolled, &mut crossing);
         h.input_mut().events.extend([egui::Event::PointerMoved(mid), wheel(egui::vec2(way, 0.0), egui::TouchPhase::Move)]);
-        h.step();
+        step_clocked(&mut h);
         h.input_mut().events.extend([egui::Event::PointerMoved(mid), wheel(egui::Vec2::ZERO, egui::TouchPhase::End)]);
         frames(&mut h, 2);
         watch(&h, &mut last_x, &mut scrolled, &mut crossing);
@@ -674,16 +687,17 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
         println!("---- §6.18 the quick actions bar::{name} Remove background {icon:?}");
         assert!(icon.width() <= 66.0, "on a phone, Remove background is its icon alone ({name}, §6.18): {:.1} pt wide", icon.width());
     }
-    // A wide phone window with a wide document: the bar is as wide as the canvas it stands under, and a phone's
-    // pictures leave it under the row's want — the icon still, never a cut word. The room and the bar's own box print
-    // so the width the bar is given is on record.
+    // A wide phone window with a wide document: the canvas fills the body (§6.22), so the area the bar stands in is
+    // past the words' room (§6.18's rule: a canvas 460 pt wide or more keeps them) and the compact row fits the
+    // words whole in the bar the picture gives it. A cut word is the one thing forbidden; whole words here are the
+    // rule's own answer. The room and the bar's own box print so the width the bar is given is on record.
     let mut h = harness(app_on(500, 300), vec2(560.0, 800.0));
     h.state_mut().ui.panels.context_task_bar = true;
     frames(&mut h, 4);
     let room = phone::room_rect(&h.ctx).expect("the layout records the room");
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
     println!("---- §6.18 the quick actions bar::WIDE Remove background {wide:?} in room {room:?} bar {:?}", h.state().ui.task_bar_shown);
-    assert!(wide.width() <= 66.0, "a phone's pictures keep the icon alone (§6.18): {:.1} pt wide", wide.width());
+    assert!(wide.width() >= 145.0 || wide.width() <= 66.0, "a wide phone's canvas keeps the word whole or the icon alone (§6.18/§6.22): {:.1} pt wide", wide.width());
     // A desktop's canvas has the row's room and keeps the words whole.
     let mut h = harness(app_on(800, 500), vec2(1400.0, 900.0));
     h.state_mut().ui.panels.context_task_bar = true;
@@ -872,19 +886,21 @@ fn a_finger_drag_across_the_dock_panels_scrolls_them() {
     // The first hands-on run's log (§6.18): two fingers dragged across the dock's panel columns and one along the
     // tool rail moved nothing — "nothing happens when I tap and drag some buttons". The panels' bodies scroll
     // themselves; the bridge simply never handed those drags to them, while the same bodies inside a sheet scrolled.
+    // The phone's panels are those sheet bodies now (§6.22): the columns beside the canvas are the desktop's chrome,
+    // and the canvas fills the body — so the drag is across the panels sheet the top bar's button opens.
     let mut h = harness(app(), UPRIGHT);
     frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 4);
     let room = phone::body_rect(&h.ctx).expect("the body records its room");
-    let canvas = h.state().last_canvas_rect;
-    // A press beside the canvas: in the room, off the canvas's own rect — the dock's column of panels.
-    let at = egui::pos2(room.right() - 12.0, room.center().y);
-    assert!(room.contains(at) && !canvas.contains(at), "the test's point is beside the canvas: {at:?} in room {room:?} around canvas {canvas:?}");
+    // A press across the sheet's panels: a sheet's column takes both axes (§6.17).
+    let at = room.center();
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(7), phase, pos, force: None };
     let events = vec![touch(egui::TouchPhase::Start, at), touch(egui::TouchPhase::Move, at + egui::vec2(0.0, -30.0))];
     let out = crate::phone_scroll::fold_recorded(&h.ctx, events);
     assert!(
         out.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })),
-        "a finger's drag across the dock's panels becomes the wheel that scrolls them (§6.18): the bridge sent {out:?}"
+        "a finger's drag across the sheet's panels becomes the wheel that scrolls them (§6.18): the bridge sent {out:?}"
     );
 }
 

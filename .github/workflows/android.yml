@@ -145,8 +145,9 @@ jobs:
             # (a compile failure prints no test names) or when `head` closes the pipe on grep early.
             failing=$(grep -E "^test .* FAILED|^failures:$" -A6 "$RUNNER_TEMP/phone.log" | head -n 12 | tr '\n' ' ' || true)
             echo "::error title=A phone layout check fails::${failing:-see the job log}"
-            # The panic's own words: the assertion and its left/right, which the names above do not carry.
-            panic=$(grep -E "^---- |panicked at|assertion|^  left:|^ right:|^test result|^error" "$RUNNER_TEMP/phone.log" | head -n 40 | tr '\n' ' ' | sed -e 's/%/%25/g' | head -c 3000 || true)
+            # The panic's own words: the assertion and its left/right, which the names above do not carry. `-A1`
+            # keeps the line under `panicked at` — the assertion's own message, where the geometry prints its rects.
+            panic=$(grep -E -A1 "^---- |panicked at|assertion|^  left:|^ right:|^test result|^error" "$RUNNER_TEMP/phone.log" | head -n 60 | tr '\n' ' ' | sed -e 's/%/%25/g' | head -c 3000 || true)
             echo "::error title=Why the phone layout check fails::${panic:-no panic line}"
             bash .github/scripts/report-failure.sh "A phone layout check fails" "$RUNNER_TEMP/phone.log" || true
             exit 1
