@@ -216,7 +216,14 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) 
                 }
                 advance(&mut drag, pos, &mut out, ctx);
             }
-            Event::PointerMoved(pos) if drag.origin.is_some() && drag.finger.is_none() && drag.dragging => advance(&mut drag, pos, &mut out, ctx),
+            // A pointer's move under a followed touch is that touch's emulated one: the touch's own move above already
+            // asked the scroll, so the twin is swallowed and asks nothing again — the one move the gesture adds is the
+            // pointer that follows the finger (§6.23). A mouse's move is the gesture's own step. A tap's moves pass on:
+            // nothing scrolls, and the row under the finger sees them.
+            Event::PointerMoved(pos) if drag.origin.is_some() && drag.dragging && drag.finger.is_some() => {
+                let _ = pos;
+            }
+            Event::PointerMoved(pos) if drag.origin.is_some() && drag.dragging => advance(&mut drag, pos, &mut out, ctx),
             // The lift: a scroll's is swallowed and closes the wheel's gesture; a tap's passes both its halves on. A
             // stray's lift is no lift of the gesture under another finger (§6.23).
             Event::Touch { phase: TouchPhase::End | TouchPhase::Cancel, id, .. } if drag.finger == Some(id) && drag.dragging => {
@@ -242,8 +249,8 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) 
                 }
             }
             other => {
-                // The followed contact's own end closes an armed gesture that never dragged (a tap). A stray's end
-                // closes nothing (§6.23).
+                // The followed contact's own end closes an armed gesture that never dragged (a tap). A stray touch's
+                // end closes nothing (§6.23); a mouse's release closes whatever it began.
                 if matches!(other, Event::Touch { phase: TouchPhase::End | TouchPhase::Cancel, id, .. } if drag.finger == Some(id))
                     || matches!(other, Event::PointerButton { pressed: false, .. } if drag.finger.is_none())
                 {

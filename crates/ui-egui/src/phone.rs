@@ -43,6 +43,7 @@ use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
+use craft::ui::contract::overlay::{FloatPlace, OverlayFit, Place, ViewportShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::{Row, Stack};
@@ -894,6 +895,17 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
+/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, on both axes — the old
+/// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
+/// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
+/// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
+fn margin_share(ui: &egui::Ui) -> ViewportShare {
+    let room = ui.max_rect();
+    let room_w = room.width().max(1.0);
+    let room_h = room.height().max(1.0);
+    ViewportShare::new(((room_w - 48.0) / room_w).clamp(0.1, 1.0), ((room_h - 48.0) / room_h).clamp(0.1, 1.0))
+}
+
 /// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
 /// the dock's own body for it, so the sheet and the desktop column never drift apart.
 fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
@@ -919,14 +931,21 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .opened(Bind::bound(&mut open))
         .title_icon(IconId::new(icon))
         .initial_focus(craft::ui::runtime::focus::Initial::Keep)
-        // Edge grips resize the sheet and the size the user leaves it at is kept (§6.23): the dialog's own fit goes
-        // to `Resizable` here, so the overlay below must not set a fit of its own.
-        .resizable(true)
-        .first_place(at, egui::Align2::LEFT_BOTTOM)
-        // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
-        // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
-        // The opening size is the margin rule's (§6.18) and the least it may be shrunk to keeps a panel reachable.
-        .overlay(|overlay| overlay.body_scroll(false).size(egui::vec2(room.width() - 48.0, room.height() - 48.0)).min_size(egui::vec2(240.0, 180.0)))
+        // The sheet comes up from the bottom and its height is the user's to adjust, as the old layout's bottom sheet
+        // was (§6.23). Everything the overlay needs is set in this one change: a builder's later `.overlay(...)` calls
+        // replace an earlier one, so the resizable grips, the fit that holds the user's size, the place at the room's
+        // bottom margin and the opening size must travel together. Each panel in the sheet scrolls its own body, and a
+        // panel whose body is one collection (the Layers tree) owns that scroll itself: the dialog's own scroll would
+        // take it, and craft refuses a collection that shares one (`body_scroll(false)`).
+        .overlay(|overlay| {
+            overlay
+                .resizable(true)
+                .fit(OverlayFit::Resizable)
+                .place(Place::Float(FloatPlace::corner_at(at, egui::Align2::LEFT_BOTTOM)))
+                .size(egui::vec2(room.width() - 48.0, room.height() - 48.0))
+                .min_size(egui::vec2(240.0, 180.0))
+                .body_scroll(false)
+        })
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
@@ -1007,14 +1026,11 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
-    // The same bottom-sheet model as the dock sheet's (§6.23): up from the bottom, adjustable, the margin rule's size.
-    let room = ui.max_rect();
-    let at = egui::pos2(room.min.x + 24.0, room.max.y - 24.0);
+    // The same margin rule's cap as the dock sheet's (§6.18).
+    let share = margin_share(ui);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .resizable(true)
-        .first_place(at, egui::Align2::LEFT_BOTTOM)
-        .overlay(|overlay| overlay.size(egui::vec2(room.width() - 48.0, room.height() - 48.0)).min_size(egui::vec2(240.0, 180.0)))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {
