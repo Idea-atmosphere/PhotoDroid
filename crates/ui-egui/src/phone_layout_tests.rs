@@ -637,14 +637,37 @@ fn the_sheets_fit_the_screen_less_its_margin() {
             .query_all_by(|n| n.label().is_some_and(|l| l == sheet_name))
             .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
             .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
-        let d = dialog.rect();
-        println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
+        // The query finds the sheet's body: the biggest node named for the sheet is the content band between the
+        // dialog's title and its foot, a chrome's worth of box smaller than the dialog itself. The box the rules
+        // below speak of — the margin's, the bottom-sheet's (§6.23) — is the frame around the body: the biggest of
+        // the body's ancestors that still stands inside the room (the window root above and the room's own band are
+        // bigger and are not the dialog). The chain of ancestors prints with the box, so a wrong box shows what the
+        // kit held.
+        let body = dialog.rect();
+        let mut chain: Vec<String> = Vec::new();
+        let mut d = body;
+        let mut up = dialog;
+        while let Some(p) = up.parent() {
+            let pr = p.rect();
+            chain.push(format!("{:?}@{:?}", p.accesskit_node().label(), pr));
+            let holds_body = pr.min.x <= body.min.x + 1.0
+                && pr.min.y <= body.min.y + 1.0
+                && pr.max.x >= body.max.x - 1.0
+                && pr.max.y >= body.max.y - 1.0;
+            let inside_room = pr.width() < room.width() - 1.0 && pr.height() < room.height() - 1.0;
+            if holds_body && inside_room && pr.area() > d.area() {
+                d = pr;
+            }
+            up = p;
+        }
+        println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {d:?} (body {body:?}) in room {room:?}");
+        println!("---- §6.18 the sheet's ancestors::{name} {}", chain.join(" | "));
         assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
-        // The sheet comes up from the bottom (§6.23): its box stands at the room's bottom margin — main's bottom-sheet
-        // model, whose height the user adjusts with the sheet's edge grips. The node the query finds may be the
-        // dialog's frame or the body inside its chrome; either way the sheet stands in the bottom stretch of the
-        // margin, where a centred dialog never does.
-        assert!(d.bottom() >= keep.bottom() - 32.0, "the sheet rises from the bottom ({name}): {d:?} vs {keep:?}");
+        // The sheet comes up from the bottom (§6.23): its frame stands at the room's bottom edge — main's
+        // bottom-sheet model, whose height the user adjusts with the sheet's edge grips — where a centred dialog
+        // never stands. The frame's foot is the footer's; the body inside the chrome ends higher, which is what
+        // measuring the body instead of the frame looked like.
+        assert!(d.bottom() >= keep.bottom() - 32.0, "the sheet rises from the bottom ({name}): {d:?} (body {body:?}) vs {keep:?}");
         // What the sheet holds: its rows, fields and labels, each with its box — printed before any assert, so the
         // evidence reaches the run whatever the assert decides. A row laid out under the frame or beyond it is the
         // scrolls' content (§6.16, §6.17) and is reached by a finger dragged across; the rule the dialog keeps for
