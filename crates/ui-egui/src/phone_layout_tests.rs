@@ -468,9 +468,10 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
     // Move tool's members fill the row wider than the room leaves, so at rest one of them stands across the view's
     // edge: the part of it its view shows (the interact rect) is the part a finger can still see and press, and a
     // member the line cut away reports none of it however wide the member is laid out.
-    // The row overflows its view where the fit stops covering it: a narrow phone runs its members past the edge at
-    // rest, so a crossing member exists without trusting the harness's scroll (the invariant is width-independent).
-    let mut h = harness(app(), vec2(300.0, 700.0));
+    // The members' reaches run past the view's edge at rest — the edge stands across a check's label at the user's
+    // own 411 pt (§6.22) — so a crossing member exists without trusting the harness's scroll: the invariant is
+    // width-independent and the at-rest frame is the one the user screenshotted.
+    let mut h = harness(app(), UPRIGHT);
     frames(&mut h, 4);
     h.state_mut().ui.tool = crate::Tool::Move;
     frames(&mut h, 2);

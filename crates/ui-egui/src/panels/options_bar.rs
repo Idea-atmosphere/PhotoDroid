@@ -482,8 +482,17 @@ pub(super) fn labelled<R>(ui: &mut egui::Ui, label: &str, mut add: impl FnMut(&m
 
 /// A check box named `label` over `value`.
 pub(super) fn check(ui: &mut egui::Ui, label: &str, value: Bind<'_, bool>) {
+    let before = ui.min_rect().max.x;
     let out = Checkbox::new(value).label(label.to_owned()).show(ui);
-    note_member(ui, label, out.response.rect, out.response.interact_rect);
+    // The member's reach on the row is its box **and its label** together (§6.22): the row's edge stands across a
+    // label at rest, and a probe of the box alone watched a member the edge was nowhere near. The shown part is the
+    // box's own — the part a finger can still see and press — and under the line's old whole-member cut it reports
+    // none of it.
+    let reach = egui::Rect::from_min_max(
+        egui::pos2(before, out.response.rect.min.y),
+        egui::pos2(ui.min_rect().max.x.max(out.response.rect.max.x), out.response.rect.max.y),
+    );
+    note_member(ui, label, reach, out.response.interact_rect);
 }
 
 /// The rect `rect` takes on the row and the part of it `shown` its view shows, under `label`'s name: for the layout
