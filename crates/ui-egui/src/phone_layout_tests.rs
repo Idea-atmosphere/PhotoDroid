@@ -638,78 +638,35 @@ fn the_sheets_fit_the_screen_less_its_margin() {
             .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
             .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
         // The query finds the sheet's body: the biggest node named for the sheet is the content band between the
-        // dialog's title and its foot. The kit keeps the dialog's extent piecemeal: the layer's root carries no box
-        // of its own, the body's box is the body's, and the title band and the foot buttons stand beside the body
-        // as the layer's other children. The box the rules below speak of — the margin's, the bottom-sheet's (§6.23)
-        // — is the union of the boxes of the layer's nodes. The chain of ancestors and the layer's parts print with
-        // the box, so a wrong box shows what the kit held.
+        // dialog's title (a 48 pt band — `size.bar.title`) and its foot (a 112 pt band of buttons and padding). The
+        // kit keeps no node for the frame itself — the ancestors below show the body's own box, a boxless layer root
+        // and the boxless window root, and the only other boxes are the scroll's rows laid out past the body — so
+        // the frame's rules are asserted on the body, whose seat in the frame is fixed: its top is the frame's top
+        // plus the title band, its bottom the frame's bottom less the foot band, its sides the frame's sides. The
+        // chain of ancestors prints with the boxes, so a seat that moves shows what the kit held.
         let body = dialog.rect();
         let mut chain: Vec<String> = Vec::new();
-        let mut layer = dialog;
         let mut up = dialog;
         while let Some(p) = up.parent() {
             let ak = p.accesskit_node();
             chain.push(format!("{:?}@{:?}", ak.label(), ak.bounding_box().map(|_| p.rect())));
-            if p.parent().is_some() {
-                layer = p;
-            }
             up = p;
         }
-        let mut d = body;
-        for node in layer.children_recursive() {
-            let ak = node.accesskit_node();
-            if ak.is_hidden() || ak.bounding_box().is_none() {
-                continue;
-            }
-            let r = node.rect();
-            if r.width() <= 0.0 || r.height() <= 0.0 {
-                continue;
-            }
-            d = egui::Rect::from_min_max(
-                egui::pos2(d.min.x.min(r.min.x), d.min.y.min(r.min.y)),
-                egui::pos2(d.max.x.max(r.max.x), d.max.y.max(r.max.y)),
-            );
-        }
-        let parts: Vec<String> = layer
-            .children()
-            .filter_map(|n| {
-                let ak = n.accesskit_node();
-                if ak.is_hidden() || ak.bounding_box().is_none() {
-                    return None;
-                }
-                Some(format!("{:?}@{:?}", ak.label(), n.rect()))
-            })
-            .collect();
-        // Wherever the kit holds the rest of the dialog's chrome: every boxed node inside the margin that stands
-        // outside the body — the title's words, the foot's buttons, and any stray the next reader must tell apart
-        // from them. Printed only; the box above is the layer's alone, so bars under the dialog never join it.
-        let mut chrome: Vec<String> = Vec::new();
-        for node in up.children_maybe_recursive(true) {
-            let ak = node.accesskit_node();
-            if ak.is_hidden() || ak.bounding_box().is_none() {
-                continue;
-            }
-            let r = node.rect();
-            if r.width() <= 0.0 || r.height() <= 0.0 || !inside(r, keep) {
-                continue;
-            }
-            let outside_body =
-                r.max.x < body.min.x - 1.0 || r.min.x > body.max.x + 1.0 || r.max.y < body.min.y - 1.0 || r.min.y > body.max.y + 1.0;
-            if outside_body {
-                chrome.push(format!("{:?}@{:?}", ak.label(), r));
-            }
-        }
-        chrome.truncate(24);
-        println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {d:?} (body {body:?}) in room {room:?}");
+        println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {body:?} in room {room:?}");
         println!("---- §6.18 the sheet's ancestors::{name} {}", chain.join(" | "));
-        println!("---- §6.18 the sheet's parts::{name} {}", parts.join(" | "));
-        println!("---- §6.18 the sheet's chrome::{name} {}", chrome.join(" | "));
-        assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
-        // The sheet comes up from the bottom (§6.23): its box stands at the room's bottom edge — main's
-        // bottom-sheet model, whose height the user adjusts with the sheet's edge grips — where a centred dialog
-        // never stands. The box's foot is the footer's; the body inside the chrome ends higher, which is what
-        // measuring the body alone looked like.
-        assert!(d.bottom() >= keep.bottom() - 32.0, "the sheet rises from the bottom ({name}): {d:?} (body {body:?}) vs {keep:?}");
+        assert!(inside(body, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {body:?} in {keep:?}");
+        // The sheet takes the room's width less its margins — main's full-width sheet, not a centred share (§6.23).
+        assert!(
+            (body.min.x - (room.min.x + 24.0)).abs() <= 2.0 && (body.max.x - (room.max.x - 24.0)).abs() <= 2.0,
+            "the sheet spans the room less its margins ({name}): {body:?} in room {room:?}"
+        );
+        // The sheet comes up from the bottom (§6.23): its frame stands at the room's bottom edge — main's
+        // bottom-sheet model, whose height the user adjusts with the sheet's edge grips — so the body hangs from the
+        // room's top stretch (the frame's top at the room's 24 pt margin, the title's 48 pt under it) and ends at
+        // the foot's 112 pt above the frame's bottom there. A centred dialog's body sits mid-screen and its foot
+        // never reaches the bottom stretch — the two rules together are the model's teeth on every screen.
+        assert!(body.top() <= room.min.y + 88.0, "the sheet hangs from the top of the room ({name}): {body:?} in room {room:?}");
+        assert!(body.bottom() >= room.max.y - 140.0, "the sheet rises from the bottom ({name}): {body:?} in room {room:?}");
         // What the sheet holds: its rows, fields and labels, each with its box — printed before any assert, so the
         // evidence reaches the run whatever the assert decides. A row laid out under the frame or beyond it is the
         // scrolls' content (§6.16, §6.17) and is reached by a finger dragged across; the rule the dialog keeps for
