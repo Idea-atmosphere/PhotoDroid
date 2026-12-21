@@ -876,9 +876,13 @@ with the finger, 1:1.
 the user asked for by name ("adjustable, from the bottom coming up, exactly like main"). The dialog's bottom-left corner
 sits at the room's bottom margin (`first_place` at the room's `Align2::LEFT_BOTTOM`), edge grips resize it
 (`Dialog::resizable`), the size it opens at is the margin rule's (§6.18's screen less its 24 pt margins, now the
-`Overlay::size` the dialog starts at), and the size the user leaves it at is what it keeps. Both sheets — the panels'
-and the menu's — share the model. The tests pin the corner: a sheet's bottom edge stands at the room's bottom margin,
-its corner at the room's own.
+`Overlay::size` the dialog starts at), and the size the user leaves it at is what it keeps. The model is the panels'
+sheet's alone: the menu's small list keeps the §6.18 centered model, whose test the bottom rule had broken. The tests
+pin the seat on what the access kit holds: a dialog's frame has no node there — the body's box is the biggest node
+named for the sheet, and the title's 48 pt band and the foot's 112 pt band are the frame's only elsewhere — so the
+body's seat pins the frame's: its sides at the room's margins, its top at the room's top stretch (the frame's top
+margin plus the title), its bottom at the room's bottom stretch (the frame's bottom margin plus the foot). A centered
+dialog's body sits mid-screen; both seat rules fail it on every screen a phone has.
 
 What the rebuild taught the code:
 
