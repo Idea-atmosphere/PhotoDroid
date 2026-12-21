@@ -842,3 +842,52 @@ jobs green). What the red runs taught, in order:
   phone's screen. Two lines of squares bring the sheet back under its 24 pt margin on every screen.
 - The geometry job's report keeps the line under `panicked at` — the assertion's own words, where the checks print
   their rects — and `set -e -o pipefail` no longer takes the reporting step down when a pattern matches nothing.
+
+## 6.23 — 2026-12-05 — The sheets come up from the bottom; one finger per gesture
+
+The fourth hands-on run brought three panels-sheet screenshots and a five-thousand-line device log, and four bugs with
+them. Each turned out to have one root the code could name, and two of the four were the same class: a gesture that
+belonged to no finger in particular.
+
+**The sheet's rows landed over each other.** The screenshots showed panel bodies drawn over the next panel's name — the
+swatches' toolbar under "Gradients", the Actions text under its own buttons, the R/G/B fields showing the wrong glyphs
+where a row had painted twice. The dock sheet's dialog runs its body twice in a pass, once to cost itself and once to
+draw, and a panel body run twice claims its place twice: the replay of the second run painted at the measuring run's
+positions, and the sheet's rows landed over each other. The desktop dock never showed it — its panel bodies run once,
+inside the dock's own protocol. The fix is the one the two runs call for: the panels are drawn in the real run alone,
+and the measuring run stands the block on the height the last real run took, so the dialog still costs the sheet at the
+right size and every body claims its place exactly once per pass.
+
+**The tool's variants could not be picked from the strip.** The flyout's rule was "a press away puts it away" — and the
+device's hands-on runs land two and three fingers at once (the log is full of second and third `down` events while the
+first finger is still on the screen). A resting thumb's press was a press "away", and the flyout closed before its rows
+could be tapped. A press while more than one touch is down no longer closes the flyout; a single finger's press away
+still does. The flyout now writes what it did — picked a tool, or closed on a press away — so the next device log shows
+which path a tap took.
+
+**The options row jumped around while a finger swiped it.** The scroll fold took any touch's moves and any touch's end:
+a stray thumb's move took the row over mid-swipe (the rows "jumped around", "not smooth"), and a stray's lift ended the
+gesture under the finger that was scrolling. The gesture now belongs to one contact, by its touch id, exactly as the
+tool strip's own tracker has kept since §6.18 — the strip the user called smooth is the one that already had this rule.
+The wheel one step of the finger asks for was already the finger's own delta, so with one contact followed the row moves
+with the finger, 1:1.
+
+**The sheets now come up from the bottom and are adjustable** — the model the old layout's bottom sheet had, and the one
+the user asked for by name ("adjustable, from the bottom coming up, exactly like main"). The dialog's bottom-left corner
+sits at the room's bottom margin (`first_place` at the room's `Align2::LEFT_BOTTOM`), edge grips resize it
+(`Dialog::resizable`), the size it opens at is the margin rule's (§6.18's screen less its 24 pt margins, now the
+`Overlay::size` the dialog starts at), and the size the user leaves it at is what it keeps. Both sheets — the panels'
+and the menu's — share the model. The tests pin the corner: a sheet's bottom edge stands at the room's bottom margin,
+its corner at the room's own.
+
+What the rebuild taught the code:
+
+- A container that runs its body to cost itself runs every effect the body has unless the body checks the measuring run
+  (`runtime::measure::active`). A memoized view is the dangerous one: its second claim replays at the first run's place
+  and the region's rows land over each other. The dock sheet's panels now draw only in the real run and stand the
+  measuring run on the last real run's height.
+- A gesture on a phone belongs to one contact. The tool strip's tracker said it first (§6.18, "the strip is exactly
+  where a stray thumb lands"); the scroll fold and the tool flyout now keep the same rule. Anything that reads
+  `any_pressed()` or any touch's move without asking *whose* will move or close under a resting thumb.
+- A dialog's fit says where its size comes from; `OverlayFit::Resizable` is the one that holds what the user left, and
+  `first_place` says where a sheet comes up. The margin rule of §6.18 survives as the opening size, not as the fit.
