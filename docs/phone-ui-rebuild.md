@@ -822,8 +822,23 @@ The round's four asks, in the order the review gave them:
    pass, before the row's click could land, so no variant could ever be picked. A press away from the square
    **and its flyout** now puts the flyout away; anything inside it reaches the rows.
 
-§6.21's geometry test follow-up: run `50682994219` stopped at the test's at-rest gate — the three probed Move-tool
-members did not cross the view's edge at 411 pt at rest, so the swipes were never reached. The gate's failure now
-prints every probed member's rects, the shown part, the view and the band, so the next run names the crossing
-member (the align strip after them, most likely, which the probes do not watch yet) or shows the row measured
-shorter than its members run. The geometry work continues on that output.
+§6.21's geometry test follow-up: the row's edge-fix is now proven at rest on the branch (run `50723412089`, all five
+jobs green). What the red runs taught, in order:
+
+- The members' reaches run past the view — the edge stands across a **check's label** at the user's own 411 pt — and
+  a probe of the check's box alone watched a member the edge was nowhere near. The probes (`options_bar::check`, the
+  Move tool's select) now record the member's whole reach — box and label, as the bar's line cuts it — while the
+  shown part stays the box's `interact_rect`, which the old whole-member cut reports none of. The gear after the
+  align strip reports its rects too.
+- egui-kittest never advances `input.time`, and the framework's wheel gestures time themselves on it: the harness
+  frames now advance the clock by hand, and under it the swipes walk the row again.
+- The dock's panel columns beside the canvas are the desktop's chrome now; the panels-scroll test drags across the
+  panels sheet instead (the phone's home for panel bodies).
+- The quick-actions bar at a wide phone's window keeps the word whole — the canvas fills the body (§6.22), the area
+  is past the words' room (§6.18's own rule), and the compact row fits the words in the bar the picture gives it. A
+  cut word stays forbidden: the test pins whole-or-icon, never the in-between.
+- The sheet's group squares wrap in a **row** of lines: in the dialog that sizes from its content the grid's fits put
+  them one under another whatever the columns, and the sheet grew eight rows of squares tall — past a narrow
+  phone's screen. Two lines of squares bring the sheet back under its 24 pt margin on every screen.
+- The geometry job's report keeps the line under `panicked at` — the assertion's own words, where the checks print
+  their rects — and `set -e -o pipefail` no longer takes the reporting step down when a pattern matches nothing.
