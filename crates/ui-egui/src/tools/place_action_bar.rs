@@ -136,7 +136,7 @@ pub fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) {
     // The phone takes the compact bar (§6.22): at a phone's canvas the row of controls wrapped two by two into a
     // popup over the middle of the screen, where the reference keeps one small row under the canvas.
     if compact {
-        task = task.compact();
+        task = task.compact(true);
     }
     let shown = task.show(ui, area, |ui, cx| {
             // The area's width, not the row's own, chooses the text buttons' form: the area reads alike in the

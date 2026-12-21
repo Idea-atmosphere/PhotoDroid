@@ -39,7 +39,7 @@
 //! twice in one pass: once to cost itself and once for real. Anything a row runs goes through [`PhotocraftApp::run`],
 //! the same dispatch the desktop's rows use, so a command that refuses shows its reason in the status line.
 
-use craft::behavior::IconId;
+use craft::behavior::{ColumnWidth, IconId};
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
@@ -278,6 +278,11 @@ const SHEET_GROUPS: [(&[&str], &str, &str); 8] = [
     (&["brushes", "brushSettings", "cloneSource"], "brush", "Brushes"),
     (&["timeline", "modifierKeys"], "split_horizontal", "Timeline"),
 ];
+
+/// The sheet's group squares sit four in a line; the lines wrap (§6.22) so the last group is still reachable on a
+/// phone's narrow frame.
+const SHEET_GROUP_COLUMNS: &[ColumnWidth] =
+    &[ColumnWidth::fill(1.0), ColumnWidth::fill(1.0), ColumnWidth::fill(1.0), ColumnWidth::fill(1.0)];
 
 /// The glyphs of the dock sheet's group row, in the order the sheet shows them: the sheet's and the bar's icons are the
 /// phone's own, and a test pins that each one resolves.
@@ -929,7 +934,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .show(ui, |ui, _cx| {
             // The groups' squares wrap in a grid of four (§6.22): the sheet offers every registered panel, and one
             // line of squares runs off a phone's frame before the last group is reachable.
-            Grid::new(4).label(t("Panels")).sizing(Sizing::FillWidth).show(ui, |ui, _| {
+            Grid::new(SHEET_GROUP_COLUMNS).label(t("Panels")).sizing(Sizing::FillWidth).show(ui, |ui, _| {
                 for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
                     if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
                         picked_group = at;
