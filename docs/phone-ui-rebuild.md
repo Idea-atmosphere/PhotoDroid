@@ -790,3 +790,39 @@ What the test does now:
 - Failure messages carry the last member x and the view rect; the geometry job keeps its one failing test at most.
 
 Unresolved: why a swipe's wheels moved nothing in the harness (the layer delivery of `wheel::begin`, the frozen egui-kittest clock against gesture gaps, or the fold's arming on synthetic events). If `scrolled` still fails after this run, the row's finger tracking goes the tool strip's way (its own tracker under the fold's press swallow), which the harness drives fine.
+
+## 6.22 — 2026-12-05 — The phone's own chrome, the whole sheet, and the tools' variants
+
+The round's four asks, in the order the review gave them:
+
+1. **The desktop's side chrome is not the phone's.** The tool rail and the dock's columns took the phone's room, and
+   the document tab strip was the desktop's switcher over a phone's canvas. The phone's body is now the canvas
+   alone: the dock draws it with `HidePanels::All`, which hides every panel — the toolbar with it — while the dock
+   keeps showing its center. `documents()` shows the tab strip only when the phone is not active: the phone's own
+   document row switches documents. The floating quick-actions bar (the six-icon contextual task bar) stays, as the
+   review answered. The desktop's dock is untouched: `app/frame.rs` draws the same workspace it always has.
+
+2. **The sheet is the phone's whole dock.** The panels sheet (the top-bar button by the keyboard) offered sixteen of
+   the dock's twenty-seven panels. It now offers **all** of them, in eight groups: Layers (layers, channels, paths,
+   styles), History (history, actions, layer comps, notes), Color & Swatches (color, swatches, gradients, the
+   gradient editor, patterns), Properties (properties, adjustments, shapes, tool presets), Navigator (navigator,
+   histogram, info, the measurement log), Type (character, paragraph, glyphs), Brushes (brushes, the brush
+   settings, the clone source) and Timeline (timeline, the modifier keys). The groups' squares wrap in a grid of
+   four: one line of squares runs off a phone's frame before the last group is reachable.
+
+3. **The quick-actions bar is one compact row.** At a phone's canvas the framework's task bar wrapped its six
+   controls two by two into a popup over the middle of the screen, where the reference keeps one small row under
+   the canvas. The bar now takes its `compact()` form on the phone — its members at the small control size in a
+   tight frame — the reference's shape.
+
+4. **The tool slots' variants are reachable.** A press on the tool in use brings the slot's other tools up over the
+   square, and a press on one of them picks it — the reference's flyout. The hold still opens the flyout too. A
+   press that landed on the flyout's own rows used to count as "elsewhere": it took the flyout away in the same
+   pass, before the row's click could land, so no variant could ever be picked. A press away from the square
+   **and its flyout** now puts the flyout away; anything inside it reaches the rows.
+
+§6.21's geometry test follow-up: run `50682994219` stopped at the test's at-rest gate — the three probed Move-tool
+members did not cross the view's edge at 411 pt at rest, so the swipes were never reached. The gate's failure now
+prints every probed member's rects, the shown part, the view and the band, so the next run names the crossing
+member (the align strip after them, most likely, which the probes do not watch yet) or shows the row measured
+shorter than its members run. The geometry work continues on that output.

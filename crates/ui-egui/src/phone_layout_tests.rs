@@ -467,8 +467,10 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
     fn watch(h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, last_x: &mut Option<f32>, scrolled: &mut bool, crossing: &mut bool) {
         let view = crate::panels::options_bar::body_view(&h.ctx).expect("the phone row records the view its members show in");
         let mut lead_x = f32::INFINITY;
+        let mut seen = Vec::new();
         for label in ["Auto-Select:", "Auto-Select target", "Show Transform Controls"] {
             let Some((rect, part)) = crate::panels::options_bar::member_shown(&h.ctx, label) else { continue; };
+            seen.push((label, rect, part));
             lead_x = lead_x.min(rect.min.x);
             // The shape the bar's line cut away whole: the member stands in the view's reach and reaches past its edge.
             let in_reach = rect.min.x < view.max.x - 0.5 && rect.max.x > view.min.x + 0.5;
@@ -478,11 +480,14 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
                 assert!(part.width() > 0.5, "a member half across the row's edge stays visible: {label} {rect:?}, view {view:?}, shown {part:?}");
             }
         }
-        assert!(lead_x.is_finite(), "the Move tool's members draw on the row");
+        assert!(lead_x.is_finite(), "the Move tool's members draw on the row; view {view:?}");
         if last_x.is_some_and(|x| lead_x < x - 1.0 || lead_x > x + 1.0) {
             *scrolled = true;
         }
         *last_x = Some(lead_x);
+        if !*crossing {
+            eprintln!("no crossing yet: view {view:?} members {seen:?}");
+        }
     }
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -493,7 +498,12 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
     // nothing and passes vacuously. Under the cut this very call is where the vanish was: the member's own space,
     // painted over, and the shown part empty.
     watch(&h, &mut last_x, &mut scrolled, &mut crossing);
-    assert!(crossing, "the members cross the view's edge at rest: none did, so there is nothing at the edge to show in parts");
+    assert!(
+        crossing,
+        "the members cross the view's edge at rest: none did — band {band:?}, view {:?}, members {:?}",
+        crate::panels::options_bar::body_view(&h.ctx),
+        ["Auto-Select:", "Auto-Select target", "Show Transform Controls"].map(|label| crate::panels::options_bar::member_shown(&h.ctx, label))
+    );
     // Short swipes across the row's lead — buttons, so no value control takes the wheel — both ways, and with them the
     // platform's own wheels sent straight, both ways too: whichever the harness can run, the row must walk under it.
     // Each swipe's travel becomes the sideways wheels the row scrolls by (§6.16); the wheel is what they become.

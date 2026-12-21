@@ -44,9 +44,9 @@ use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
 use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
-use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::{Grid, Row, Stack};
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
@@ -264,16 +264,19 @@ pub struct PhoneLayout {
 }
 
 /// The dock groups the sheet offers, in order: the panels, the group's icon and its name. They are the panels the dock
-/// registers, in the order a phone wants them: the two an edit uses most first.
-const SHEET_GROUPS: [(&[&str], &str, &str); 7] = [
-    (&["layers", "channels", "paths"], "layers", "Layers"),
-    (&["history", "actions", "layerComps"], "clock", "History"),
-    (&["color", "swatches", "gradients", "patterns"], "palette", "Color & Swatches"),
+/// registers, in the order a phone wants them: the two an edit uses most first. **Every registered panel is here**
+/// (§6.22): the sheet is the phone's whole dock — the columns the desktop keeps beside the canvas are not the
+/// phone's — so nothing the dock registers may be missing from it.
+const SHEET_GROUPS: [(&[&str], &str, &str); 8] = [
+    (&["layers", "channels", "paths", "styles"], "layers", "Layers"),
+    (&["history", "actions", "layerComps", "notes"], "clock", "History"),
+    (&["color", "swatches", "gradients", "gradientEditor", "patterns"], "palette", "Color & Swatches"),
     // The catalog's name for the sliders glyph is `adjustments`; `sliders-horizontal` is its file, not an icon name.
-    (&["properties", "adjustments"], "adjustments", "Properties"),
-    (&["navigator", "histogram", "info"], "navigation", "Navigator"),
-    (&["character", "paragraph"], "type", "Type"),
-    (&["brushes"], "brush", "Brushes"),
+    (&["properties", "adjustments", "shapes", "toolPresets"], "adjustments", "Properties"),
+    (&["navigator", "histogram", "info", "measurementLog"], "navigation", "Navigator"),
+    (&["character", "paragraph", "glyphs"], "type", "Type"),
+    (&["brushes", "brushSettings", "cloneSource"], "brush", "Brushes"),
+    (&["timeline", "modifierKeys"], "split_horizontal", "Timeline"),
 ];
 
 /// The glyphs of the dock sheet's group row, in the order the sheet shows them: the sheet's and the bar's icons are the
@@ -404,9 +407,9 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             if home {
                 crate::canvas::document_area(app, ui);
             } else {
-                // Shift+Tab hides the panels and keeps the tools, as on the desktop.
-                let panels_hidden = cx.shell().is_some_and(|shell| shell.panels_hidden());
-                crate::panels::panel_docking::show(app, ui, panels_hidden);
+                // The phone's body is the canvas alone (§6.22): the tool rail and the dock's columns are the
+                // desktop's chrome, and every panel lives in the top bar's sheet instead.
+                crate::panels::panel_docking::show_canvas(app, ui);
             }
             crate::notices::show(app, ui);
         })
@@ -717,7 +720,14 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             continue;
         }
         if response.clicked() {
-            pick = Some(tool);
+            // Pressing the tool in use brings its slot's other tools up over the square (§6.22), and a press on one
+            // of them picks it — this is how the variants of the lasso and the rest are reached. A tap on another
+            // square still switches tools.
+            if tool == current && tools.len() > 1 {
+                hold = Some((response.rect, tools.clone()));
+            } else {
+                pick = Some(tool);
+            }
         }
         // A slot of several tools offers the others on a hold, as the desktop rail's flyout does.
         if response.long_touched() && tools.len() > 1 {
@@ -751,7 +761,7 @@ fn strip_flyout(app: &mut PhotocraftApp, ui: &mut egui::Ui, at: egui::Rect, tool
     }
     let showing: Vec<Tool> = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
     let mut close = false;
-    egui::Area::new(id.with("area"))
+    let shown = egui::Area::new(id.with("area"))
         .order(egui::Order::Foreground)
         .fixed_pos(at.center_top() - egui::vec2(FINGER / 2.0, 6.0))
         .pivot(egui::Align2::LEFT_BOTTOM)
@@ -766,9 +776,12 @@ fn strip_flyout(app: &mut PhotocraftApp, ui: &mut egui::Ui, at: egui::Rect, tool
                 }
             });
         });
-    // A press away from the square that opened it puts the flyout away; a press that picked a tool already closed it.
+    // A press away from the square that opened it **and its flyout** puts the flyout away; a press that picked a tool
+    // already closed it. The flyout itself used to count as \"away\", so its own rows closed it before their click
+    // could land and the slot's other tools could never be picked (§6.22).
+    let popup = shown.response.rect;
     let elsewhere = ui.input(|i| i.pointer.any_pressed())
-        && ui.ctx().input(|i| i.pointer.interact_pos()).is_some_and(|p| !at.expand(4.0).contains(p));
+        && ui.ctx().input(|i| i.pointer.interact_pos()).is_some_and(|p| !at.expand(4.0).contains(p) && !popup.contains(p));
     if close || elsewhere {
         ui.ctx().data_mut(|d| d.remove::<Vec<Tool>>(id));
     }
@@ -914,7 +927,9 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
-            Row::new().show(ui, |ui, _cx| {
+            // The groups' squares wrap in a grid of four (§6.22): the sheet offers every registered panel, and one
+            // line of squares runs off a phone's frame before the last group is reachable.
+            Grid::new(4).label(t("Panels")).sizing(Sizing::FillWidth).show(ui, |ui, _| {
                 for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
                     if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
                         picked_group = at;

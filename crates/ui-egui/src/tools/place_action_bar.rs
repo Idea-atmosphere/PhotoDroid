@@ -130,9 +130,15 @@ pub fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) {
     app.ui.enter_task_bar_context(context);
     let ctx = ui.ctx().clone();
     let mut place = app.ui.panels.task_bar;
-    let shown = TaskBar::new(tl!("Contextual Task Bar"), &corners, Bind::bound(&mut place))
-        .more_rows(vec![PanelRow::Command(CommandRef::with_params("window.panel.properties", json!({"show": true})))])
-        .show(ui, area, |ui, cx| {
+    let compact = crate::phone::active(app, &ctx);
+    let mut task = TaskBar::new(tl!("Contextual Task Bar"), &corners, Bind::bound(&mut place))
+        .more_rows(vec![PanelRow::Command(CommandRef::with_params("window.panel.properties", json!({"show": true})))]);
+    // The phone takes the compact bar (§6.22): at a phone's canvas the row of controls wrapped two by two into a
+    // popup over the middle of the screen, where the reference keeps one small row under the canvas.
+    if compact {
+        task = task.compact();
+    }
+    let shown = task.show(ui, area, |ui, cx| {
             // The area's width, not the row's own, chooses the text buttons' form: the area reads alike in the
             // measure and the draw pass, so no pass draws another button than the rest (§6.18).
             contents(app, ui, cx, &ctx, area.width());

@@ -356,6 +356,17 @@ pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
     (entry.body)(app, ui);
 }
 
+/// What of the workspace's own chrome the pass shows (§6.22).
+#[derive(Clone, Copy, PartialEq)]
+enum Chrome {
+    /// The workspace whole: the toolbar, the dock's columns and the canvas.
+    Whole,
+    /// Shift+Tab: the panels hide and the tools stay.
+    NoPanels,
+    /// The phone's body: every panel — the toolbar with it — hides, and the canvas fills the room.
+    CanvasOnly,
+}
+
 /// Draws the workspace, the canvas included, in the room `ui` has left. With `panels_hidden` (Shift+Tab: the panels
 /// hide and the tools stay) only the toolbar stays.
 ///
@@ -366,6 +377,17 @@ pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
 /// nothing applies twice. A divider drag or window move changes the workspace at each step and remembers the layout
 /// once, when it commits: the area's `edit` says whether its gesture is still running.
 pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, panels_hidden: bool) {
+    draw(app, ui, if panels_hidden { Chrome::NoPanels } else { Chrome::Whole });
+}
+
+/// The workspace's canvas alone, as the phone's body draws it (§6.22): the tool rail and the dock's columns are the
+/// desktop's chrome — squeezed into a phone's width they are a picture's room wasted on furniture the phone keeps in
+/// its top bar's sheet. Every panel the dock registers lives there, and the canvas takes the whole body.
+pub(crate) fn show_canvas(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    draw(app, ui, Chrome::CanvasOnly);
+}
+
+fn draw(app: &mut PhotocraftApp, ui: &mut egui::Ui, chrome: Chrome) {
     let ctx = ui.ctx().clone();
     let workspace = app.ui.docking.clone();
     let locked = app.workspaces.set.locked;
@@ -387,8 +409,11 @@ pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, panels_hidden: bo
         if auto_collapse {
             area = area.auto_collapse();
         }
-        if panels_hidden {
-            area = area.hide(HidePanels::Except(&keeps_toolbar));
+        if chrome != Chrome::Whole {
+            area = area.hide(match chrome {
+                Chrome::CanvasOnly => HidePanels::All,
+                _ => HidePanels::Except(&keeps_toolbar),
+            });
         }
         area.flyout(Bind::given(flyout)).show(ui)
     };

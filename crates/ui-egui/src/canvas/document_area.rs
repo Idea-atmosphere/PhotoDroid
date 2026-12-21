@@ -205,9 +205,12 @@ fn documents(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // band of a tab's height at the top of the area, where the strip would be.
     let area = ui.max_rect();
     app.dock_drop_rect = Some(Rect::from_min_size(area.min, egui::vec2(area.width(), DOCK_BAND.min(area.height()))));
-    // Files opening in the background (#210) have tabs before they have documents.
+    // Files opening in the background (#210) have tabs before they have documents. The phone shows no tab strip at
+    // all (§6.22): its own document row switches documents, and the desktop's strip over a phone's canvas is the
+    // chrome the phone does not keep.
     let opening = !app.jobs.opens.is_empty();
-    let has_tabs = opening || app.ui.document_windows.docked.iter().any(|group| !group.documents.is_empty());
+    let has_tabs =
+        !crate::phone::active(app, ui.ctx()) && (opening || app.ui.document_windows.docked.iter().any(|group| !group.documents.is_empty()));
     // The tabs region and the document run one after the other inside `show`, each with the app to itself.
     let out = {
         let shared = RefCell::new(&mut *app);
