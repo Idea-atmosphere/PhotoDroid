@@ -648,8 +648,16 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         let mut d = body;
         let mut up = dialog;
         while let Some(p) = up.parent() {
+            let ak = p.accesskit_node();
+            // A node without a box (the tree's root can be one) is walked past, not measured: `Node::rect` panics
+            // on it ("Every egui node should have a rect").
+            if ak.bounding_box().is_none() {
+                chain.push(format!("{:?}@no-box", ak.label()));
+                up = p;
+                continue;
+            }
             let pr = p.rect();
-            chain.push(format!("{:?}@{:?}", p.accesskit_node().label(), pr));
+            chain.push(format!("{:?}@{:?}", ak.label(), pr));
             let holds_body = pr.min.x <= body.min.x + 1.0
                 && pr.min.y <= body.min.y + 1.0
                 && pr.max.x >= body.max.x - 1.0
