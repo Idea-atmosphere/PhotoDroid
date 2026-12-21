@@ -640,6 +640,10 @@ fn the_sheets_fit_the_screen_less_its_margin() {
         let d = dialog.rect();
         println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {d:?} in room {room:?}");
         assert!(inside(d, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {d:?} in {keep:?}");
+        // The sheet comes up from the bottom (§6.23): its bottom-left corner sits at the room's bottom margin — main's
+        // bottom-sheet model, whose height the user adjusts with the sheet's edge grips.
+        assert!((d.bottom() - keep.bottom()).abs() <= 2.0, "the sheet rises from the bottom ({name}): {d:?} vs {keep:?}");
+        assert!((d.left() - keep.left()).abs() <= 2.0, "the sheet's corner is the room's ({name}): {d:?} vs {keep:?}");
         // What the sheet holds: its rows, fields and labels, each with its box — printed before any assert, so the
         // evidence reaches the run whatever the assert decides. A row laid out under the frame or beyond it is the
         // scrolls' content (§6.16, §6.17) and is reached by a finger dragged across; the rule the dialog keeps for

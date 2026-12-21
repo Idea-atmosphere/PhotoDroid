@@ -43,7 +43,6 @@ use craft::behavior::IconId;
 use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::{Row, Stack};
@@ -777,11 +776,18 @@ fn strip_flyout(app: &mut PhotocraftApp, ui: &mut egui::Ui, at: egui::Rect, tool
             });
         });
     // A press away from the square that opened it **and its flyout** puts the flyout away; a press that picked a tool
-    // already closed it. The flyout itself used to count as \"away\", so its own rows closed it before their click
-    // could land and the slot's other tools could never be picked (§6.22).
+    // already closed it. The flyout itself used to count as "away", so its own rows closed it before their click
+    // could land and the slot's other tools could never be picked (§6.22). A stray second finger is no press "away"
+    // either: the hands-on runs land two and three fingers at once, and a resting thumb's press closed the flyout
+    // before a variant could be picked (§6.23) — while more than one touch is down, nothing closes it.
     let popup = shown.response.rect;
-    let elsewhere = ui.input(|i| i.pointer.any_pressed())
+    let elsewhere = ui.input(|i| i.pointer.any_pressed() && i.multi_touch().is_none())
         && ui.ctx().input(|i| i.pointer.interact_pos()).is_some_and(|p| !at.expand(4.0).contains(p) && !popup.contains(p));
+    if close {
+        crate::diag_line(|| "ui: the tool flyout picked a tool over the strip".to_owned());
+    } else if elsewhere {
+        crate::diag_line(|| "ui: the tool flyout closed on a press away".to_owned());
+    }
     if close || elsewhere {
         ui.ctx().data_mut(|d| d.remove::<Vec<Tool>>(id));
     }
@@ -888,17 +894,6 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
-/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, on both axes — the old
-/// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
-/// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
-/// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
-fn margin_share(ui: &egui::Ui) -> ViewportShare {
-    let room = ui.max_rect();
-    let room_w = room.width().max(1.0);
-    let room_h = room.height().max(1.0);
-    ViewportShare::new(((room_w - 48.0) / room_w).clamp(0.1, 1.0), ((room_h - 48.0) / room_h).clamp(0.1, 1.0))
-}
-
 /// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
 /// the dock's own body for it, so the sheet and the desktop column never drift apart.
 fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
@@ -909,9 +904,12 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
     // the pass after the press that closed it (see [`menu_sheet`]).
     let mut open = app.ui.phone.sheet == Sheet::Panels;
-    // The dialog's cap is the room's margin rule — the screen less its 24 pt margins — and not the framework's 0.8
-    // dialog share, which cut the panels' rows by the frame (§6.18).
-    let share = margin_share(ui);
+    // The sheet comes up from the bottom and its height is the user's to adjust, as the old layout's bottom sheet was:
+    // the dialog's bottom-left corner sits at the room's bottom margin and edge grips resize it (§6.23). The size it
+    // opens at is the margin rule's — the room less its 24 pt margins — so a sheet never runs off the screen, and the
+    // size the user leaves it at is what it keeps.
+    let room = ui.max_rect();
+    let at = egui::pos2(room.min.x + 24.0, room.max.y - 24.0);
     // The sheet's title carries the group's icon and name, as the old layout's dock sheet did.
     // The keyboard stays away while the sheet opens (§6.18): a dialog's default focus is its first editable field,
     // and that focus is what asked Android for the system keyboard over the panels — the picture shrank to half the
@@ -921,9 +919,14 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .opened(Bind::bound(&mut open))
         .title_icon(IconId::new(icon))
         .initial_focus(craft::ui::runtime::focus::Initial::Keep)
+        // Edge grips resize the sheet and the size the user leaves it at is kept (§6.23): the dialog's own fit goes
+        // to `Resizable` here, so the overlay below must not set a fit of its own.
+        .resizable(true)
+        .first_place(at, egui::Align2::LEFT_BOTTOM)
         // Each panel in the sheet scrolls its own body, and a panel whose body is one collection (the Layers tree) owns
         // that scroll itself: the dialog's own scroll would take it, and craft refuses a collection that shares one.
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)).body_scroll(false))
+        // The opening size is the margin rule's (§6.18) and the least it may be shrunk to keeps a panel reachable.
+        .overlay(|overlay| overlay.body_scroll(false).size(egui::vec2(room.width() - 48.0, room.height() - 48.0)).min_size(egui::vec2(240.0, 180.0)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
@@ -946,14 +949,29 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // scroll under a collection (16.3: a collection owns the scroll along its own rows' overflow, never a body
             // that scrolls along them — across is fine). `phone_scroll`'s both-axes sheet region drives it; the
             // framework's own regions take no finger drag (8.6).
-            Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                for id in SHEET_GROUPS[picked_group].0 {
-                    let Some(entry) = panels::registry::entry(id) else { continue };
-                    let tokens = crate::theme::Tokens::get(ui.ctx());
-                    ui.label(egui::RichText::new((entry.label)()).color(tokens.text_dim).size(12.0));
-                    crate::panels::panel_docking::body(app, ui, id);
-                }
-            });
+            //
+            // The dialog runs its body twice per pass — once to cost itself and once to draw — and a panel body run
+            // twice claims its place twice: the replay of the second run painted at the measuring run's positions and
+            // the sheet's rows landed over each other, the jumble the hands-on run showed (§6.23). The panels
+            // are drawn in the real run alone; the measuring run stands the block on the height the last real run
+            // took, so the dialog still costs the sheet at the right size and every body claims its place once.
+            let height_id = egui::Id::new("photocraft-phone-sheet-panels-height");
+            if craft::ui::runtime::measure::active(ui.ctx()) {
+                let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
+                ui.add_space(held);
+            } else {
+                let top = ui.min_rect().max.y;
+                Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+                    for id in SHEET_GROUPS[picked_group].0 {
+                        let Some(entry) = panels::registry::entry(id) else { continue };
+                        let tokens = crate::theme::Tokens::get(ui.ctx());
+                        ui.label(egui::RichText::new((entry.label)()).color(tokens.text_dim).size(12.0));
+                        crate::panels::panel_docking::body(app, ui, id);
+                    }
+                });
+                let taken = ui.min_rect().max.y - top;
+                ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
+            }
         });
     app.ui.phone.group = picked_group;
     if out.output.closed.is_some() {
@@ -989,11 +1007,14 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
-    // The same margin rule's cap as the dock sheet's (§6.18).
-    let share = margin_share(ui);
+    // The same bottom-sheet model as the dock sheet's (§6.23): up from the bottom, adjustable, the margin rule's size.
+    let room = ui.max_rect();
+    let at = egui::pos2(room.min.x + 24.0, room.max.y - 24.0);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
+        .resizable(true)
+        .first_place(at, egui::Align2::LEFT_BOTTOM)
+        .overlay(|overlay| overlay.size(egui::vec2(room.width() - 48.0, room.height() - 48.0)).min_size(egui::vec2(240.0, 180.0)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {

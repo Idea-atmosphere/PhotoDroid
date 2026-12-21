@@ -55,11 +55,16 @@ struct Drag {
     /// The region the press landed in, and with it the axis the finger's travel is spent on (§6.16). `None` while no
     /// gesture is armed.
     region: Option<Region>,
+    /// The touch the gesture follows, and `None` while a mouse's press is the one followed. A gesture belongs to one
+    /// contact: the phone's hands-on runs land two and three fingers at once, and a stray thumb's moves and lifts must
+    /// not take the row over mid-scroll or end the gesture under the finger that is scrolling it (§6.23). The tool
+    /// strip's own tracker has kept the same rule since §6.18.
+    finger: Option<egui::TouchId>,
 }
 
 impl Default for Drag {
     fn default() -> Self {
-        Drag { origin: None, last: Pos2::ZERO, dragging: false, ended: false, region: None }
+        Drag { origin: None, last: Pos2::ZERO, dragging: false, ended: false, region: None, finger: None }
     }
 }
 
@@ -179,19 +184,30 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) 
     let mut lift = false;
     for event in events {
         match event {
-            // A finger's press arms the gesture, if it landed in a region that scrolls.
-            Event::Touch { phase: TouchPhase::Start, pos, .. } | Event::PointerButton { pos, pressed: true, .. } => {
+            // A finger's press arms the gesture, if it landed in a region that scrolls — and it is that finger's
+            // gesture from then on (§6.23): a second contact's press never re-arms it.
+            Event::Touch { phase: TouchPhase::Start, pos, id, .. } => {
                 if drag.origin.is_none()
                     && let Some(region) = region_at(regions, pos)
                 {
-                    drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false, region: Some(region) };
+                    drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false, region: Some(region), finger: Some(id) };
                     ctx.data_mut(|d| d.insert_temp(trail_id(), (pos, Vec2::ZERO)));
                 }
                 out.push(event);
             }
-            // A finger's move is the scroll while the press is one — and the move that passes the slop is what makes
-            // the press one, so the armed gesture goes to `advance` too, not only a drag already under way.
-            Event::Touch { phase: TouchPhase::Move, pos, .. } if drag.origin.is_some() => {
+            Event::PointerButton { pos, pressed: true, .. } => {
+                if drag.origin.is_none() && drag.finger.is_none()
+                    && let Some(region) = region_at(regions, pos)
+                {
+                    drag = Drag { origin: Some(pos), last: pos, dragging: false, ended: false, region: Some(region), finger: None };
+                    ctx.data_mut(|d| d.insert_temp(trail_id(), (pos, Vec2::ZERO)));
+                }
+                out.push(event);
+            }
+            // The followed finger's move is the scroll while the press is one — and the move that passes the slop is
+            // what makes the press one, so the armed gesture goes to `advance` too, not only a drag already under way.
+            // A stray thumb's moves are not the gesture's: they pass on untouched (§6.23).
+            Event::Touch { phase: TouchPhase::Move, pos, id, .. } if drag.origin.is_some() && drag.finger == Some(id) => {
                 // The gesture's travel so far, whatever comes of it: a lift that says "this crossed the screen and
                 // scrolled nothing" is the only line the bug of §6.15 ever needed.
                 if let Some(origin) = drag.origin {
@@ -200,9 +216,21 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) 
                 }
                 advance(&mut drag, pos, &mut out, ctx);
             }
-            Event::PointerMoved(pos) if drag.origin.is_some() && drag.dragging => advance(&mut drag, pos, &mut out, ctx),
-            // The lift: a scroll's is swallowed and closes the wheel's gesture; a tap's passes both its halves on.
-            Event::Touch { phase: TouchPhase::End | TouchPhase::Cancel, .. } | Event::PointerButton { pressed: false, .. } if drag.dragging => {
+            Event::PointerMoved(pos) if drag.origin.is_some() && drag.finger.is_none() && drag.dragging => advance(&mut drag, pos, &mut out, ctx),
+            // The lift: a scroll's is swallowed and closes the wheel's gesture; a tap's passes both its halves on. A
+            // stray's lift is no lift of the gesture under another finger (§6.23).
+            Event::Touch { phase: TouchPhase::End | TouchPhase::Cancel, id, .. } if drag.finger == Some(id) && drag.dragging => {
+                lift = true;
+                if drag.ended {
+                    // The press was ended off the screen already; its own lift is the last thing egui needs.
+                    out.push(event);
+                    drag.ended = false;
+                } else {
+                    out.push(wheel(Vec2::ZERO, TouchPhase::End));
+                    out.push(Event::PointerGone);
+                }
+            }
+            Event::PointerButton { pressed: false, .. } if drag.finger.is_none() && drag.dragging => {
                 lift = true;
                 if drag.ended {
                     // The press was ended off the screen already; its own lift is the last thing egui needs.
@@ -214,7 +242,11 @@ pub(crate) fn fold(ctx: &egui::Context, events: Vec<Event>, regions: &[Region]) 
                 }
             }
             other => {
-                if matches!(other, Event::Touch { phase: TouchPhase::End | TouchPhase::Cancel, .. } | Event::PointerButton { pressed: false, .. }) {
+                // The followed contact's own end closes an armed gesture that never dragged (a tap). A stray's end
+                // closes nothing (§6.23).
+                if matches!(other, Event::Touch { phase: TouchPhase::End | TouchPhase::Cancel, id, .. } if drag.finger == Some(id))
+                    || matches!(other, Event::PointerButton { pressed: false, .. } if drag.finger.is_none())
+                {
                     lift = true;
                 }
                 out.push(other);
