@@ -970,8 +970,8 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             let members = SHEET_GROUPS[picked_group].0;
             Row::new().wrap(true).show(ui, |ui, _cx| {
                 for (at, id) in members.iter().enumerate() {
-                    let label = panels::registry::entry(*id).map_or(*id, |entry| (entry.label)());
-                    if ui.selectable_label(picked_sub == at, t(label)).clicked() {
+                    let label = panels::registry::entry(*id).map_or_else(|| (*id).to_owned(), |entry| (entry.label)());
+                    if ui.selectable_label(picked_sub == at, label).clicked() {
                         picked_sub = at;
                     }
                 }
