@@ -1035,7 +1035,9 @@ fn the_sheet_rows_keep_their_own_places() {
                 let mut ancestors = Vec::new();
                 let mut parent = node.parent();
                 while let Some(ancestor) = parent {
-                    ancestors.push(ancestor.rect());
+                    if ancestor.accesskit_node().bounding_box().is_some() {
+                        ancestors.push(ancestor.rect());
+                    }
                     parent = ancestor.parent();
                 }
                 boxes.push((format!("{:?}", ak.label().or(ak.value())), r, ancestors));
