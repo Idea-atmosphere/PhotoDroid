@@ -957,29 +957,25 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // "Panel groups", not "Panels": the top bar's button of that name is what opens the sheet, and the layout
             // tests tap it by name. (A wrapping row, not the grid: in the dialog that sizes from its content the
             // grid's fits put the squares one under another whatever their columns.)
-            Stack::new().fill_width().room_height(FINGER).scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                Row::new().wrap(false).show(ui, |ui, _cx| {
-                    for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
-                        if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
-                            picked_group = at;
-                            picked_sub = app.ui.phone.sub_panels[at].min(SHEET_GROUPS[at].0.len() - 1);
-                        }
+            Row::new().wrap(true).show(ui, |ui, _cx| {
+                for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
+                    if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
+                        picked_group = at;
+                        picked_sub = app.ui.phone.sub_panels[at].min(SHEET_GROUPS[at].0.len() - 1);
                     }
-                });
+                }
             });
             // A group is a set of destinations, not simultaneous fill children: show one panel at a time so its body
             // gets the complete sheet height. The compact second row makes every registered panel reachable.
             let members = SHEET_GROUPS[picked_group].0;
-            Stack::new().fill_width().room_height(FINGER).scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                Row::new().wrap(false).show(ui, |ui, _cx| {
-                    for (at, id) in members.iter().enumerate() {
-                        let label = panels::registry::entry(*id).map_or_else(|| (*id).to_owned(), |entry| (entry.label)());
-                        let button = egui::Button::new(label).selected(picked_sub == at);
-                        if ui.add_sized(egui::vec2(104.0, FINGER), button).clicked() {
-                            picked_sub = at;
-                        }
+            Row::new().wrap(true).show(ui, |ui, _cx| {
+                for (at, id) in members.iter().enumerate() {
+                    let label = panels::registry::entry(*id).map_or_else(|| (*id).to_owned(), |entry| (entry.label)());
+                    let button = egui::Button::new(label).selected(picked_sub == at);
+                    if ui.add_sized(egui::vec2(104.0, FINGER), button).clicked() {
+                        picked_sub = at;
                     }
-                });
+                }
             });
             if let Some(id) = members.get(picked_sub) {
                 // A dialog costs its body once before drawing it. Measuring a panel there too needlessly rebuilds
@@ -993,14 +989,12 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     let top = ui.min_rect().max.y;
                     // The phone body may be a few points narrower than a desktop panel's minimum control width.
                     // Let that panel scroll horizontally rather than clipping its last control at the frame edge.
-                    Stack::new().fill().scroll(Scroll::vertical()).pad(Pad::None).show(ui, |ui, _| {
-                        Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                            craft::ui::runtime::env::with_env(
-                                ui,
-                                |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
-                                |ui| panels::region_versions::show_panel(app, ui, id),
-                            );
-                        });
+                    Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+                        craft::ui::runtime::env::with_env(
+                            ui,
+                            |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
+                            |ui| panels::region_versions::show_panel(app, ui, id),
+                        );
                     });
                     let taken = ui.min_rect().max.y - top;
                     ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
