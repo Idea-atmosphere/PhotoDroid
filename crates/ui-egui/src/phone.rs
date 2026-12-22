@@ -261,8 +261,6 @@ pub struct PhoneLayout {
     pub menu_path: Vec<String>,
     /// The dock group the sheet shows, as an index into [`SHEET_GROUPS`].
     pub group: usize,
-    /// The active panel in each group, remembered when switching groups.
-    pub sub_panels: [usize; 8],
 }
 
 /// The dock groups the sheet offers, in order: the panels, the group's icon and its name. They are the panels the dock
@@ -915,11 +913,9 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (_, icon, name) = SHEET_GROUPS[chosen];
     // The group a press of this pass picks; the sheet shows the group it kept until then.
     let mut picked_group = chosen;
-    let mut picked_sub = app.ui.phone.sub_panels[chosen].min(SHEET_GROUPS[chosen].0.len() - 1);
     // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
     // the pass after the press that closed it (see [`menu_sheet`]).
     let mut open = app.ui.phone.sheet == Sheet::Panels;
-    let mut close_requested = false;
     // The sheet comes up from the bottom and its height is the user's to adjust, as the old layout's bottom sheet was:
     // the dialog's bottom-left corner sits at the room's bottom margin and edge grips resize it (§6.23). The size it
     // opens at is the margin rule's — the room less its 24 pt margins — so a sheet never runs off the screen, and the
@@ -951,67 +947,53 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 .body_scroll(false)
         })
         .button_place(ButtonPlace::Foot)
-        .buttons([])
+        .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
             // The groups' squares wrap in lines of whatever fits (§6.22): the sheet offers every registered panel,
             // and one line of squares runs off a phone's frame before the last group is reachable. The row is named
             // "Panel groups", not "Panels": the top bar's button of that name is what opens the sheet, and the layout
             // tests tap it by name. (A wrapping row, not the grid: in the dialog that sizes from its content the
             // grid's fits put the squares one under another whatever their columns.)
-            egui::ScrollArea::horizontal().max_height(FINGER + 16.0).auto_shrink([false, false]).show(ui, |ui| {
-                Row::new().wrap(false).show(ui, |ui, _cx| {
-                    for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
-                        if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
-                            picked_group = at;
-                            picked_sub = app.ui.phone.sub_panels[at].min(SHEET_GROUPS[at].0.len() - 1);
-                        }
+            Row::new().wrap(true).show(ui, |ui, _cx| {
+                for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
+                    if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
+                        picked_group = at;
                     }
-                    if bar_button(ui, "x", FINGER, false, true, t("Close")) {
-                        close_requested = true;
+                }
+            });
+            // The group's panels, each body drawn under the name the dock's column gives it, in a body that scrolls
+            // **sideways** (§6.17). The rows are the desktop dock's and at the phone's finger sizes their controls ask
+            // for more width than the sheet has: "10 presets" was cut to "10 prese", the Opacity field lost its spinner
+            // to the frame's edge. A sideways body reaches the rest with a finger, and it is the one axis a body may
+            // scroll under a collection (16.3: a collection owns the scroll along its own rows' overflow, never a body
+            // that scrolls along them — across is fine). `phone_scroll`'s both-axes sheet region drives it; the
+            // framework's own regions take no finger drag (8.6).
+            //
+            // The dialog runs its body twice per pass — once to cost itself and once to draw — and a panel body run
+            // twice claims its place twice: the replay of the second run painted at the measuring run's positions and
+            // the sheet's rows landed over each other, the jumble the hands-on run showed (§6.23). The panels
+            // are drawn in the real run alone; the measuring run stands the block on the height the last real run
+            // took, so the dialog still costs the sheet at the right size and every body claims its place once.
+            let height_id = egui::Id::new("photocraft-phone-sheet-panels-height");
+            if craft::ui::runtime::measure::active(ui.ctx()) {
+                let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
+                ui.add_space(held);
+            } else {
+                let top = ui.min_rect().max.y;
+                Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+                    for id in SHEET_GROUPS[picked_group].0 {
+                        let Some(entry) = panels::registry::entry(id) else { continue };
+                        let tokens = crate::theme::Tokens::get(ui.ctx());
+                        ui.label(egui::RichText::new((entry.label)()).color(tokens.text_dim).size(12.0));
+                        crate::panels::panel_docking::body(app, ui, id);
                     }
                 });
-            });
-            // A group is a set of destinations, not simultaneous fill children: show one panel at a time so its body
-            // gets the complete sheet height. The compact second row makes every registered panel reachable.
-            let members = SHEET_GROUPS[picked_group].0;
-            Row::new().wrap(false).show(ui, |ui, _cx| {
-                for (at, id) in members.iter().enumerate() {
-                    let Some(entry) = panels::registry::entry(*id) else { continue };
-                    let label = (entry.label)();
-                    if bar_button(ui, entry.icon, FINGER, picked_sub == at, true, t(&label)) {
-                        picked_sub = at;
-                    }
-                }
-            });
-            if let Some(id) = members.get(picked_sub) {
-                // A dialog costs its body once before drawing it. Measuring a panel there too needlessly rebuilds
-                // expensive trees (and made a group switch visibly hitch); reserve the last real panel height under
-                // a key unique to this group and sub-tab. A cold panel starts at zero, then records its actual run.
-                let height_id = egui::Id::new(("photocraft-phone-sheet-panel-height", picked_group, *id));
-                if craft::ui::runtime::measure::active(ui.ctx()) {
-                    let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
-                    ui.add_space(held);
-                } else {
-                    let top = ui.min_rect().max.y;
-                    // The phone body may be a few points narrower than a desktop panel's minimum control width.
-                    // Let that panel scroll horizontally rather than clipping its last control at the frame edge.
-                    Stack::new().fill().scroll(Scroll::vertical()).pad(Pad::None).show(ui, |ui, _| {
-                        Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                            craft::ui::runtime::env::with_env(
-                                ui,
-                                |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
-                                |ui| panels::region_versions::show_panel(app, ui, id),
-                            );
-                        });
-                    });
-                    let taken = ui.min_rect().max.y - top;
-                    ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
-                }
+                let taken = ui.min_rect().max.y - top;
+                ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
             }
         });
     app.ui.phone.group = picked_group;
-    app.ui.phone.sub_panels[chosen] = picked_sub;
-    if close_requested || out.output.closed.is_some() {
+    if out.output.closed.is_some() {
         app.ui.phone.sheet = Sheet::Closed;
     }
 }
