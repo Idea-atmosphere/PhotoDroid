@@ -957,7 +957,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // "Panel groups", not "Panels": the top bar's button of that name is what opens the sheet, and the layout
             // tests tap it by name. (A wrapping row, not the grid: in the dialog that sizes from its content the
             // grid's fits put the squares one under another whatever their columns.)
-            Stack::new().fill_width().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+            Stack::new().fill_width().room_height(FINGER).scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
                 Row::new().wrap(false).show(ui, |ui, _cx| {
                     for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
                         if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
@@ -970,7 +970,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // A group is a set of destinations, not simultaneous fill children: show one panel at a time so its body
             // gets the complete sheet height. The compact second row makes every registered panel reachable.
             let members = SHEET_GROUPS[picked_group].0;
-            Stack::new().fill_width().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+            Stack::new().fill_width().room_height(FINGER).scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
                 Row::new().wrap(false).show(ui, |ui, _cx| {
                     for (at, id) in members.iter().enumerate() {
                         let label = panels::registry::entry(*id).map_or_else(|| (*id).to_owned(), |entry| (entry.label)());
