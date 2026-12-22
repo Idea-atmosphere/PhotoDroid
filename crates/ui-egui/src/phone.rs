@@ -970,16 +970,14 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // A group is a set of destinations, not simultaneous fill children: show one panel at a time so its body
             // gets the complete sheet height. The compact second row makes every registered panel reachable.
             let members = SHEET_GROUPS[picked_group].0;
-            egui::ScrollArea::horizontal().max_height(FINGER + 16.0).auto_shrink([false, false]).show(ui, |ui| {
-                Row::new().wrap(false).show(ui, |ui, _cx| {
-                    for (at, id) in members.iter().enumerate() {
-                        let label = panels::registry::entry(*id).map_or_else(|| (*id).to_owned(), |entry| (entry.label)());
-                        let button = egui::Button::new(label).selected(picked_sub == at);
-                        if ui.add_sized(egui::vec2(104.0, FINGER), button).clicked() {
-                            picked_sub = at;
-                        }
+            Row::new().wrap(false).show(ui, |ui, _cx| {
+                for (at, id) in members.iter().enumerate() {
+                    let Some(entry) = panels::registry::entry(*id) else { continue };
+                    let label = (entry.label)();
+                    if bar_button(ui, entry.icon, FINGER, picked_sub == at, true, t(&label)) {
+                        picked_sub = at;
                     }
-                });
+                }
             });
             if let Some(id) = members.get(picked_sub) {
                 // A dialog costs its body once before drawing it. Measuring a panel there too needlessly rebuilds
