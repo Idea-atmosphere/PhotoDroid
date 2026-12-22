@@ -44,9 +44,9 @@ use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
 use craft::ui::contract::overlay::{FloatPlace, OverlayFit, Place, ViewportShare};
-use craft::ui::contract::{Bind, CommandSet as _, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::Row;
+use craft::ui::layout_components::{Row, Stack};
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
@@ -977,12 +977,27 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 }
             });
             if let Some(id) = members.get(picked_sub) {
-                // Keep the shell's 44 pt touch sizing, but restore compact desktop-scale controls inside panel bodies.
-                craft::ui::runtime::env::with_env(
-                    ui,
-                    |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
-                    |ui| panels::region_versions::show_panel(app, ui, id),
-                );
+                // A dialog costs its body once before drawing it. Measuring a panel there too needlessly rebuilds
+                // expensive trees (and made a group switch visibly hitch); reserve the last real panel height under
+                // a key unique to this group and sub-tab. A cold panel starts at zero, then records its actual run.
+                let height_id = egui::Id::new(("photocraft-phone-sheet-panel-height", picked_group, *id));
+                if craft::ui::runtime::measure::active(ui.ctx()) {
+                    let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
+                    ui.add_space(held);
+                } else {
+                    let top = ui.min_rect().max.y;
+                    // The phone body may be a few points narrower than a desktop panel's minimum control width.
+                    // Let that panel scroll horizontally rather than clipping its last control at the frame edge.
+                    Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+                        craft::ui::runtime::env::with_env(
+                            ui,
+                            |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
+                            |ui| panels::region_versions::show_panel(app, ui, id),
+                        );
+                    });
+                    let taken = ui.min_rect().max.y - top;
+                    ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
+                }
             }
         });
     app.ui.phone.group = picked_group;
