@@ -971,12 +971,17 @@ fn a_second_finger_never_takes_the_tool_strip_from_the_first() {
 /// The pairs of the sheet's boxes that sit over one another. Two visible boxes may stand side by side (columns cross
 /// in nothing), a parent may hold its rows (nested), and an edge may kiss an edge; what is left is a row drawn at
 /// another row's place — the jumble the hands-on runs showed, "its parts are broken" (§6.23).
-fn boxes_sitting_over(boxes: &[(String, egui::Rect)]) -> Vec<String> {
+fn boxes_sitting_over(boxes: &[(String, egui::Rect, Vec<egui::Rect>)]) -> Vec<String> {
     let mut over = Vec::new();
     for i in 0..boxes.len() {
         for j in (i + 1)..boxes.len() {
-            let (la, a) = &boxes[i];
-            let (lb, b) = &boxes[j];
+            let (la, a, a_ancestors) = &boxes[i];
+            let (lb, b, b_ancestors) = &boxes[j];
+            // A scroll/stack viewport and its descendants intentionally share an area. Compare peer controls, not
+            // their structural ancestors; all actual child controls remain in this set, including clipped children.
+            if a_ancestors.contains(b) || b_ancestors.contains(a) {
+                continue;
+            }
             let a_holds_b =
                 a.min.x <= b.min.x + 1.0 && a.min.y <= b.min.y + 1.0 && a.max.x >= b.max.x - 1.0 && a.max.y >= b.max.y - 1.0;
             let b_holds_a =
@@ -1017,7 +1022,7 @@ fn the_sheet_rows_keep_their_own_places() {
                 .query_all_by(|n| n.label().is_some_and(|l| l == "Layers"))
                 .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
                 .unwrap_or_else(|| panic!("the sheet's dialog is in the access kit ({name} {group})"));
-            let mut boxes: Vec<(String, egui::Rect)> = Vec::new();
+            let mut boxes: Vec<(String, egui::Rect, Vec<egui::Rect>)> = Vec::new();
             for node in dialog.children_maybe_recursive(true) {
                 let ak = node.accesskit_node();
                 if ak.is_hidden() || ak.bounding_box().is_none() {
@@ -1027,7 +1032,13 @@ fn the_sheet_rows_keep_their_own_places() {
                 if r.width() <= 1.0 || r.height() <= 1.0 {
                     continue;
                 }
-                boxes.push((format!("{:?}", ak.label().or(ak.value())), r));
+                let mut ancestors = Vec::new();
+                let mut parent = node.parent();
+                while let Some(ancestor) = parent {
+                    ancestors.push(ancestor.rect());
+                    parent = ancestor.parent();
+                }
+                boxes.push((format!("{:?}", ak.label().or(ak.value())), r, ancestors));
             }
             println!("---- §6.23 the sheet's boxes::{name} {group} count={}", boxes.len());
             let over = boxes_sitting_over(&boxes);
