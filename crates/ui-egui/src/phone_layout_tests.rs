@@ -967,3 +967,75 @@ fn a_second_finger_never_takes_the_tool_strip_from_the_first() {
     h.input_mut().events.extend([touch(1, egui::TouchPhase::End, more), touch(2, egui::TouchPhase::End, stray)]);
     frames(&mut h, 2);
 }
+
+/// The pairs of the sheet's boxes that sit over one another. Two visible boxes may stand side by side (columns cross
+/// in nothing), a parent may hold its rows (nested), and an edge may kiss an edge; what is left is a row drawn at
+/// another row's place — the jumble the hands-on runs showed, "its parts are broken" (§6.23).
+fn boxes_sitting_over(boxes: &[(String, egui::Rect)]) -> Vec<String> {
+    let mut over = Vec::new();
+    for i in 0..boxes.len() {
+        for j in (i + 1)..boxes.len() {
+            let (la, a) = &boxes[i];
+            let (lb, b) = &boxes[j];
+            let a_holds_b =
+                a.min.x <= b.min.x + 1.0 && a.min.y <= b.min.y + 1.0 && a.max.x >= b.max.x - 1.0 && a.max.y >= b.max.y - 1.0;
+            let b_holds_a =
+                b.min.x <= a.min.x + 1.0 && b.min.y <= a.min.y + 1.0 && b.max.x >= a.max.x - 1.0 && b.max.y >= a.max.y - 1.0;
+            if a_holds_b || b_holds_a {
+                continue;
+            }
+            let across = a.max.x.min(b.max.x) - a.min.x.max(b.min.x);
+            let down = a.max.y.min(b.max.y) - a.min.y.max(b.min.y);
+            if across >= 8.0 && down >= 8.0 {
+                over.push(format!("{la}@{a:?} sits over {lb}@{b:?}"));
+            }
+        }
+    }
+    over
+}
+
+#[test]
+fn the_sheet_rows_keep_their_own_places() {
+    // The bug this pins: the sheet's rows painted over one another — a panel's rows bleeding over the next section
+    // and even within a body — the hands-on run's "its parts are broken" (§6.23). The two-run body's double claim
+    // is fixed (the panels draw in the real run alone), but no test judged the result: the sheets test prints the
+    // rows' boxes and asserts only the margin rule. This judges every box of the sheet on every screen, and after a
+    // group switch — the user's "Layers and…": a memoized panel claimed across passes at a stale place is exactly
+    // how rows land over the next ones.
+    use egui_kittest::kittest::{NodeT, Queryable};
+    for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)] {
+        let mut h = harness(app(), size);
+        frames(&mut h, 4);
+        tap(&mut h, "Panels");
+        frames(&mut h, 2);
+        for group in ["Layers", "History"] {
+            if group == "History" {
+                tap(&mut h, group);
+                frames(&mut h, 2);
+            }
+            let dialog = h
+                .query_all_by(|n| n.label().is_some_and(|l| l == "Layers"))
+                .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
+                .unwrap_or_else(|| panic!("the sheet's dialog is in the access kit ({name} {group})"));
+            let mut boxes: Vec<(String, egui::Rect)> = Vec::new();
+            for node in dialog.children_maybe_recursive(true) {
+                let ak = node.accesskit_node();
+                if ak.is_hidden() || ak.bounding_box().is_none() {
+                    continue;
+                }
+                let r = node.rect();
+                if r.width() <= 1.0 || r.height() <= 1.0 {
+                    continue;
+                }
+                boxes.push((format!("{:?}", ak.label().or(ak.value())), r));
+            }
+            println!("---- §6.23 the sheet's boxes::{name} {group} count={}", boxes.len());
+            let over = boxes_sitting_over(&boxes);
+            assert!(
+                over.is_empty(),
+                "the sheet's rows sit over each other ({name} {group}): {}",
+                over.join(" | ")
+            );
+        }
+    }
+}
