@@ -44,9 +44,9 @@ use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
 use craft::ui::contract::overlay::{FloatPlace, OverlayFit, Place, ViewportShare};
-use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::{Row, Stack};
+use craft::ui::layout_components::Row;
 use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
@@ -261,6 +261,8 @@ pub struct PhoneLayout {
     pub menu_path: Vec<String>,
     /// The dock group the sheet shows, as an index into [`SHEET_GROUPS`].
     pub group: usize,
+    /// The active panel in each group, remembered when switching groups.
+    pub sub_panels: [usize; 8],
 }
 
 /// The dock groups the sheet offers, in order: the panels, the group's icon and its name. They are the panels the dock
@@ -913,6 +915,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let (_, icon, name) = SHEET_GROUPS[chosen];
     // The group a press of this pass picks; the sheet shows the group it kept until then.
     let mut picked_group = chosen;
+    let mut picked_sub = app.ui.phone.sub_panels[chosen].min(SHEET_GROUPS[chosen].0.len() - 1);
     // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
     // the pass after the press that closed it (see [`menu_sheet`]).
     let mut open = app.ui.phone.sheet == Sheet::Panels;
@@ -958,42 +961,32 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
                     if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
                         picked_group = at;
+                        picked_sub = app.ui.phone.sub_panels[at].min(SHEET_GROUPS[at].0.len() - 1);
                     }
                 }
             });
-            // The group's panels, each body drawn under the name the dock's column gives it, in a body that scrolls
-            // **sideways** (§6.17). The rows are the desktop dock's and at the phone's finger sizes their controls ask
-            // for more width than the sheet has: "10 presets" was cut to "10 prese", the Opacity field lost its spinner
-            // to the frame's edge. A sideways body reaches the rest with a finger, and it is the one axis a body may
-            // scroll under a collection (16.3: a collection owns the scroll along its own rows' overflow, never a body
-            // that scrolls along them — across is fine). `phone_scroll`'s both-axes sheet region drives it; the
-            // framework's own regions take no finger drag (8.6).
-            //
-            // The dialog runs its body twice per pass — once to cost itself and once to draw — and a panel body run
-            // raw in both runs lays its regions out twice at the runs' different rooms and the sheet's rows landed
-            // over each other (§6.23). Each panel goes through the memoized view the desktop dock uses
-            // (`region_versions::show_panel`): claimed in the real run alone, it replays its last run in place, the
-            // foot and the rows from one layout, and the measuring run stands the block on the height the last real
-            // run took, so the dialog still costs the sheet at the right size.
-            let height_id = egui::Id::new("photocraft-phone-sheet-panels-height");
-            if craft::ui::runtime::measure::active(ui.ctx()) {
-                let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
-                ui.add_space(held);
-            } else {
-                let top = ui.min_rect().max.y;
-                Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                    for id in SHEET_GROUPS[picked_group].0 {
-                        let Some(entry) = panels::registry::entry(id) else { continue };
-                        let tokens = crate::theme::Tokens::get(ui.ctx());
-                        ui.label(egui::RichText::new((entry.label)()).color(tokens.text_dim).size(12.0));
-                        panels::region_versions::show_panel(app, ui, id);
+            // A group is a set of destinations, not simultaneous fill children: show one panel at a time so its body
+            // gets the complete sheet height. The compact second row makes every registered panel reachable.
+            let members = SHEET_GROUPS[picked_group].0;
+            Row::new().wrap(true).show(ui, |ui, _cx| {
+                for (at, id) in members.iter().enumerate() {
+                    let label = panels::registry::entry(id).map_or(*id, |entry| (entry.label)());
+                    if ui.selectable_label(picked_sub == at, t(label)).clicked() {
+                        picked_sub = at;
                     }
-                });
-                let taken = ui.min_rect().max.y - top;
-                ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
+                }
+            });
+            if let Some(id) = members.get(picked_sub) {
+                // Keep the shell's 44 pt touch sizing, but restore compact desktop-scale controls inside panel bodies.
+                craft::ui::runtime::env::with_env(
+                    ui,
+                    |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
+                    |ui| panels::region_versions::show_panel(app, ui, id),
+                );
             }
         });
     app.ui.phone.group = picked_group;
+    app.ui.phone.sub_panels[chosen] = picked_sub;
     if out.output.closed.is_some() {
         app.ui.phone.sheet = Sheet::Closed;
     }
