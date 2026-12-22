@@ -970,10 +970,11 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // framework's own regions take no finger drag (8.6).
             //
             // The dialog runs its body twice per pass — once to cost itself and once to draw — and a panel body run
-            // twice claims its place twice: the replay of the second run painted at the measuring run's positions and
-            // the sheet's rows landed over each other, the jumble the hands-on run showed (§6.23). The panels
-            // are drawn in the real run alone; the measuring run stands the block on the height the last real run
-            // took, so the dialog still costs the sheet at the right size and every body claims its place once.
+            // raw in both runs lays its regions out twice at the runs' different rooms and the sheet's rows landed
+            // over each other (§6.23). Each panel goes through the memoized view the desktop dock uses
+            // (`region_versions::show_panel`): claimed in the real run alone, it replays its last run in place, the
+            // foot and the rows from one layout, and the measuring run stands the block on the height the last real
+            // run took, so the dialog still costs the sheet at the right size.
             let height_id = egui::Id::new("photocraft-phone-sheet-panels-height");
             if craft::ui::runtime::measure::active(ui.ctx()) {
                 let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
@@ -985,7 +986,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         let Some(entry) = panels::registry::entry(id) else { continue };
                         let tokens = crate::theme::Tokens::get(ui.ctx());
                         ui.label(egui::RichText::new((entry.label)()).color(tokens.text_dim).size(12.0));
-                        crate::panels::panel_docking::body(app, ui, id);
+                        panels::region_versions::show_panel(app, ui, id);
                     }
                 });
                 let taken = ui.min_rect().max.y - top;
