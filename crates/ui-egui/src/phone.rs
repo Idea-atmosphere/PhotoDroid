@@ -919,6 +919,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
     // the pass after the press that closed it (see [`menu_sheet`]).
     let mut open = app.ui.phone.sheet == Sheet::Panels;
+    let mut close_requested = false;
     // The sheet comes up from the bottom and its height is the user's to adjust, as the old layout's bottom sheet was:
     // the dialog's bottom-left corner sits at the room's bottom margin and edge grips resize it (§6.23). The size it
     // opens at is the margin rule's — the room less its 24 pt margins — so a sheet never runs off the screen, and the
@@ -950,7 +951,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 .body_scroll(false)
         })
         .button_place(ButtonPlace::Foot)
-        .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
+        .buttons([])
         .show(ui, |ui, _cx| {
             // The groups' squares wrap in lines of whatever fits (§6.22): the sheet offers every registered panel,
             // and one line of squares runs off a phone's frame before the last group is reachable. The row is named
@@ -964,6 +965,9 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             picked_group = at;
                             picked_sub = app.ui.phone.sub_panels[at].min(SHEET_GROUPS[at].0.len() - 1);
                         }
+                    }
+                    if bar_button(ui, "x", FINGER, false, true, t("Close")) {
+                        close_requested = true;
                     }
                 });
             });
@@ -1005,7 +1009,7 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         });
     app.ui.phone.group = picked_group;
     app.ui.phone.sub_panels[chosen] = picked_sub;
-    if out.output.closed.is_some() {
+    if close_requested || out.output.closed.is_some() {
         app.ui.phone.sheet = Sheet::Closed;
     }
 }
