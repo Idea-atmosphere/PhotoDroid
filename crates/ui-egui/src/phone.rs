@@ -995,12 +995,14 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     let top = ui.min_rect().max.y;
                     // The phone body may be a few points narrower than a desktop panel's minimum control width.
                     // Let that panel scroll horizontally rather than clipping its last control at the frame edge.
-                    Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                        craft::ui::runtime::env::with_env(
-                            ui,
-                            |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
-                            |ui| panels::region_versions::show_panel(app, ui, id),
-                        );
+                    Stack::new().fill().scroll(Scroll::vertical()).pad(Pad::None).show(ui, |ui, _| {
+                        Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
+                            craft::ui::runtime::env::with_env(
+                                ui,
+                                |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
+                                |ui| panels::region_versions::show_panel(app, ui, id),
+                            );
+                        });
                     });
                     let taken = ui.min_rect().max.y - top;
                     ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
