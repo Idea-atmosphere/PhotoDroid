@@ -696,6 +696,9 @@ fn builder(
 ) -> impl for<'b> Fn(&'b mut DialogFields) -> ParamDialog<'b> + Send + 'static {
     let key = command.to_owned();
     let canvas = app.session.active_index().map(|idx| crate::canvas::document_display::CanvasHost::primary(app, idx).canvas_id());
+    // Whether the phone layout is up, read here rather than in the closure below: it builds the dialog before any
+    // pass draws it, so there is no `ui` there, and the closure has to be `'static` — it cannot borrow `app`.
+    let phone_layout = crate::phone::is_on(app.ctx());
     move |fields: &mut DialogFields| {
         let mut params = params.clone();
         // Assign Profile is filtered for the active document at open. A generic refresh would
@@ -713,7 +716,9 @@ fn builder(
             .alt_resets(key != super::rotate_canvas_ui::COMMAND && key != super::auto_align_ui::COMMAND)
             .alert_title(tl!("PhotoCraft"));
         if key == "edit.definePattern" {
-            let place = if crate::phone::is_on(ui.ctx()) { craft::ui::dialog::ButtonPlace::Foot } else { craft::ui::dialog::ButtonPlace::Side };
+            // On the phone the buttons go under the body instead of beside it: a column of them beside the body is
+            // width the screen does not have (§6.35).
+            let place = if phone_layout { craft::ui::dialog::ButtonPlace::Foot } else { craft::ui::dialog::ButtonPlace::Side };
             dialog = dialog.shaped(|dialog| dialog.button_place(place));
         }
         if let Some(canvas) = canvas {
