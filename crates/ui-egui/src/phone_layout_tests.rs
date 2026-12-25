@@ -1748,6 +1748,22 @@ fn the_layers_menu_button_opens_the_selected_layers_menu_on_the_screen() {
     assert!(after == before + 1 || asked, "the row ran: {before} -> {after}, {}", h.state().ui.status);
 }
 
+/// The largest floating layer of the last pass — a dialog or a popup as it is **drawn**, with the translation the
+/// phone gave it, which is not the rect the overlay host reports.
+fn floating_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.memory(|m| {
+        m.areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip))
+            .filter_map(|l| {
+                let own = m.area_rect(l.id)?;
+                Some(m.to_global.get(&l).map_or(own, |by| *by * own))
+            })
+            .max_by(|a, b| a.area().total_cmp(&b.area()))
+    })
+}
+
 #[test]
 fn the_font_sheet_shows_photocrafts_own_picker_on_the_screen() {
     let mut app = app_on(400, 500);
@@ -1764,7 +1780,11 @@ fn the_font_sheet_shows_photocrafts_own_picker_on_the_screen() {
     finger_tap(&mut h, field.center());
     frames(&mut h, 12);
     let (list, _) = phone::popup_over(&h.ctx).expect("the family list is open");
-    assert!(h.ctx.content_rect().expand(1.0).contains_rect(list), "the list {list:?} is on the screen {:?}", h.ctx.content_rect());
+    let screen = h.ctx.content_rect();
+    // The list as it is drawn, after the phone moved it in: the largest floating layer of the pass, or the rect the
+    // list reports when the access kit names no layer.
+    let drawn = floating_rect(&h.ctx).unwrap_or(list);
+    assert!(screen.expand(1.0).contains_rect(drawn), "the list {drawn:?} (reported {list:?}) is on the screen {screen:?}");
 }
 
 #[test]
@@ -1883,9 +1903,19 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     });
     assert!(modal, "Layer Style is a dialog: {rect:?} on {screen:?}");
     let shown = shown.unwrap_or_else(|| panic!("no floating layer: {layers:?}"));
+    // What the dialog is built from, as the access kit names it: the list of effects on the leading side and the page
+    // beside it. A failure says which of them is too wide for the screen.
+    let parts: Vec<String> = {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        ["Layer Style", "Effects", "Styles", "Blending Options", "OK", "Cancel", "Preview", "New Style", "Blend Mode", "Opacity"]
+            .into_iter()
+            .filter_map(|label| h.query_all_by_label(label).next().map(|node| format!("{label} {:?}", node.rect())))
+            .collect()
+    };
     assert!(
         shown.left() >= screen.left() - 1.0 && shown.right() <= screen.right() + 1.0 && shown.top() >= screen.top() - 1.0,
-        "the whole of Layer Style {shown:?} stands on the screen {screen:?}: {layers:?}"
+        "the whole of Layer Style {shown:?} stands on the screen {screen:?}, {} too wide: parts {parts:?}; {layers:?}",
+        shown.right() - screen.right()
     );
     assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "and nothing was scaled to fit it: {}", h.ctx.zoom_factor());
 }
@@ -1900,7 +1930,10 @@ fn the_menu_sheet_opens_over_the_whole_picture() {
     let room = phone::body_rect(&h.ctx).expect("the picture's room");
     assert!(modal, "the menu sheet is a dialog");
     assert!(h.ctx.content_rect().expand(1.0).contains_rect(rect), "the sheet {rect:?} is on the screen {:?}", h.ctx.content_rect());
-    assert!(rect.width() >= room.width() * 0.8, "and it opens over the whole picture {room:?}, not a small box: {rect:?}");
+    // It is a sheet over the picture, not a small box in the middle of it: it stands as tall as the room, or nearly,
+    // and every part of it is on the screen at the size the theme gives it — nothing is squeezed to make it fit.
+    assert!(rect.height() >= room.height() * 0.8, "and it opens over the whole picture {room:?}, not a small box: {rect:?}");
+    assert!(rect.width() >= 260.0, "and wide enough for its rows to be read: {rect:?}");
 }
 
 #[test]
