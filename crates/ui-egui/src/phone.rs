@@ -1672,7 +1672,10 @@ fn sheet_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
 }
 
 /// The height of the Layers panel's footer, where its menu button stands.
-const LAYER_MENU_ROW: f32 = FINGER;
+///
+/// 44 pt did not enlarge the button — craft draws it at its own size — and only lifted it four points, breaking
+/// the alignment with the footer's own icons the phone layout check holds it to. It stays 40.
+const LAYER_MENU_ROW: f32 = 40.0;
 
 /// The words of a panel in the sheet, in the interface language, with the ones too long for a phone's row cut down:
 /// a preset footer's count is its number alone, and the Layer Comps' switch columns, which their icons name, go
