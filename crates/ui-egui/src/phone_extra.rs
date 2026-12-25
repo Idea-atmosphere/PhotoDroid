@@ -235,8 +235,9 @@ fn family_rows(app: &mut PhotocraftApp, ui: &mut egui::Ui, current: &str) -> Opt
                 let width = (ui.available_width() - 56.0 - ui.spacing().item_spacing.x).max(120.0);
                 let name = ui.add_sized([width, height], egui::Button::selectable(is_current, family));
                 let fav = favourites.iter().any(|other| other == family);
-                let star = IconButton::new(IconId::new(if fav { "star_filled" } else { "star" }))
+                let star = IconButton::new(IconId::new("star-filled"))
                     .label(format!("{} {family}", t("Favorite")))
+                    .selected(fav)
                     .show(ui);
                 if star.clicked() {
                     favourite = Some((family.to_owned(), !fav));
@@ -271,8 +272,9 @@ fn family_rows(app: &mut PhotocraftApp, ui: &mut egui::Ui, current: &str) -> Opt
         }
     }
     if let Some(family) = &picked {
-        // The pick moves to the front of the recents, capped by the preference, as the picker kept them.
-        let cap = app.session.prefs().type_.recent_fonts as usize;
+        // The pick moves to the front of the recents, capped by the preference (and the picker's own cap), as the
+        // picker kept them.
+        let cap = (app.session.prefs().type_.recent_fonts as usize).min(100);
         if cap > 0 {
             let mut list = vec![family.clone()];
             for other in app.ui.recent_fonts.iter() {
