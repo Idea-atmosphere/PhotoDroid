@@ -18,7 +18,7 @@ use craft::ui::menu::{Menu, MenuItem, menu_rows};
 use photocraft_doc::LayerId;
 use craft::ui::buttons::Button;
 use craft::ui::contract::overlay::OverlayFit;
-use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::color_ui::ui::ColorPickerDialog;
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::sections::{DialogRole, FooterButton};
@@ -122,7 +122,6 @@ fn folder(app: &mut PhotocraftApp, action: &str) -> Option<String> {
 /// The font sheet: the folder's buttons over every font family, one large row each.
 pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
-    let mut fonts = crate::tools::type_tool::font_state(app);
     let current = app.ui.tool_options.type_font.clone();
     let current = crate::tools::type_tool::shown_family(app).unwrap_or(current);
     let has_folder = app.services.font_folder.is_some();
@@ -145,8 +144,11 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
-            // As wide as the sheet's room, so every name has a long row to be tapped on.
-            ui.set_min_width((room.width() - 32.0).clamp(240.0, (room.width() - 24.0).max(240.0)));
+            // As wide as the sheet's room: every row of the list stands as wide as the screen, so every name is fully
+            // on it and a finger has a long row to tap.
+            let field_width = (room.width() - 32.0).clamp(240.0, (room.width() - 24.0).max(240.0));
+            ui.set_min_width(field_width);
+            ui.set_max_width(field_width);
             if has_folder {
                 ui.horizontal_wrapped(|ui| {
                     if Button::new(t("Import Font…").to_owned()).show(ui).clicked() {
@@ -162,28 +164,127 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 ui.weak("Download/PhotoDroid/Fonts");
                 ui.separator();
             }
-            // PhotoCraft's own family field: a search box over its list, with the preview banner, the favourite
-            // stars and every family set in its own face. Standard (finger-sized) controls, not the small ones: the
-            // field carries no filter column, so nothing needs the narrow size.
-            let mut family = current.clone();
-            let out = fonts.picker(Bind::bound(&mut family)).sizing(Sizing::FillWidth).show(ui);
-            picked = out.picked;
+            picked = family_rows(app, ui, &current);
         });
-    crate::tools::type_tool::finish_font_state(app, fonts);
     if let Some(action) = action {
         folder(app, action);
         ctx.data_mut(|d| d.remove::<bool>(access_id()));
         if action != "rescan" {
             app.ui.phone.sheet = Sheet::Closed;
+            forget_font_query(&ctx);
         }
     } else if let Some(family) = picked {
         let name = family.clone();
         crate::diag_line(move || format!("ui: the font {name:?} is picked"));
         app.ui.phone.sheet = Sheet::Closed;
+        forget_font_query(&ctx);
         crate::tools::type_tool::choose_family(app, &family);
     } else if out.output.closed.is_some() || !open {
         app.ui.phone.sheet = Sheet::Closed;
+        forget_font_query(&ctx);
     }
+}
+
+/// The egui temp key of the search query of the sheet's family list.
+fn font_query_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-font-query")
+}
+
+/// Forgets the search query, so reopening the sheet starts from every family.
+fn forget_font_query(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<String>(font_query_id()));
+}
+
+/// The sheet's family list: a search box over one long row per family, as wide as the sheet's room. The
+/// framework's list capped its width at half the screen and, laid out wider than the screen, ran past its right
+/// edge with the family names cut off; the sheet draws the list itself, across the whole phone.
+fn family_rows(app: &mut PhotocraftApp, ui: &mut egui::Ui, current: &str) -> Option<String> {
+    let ctx = ui.ctx().clone();
+    let query_id = font_query_id();
+    let mut query = ctx.data(|d| d.get_temp::<String>(query_id)).unwrap_or_default();
+    let mut picked: Option<String> = None;
+    let mut favourite: Option<(String, bool)> = None;
+    let families = crate::tools::type_tool::families();
+    let recent = app.ui.recent_fonts.clone();
+    let favourites = photocraft_engine::font_library_cmds::favorite_fonts(&app.session);
+
+    // A search box over the list: a finger high and as wide as the list, filtering every family by name.
+    ui.add(
+        egui::TextEdit::singleline(&mut query)
+            .hint_text(t("Search fonts…"))
+            .margin(egui::Margin::symmetric(12, 12))
+            .font(egui::TextStyle::Button)
+            .desired_width(f32::INFINITY),
+    );
+    ctx.data_mut(|d| d.insert_temp(query_id, query.clone()));
+
+    let needle = query.trim().to_lowercase();
+    let found = |list: &[String]| {
+        list.iter().filter(|family| needle.is_empty() || family.to_lowercase().contains(&needle)).cloned().collect::<Vec<String>>()
+    };
+    let recent = found(&recent);
+    let all = found(&families);
+    let height = 48.0;
+    // One long row per family: name on the line's start, the star for the favourites at its end, the row itself
+    // the target. The whole list scrolls, so the screen holds as many names as it can at once.
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        let mut row = |ui: &mut egui::Ui, family: &str| {
+            let is_current = family == current;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(16.0, 8.0);
+                let width = (ui.available_width() - 56.0 - ui.spacing().item_spacing.x).max(120.0);
+                let name = ui.add_sized([width, height], egui::Button::selectable(is_current, family));
+                let fav = favourites.iter().any(|other| other == family);
+                let star = IconButton::new(IconId::new(if fav { "star_filled" } else { "star" }))
+                    .label(format!("{} {family}", t("Favorite")))
+                    .show(ui);
+                if star.clicked() {
+                    favourite = Some((family.to_owned(), !fav));
+                } else if name.clicked() {
+                    picked = Some(family.to_owned());
+                }
+            });
+        };
+        if !recent.is_empty() {
+            ui.weak(t("Recently used"));
+            for family in &recent {
+                row(ui, family);
+            }
+            ui.separator();
+        }
+        if !all.is_empty() {
+            if !recent.is_empty() {
+                ui.weak(t("All fonts"));
+            }
+            for family in &all {
+                row(ui, family);
+            }
+        } else if recent.is_empty() {
+            ui.weak(t("No fonts match the search"));
+        }
+    });
+
+    if let Some((family, on)) = favourite {
+        if let Err(e) = app.run("type.font.favorite", serde_json::json!({ "family": family, "on": on })) {
+            app.ui.status = e;
+            app.ui.status_error = true;
+        }
+    }
+    if let Some(family) = &picked {
+        // The pick moves to the front of the recents, capped by the preference, as the picker kept them.
+        let cap = app.session.prefs().type_.recent_fonts as usize;
+        if cap > 0 {
+            let mut list = vec![family.clone()];
+            for other in app.ui.recent_fonts.iter() {
+                if other != family {
+                    list.push(other.clone());
+                }
+            }
+            list.truncate(cap);
+            app.ui.recent_fonts = list;
+        }
+    }
+    picked
 }
 
 /// The options row's font field opens the sheet too, where the same field has the room of the screen.

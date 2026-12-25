@@ -1748,24 +1748,8 @@ fn the_layers_menu_button_opens_the_selected_layers_menu_on_the_screen() {
     assert!(after == before + 1 || asked, "the row ran: {before} -> {after}, {}", h.state().ui.status);
 }
 
-/// The largest floating layer of the last pass — a dialog or a popup as it is **drawn**, with the translation the
-/// phone gave it, which is not the rect the overlay host reports.
-fn floating_rect(ctx: &egui::Context) -> Option<egui::Rect> {
-    ctx.memory(|m| {
-        m.areas()
-            .visible_layer_ids()
-            .into_iter()
-            .filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip))
-            .filter_map(|l| {
-                let own = m.area_rect(l.id)?;
-                Some(m.to_global.get(&l).map_or(own, |by| *by * own))
-            })
-            .max_by(|a, b| a.area().total_cmp(&b.area()))
-    })
-}
-
 #[test]
-fn the_font_sheet_shows_photocrafts_own_picker_on_the_screen() {
+fn the_font_sheet_shows_the_families_as_full_width_rows_on_the_screen() {
     let mut app = app_on(400, 500);
     app.ui.tool = crate::state::Tool::Type;
     let mut h = harness(app, UPRIGHT);
@@ -1773,18 +1757,19 @@ fn the_font_sheet_shows_photocrafts_own_picker_on_the_screen() {
     let ctx = h.ctx.clone();
     crate::phone_extra::open_fonts(h.state_mut(), &ctx);
     frames(&mut h, 8);
-    let field = {
-        use egui_kittest::kittest::Queryable as _;
-        h.query_all_by_role(egui::accesskit::Role::ComboBox).map(|n| n.rect()).find(|r| r.width() > 200.0).expect("the sheet has the family field across it")
-    };
-    finger_tap(&mut h, field.center());
-    frames(&mut h, 12);
-    let (list, _) = phone::popup_over(&h.ctx).expect("the family list is open");
     let screen = h.ctx.content_rect();
-    // The list as it is drawn, after the phone moved it in: the largest floating layer of the pass, or the rect the
-    // list reports when the access kit names no layer.
-    let drawn = floating_rect(&h.ctx).unwrap_or(list);
-    assert!(screen.expand(1.0).contains_rect(drawn), "the list {drawn:?} (reported {list:?}) is on the screen {screen:?}");
+    // The sheet draws the family list itself, across the whole phone: one long row per family, and a search box
+    // over them, nothing cut off at an edge (the framework's list capped its own width at half the screen).
+    use egui_kittest::kittest::Queryable as _;
+    let rows: Vec<egui::Rect> = h
+        .query_all_by_label_contains("Inter")
+        .map(|n| n.rect())
+        .filter(|r| r.height() >= 44.0 && r.width() > screen.width() * 0.5)
+        .collect();
+    assert!(!rows.is_empty(), "the sheet lists the families in rows across the phone");
+    for row in rows {
+        assert!(screen.expand(1.0).contains_rect(row), "the row {row:?} stands on the screen {screen:?}");
+    }
 }
 
 #[test]

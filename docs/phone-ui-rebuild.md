@@ -1144,3 +1144,27 @@ Measured by CI run `51788562271`: all five jobs green, including the phone layou
 dialog still wholly on the screen, OK and Cancel still a finger high, the zoom factor still 1.0 — a sheet is not
 a shrink) and the new `photocraft_doc::diag` test. The APK is 61,014,678 bytes (58 MiB), unchanged but for 11 KB
 of text.
+
+## 6.37 — 2026-12-25 — The phone's family list is one long row per family, across the whole width
+
+From the phone's log and picture after §6.36 (`photocraft-log-12.txt`, build `1e793b6`):
+
+- The Fonts sheet opened a family list 538 x 304 pt at x = 12 on a 407 pt screen — 143 pt past the right edge, the
+  family names cut off mid-word. The dropdown is the framework's (`Overlay::dropdown()` under the font picker),
+  and its body is laid out in a room capped at **half** the screen by the framework's private `DROPDOWN_SHARE`
+  (floored by the width of what the list hangs from, the chevron); on the phone there is no call to widen it, and
+  `areas::bound` only sets the room — children allocated wider still grow the layer past it.
+- **The sheet draws the family list itself now**, in the same place the field stood: a search box over one long
+  row per family, as wide as the sheet's room. The search filters every family by name (English names, as picked),
+  a tap on a row picks the family (and closes the sheet, as before), a star at the row's end flips the favourite,
+  the picked family's row stands highlighted, the last picks are listed under a "Recently used" heading (capped by
+  the `Type › Recent Fonts` preference, moved to the front on a pick), the sheet's own Close stays a `Close` button.
+- Names are set in the interface face, not each family's face: the catalog's faces are not registered in egui's
+  font stack, and registering every installed file into the text stack is not something the phone does for one row.
+  The framework's list keeps its faces and its style expansion, and the desktop is unchanged.
+- The search query is kept in temp data and forgotten on pick, on close and on the sheet closing with a pick, so
+  reopening the sheet starts from every family.
+- The `phone_layout_tests` font sheet test now asserts the rows of the new list: at least one family row across
+  the screen, fully on it.
+
+Not tested on a device.
