@@ -209,7 +209,7 @@ impl StackDialog for Customize {
         let revealed = reveal.take();
         let out = FormDialog::new(tl!("Customize Save Dialog File Formats").to_string(), Bind::bound(draft))
             .ok_label(tl!("Done").to_string())
-            .button_place(ButtonPlace::Side)
+            .button_place(if crate::phone::is_on(ui.ctx()) { ButtonPlace::Foot } else { ButtonPlace::Side })
             .alt_resets(false)
             .enter_confirms(false)
             .footer_extra(|ui| {

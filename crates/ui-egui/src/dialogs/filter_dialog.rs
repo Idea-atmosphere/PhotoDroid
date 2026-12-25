@@ -713,7 +713,8 @@ fn builder(
             .alt_resets(key != super::rotate_canvas_ui::COMMAND && key != super::auto_align_ui::COMMAND)
             .alert_title(tl!("PhotoCraft"));
         if key == "edit.definePattern" {
-            dialog = dialog.shaped(|dialog| dialog.button_place(craft::ui::dialog::ButtonPlace::Side));
+            let place = if crate::phone::is_on(ui.ctx()) { craft::ui::dialog::ButtonPlace::Foot } else { craft::ui::dialog::ButtonPlace::Side };
+            dialog = dialog.shaped(|dialog| dialog.button_place(place));
         }
         if let Some(canvas) = canvas {
             dialog = dialog.canvas(canvas);

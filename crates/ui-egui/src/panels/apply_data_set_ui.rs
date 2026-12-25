@@ -117,7 +117,7 @@ impl StackDialog for ApplyDataSetDialog {
         let mut toggle = false;
         let shown = FormDialog::new(label(tl!("Apply Data Set")), Bind::bound(selected))
             .ok_label(label(tl!("Apply")))
-            .button_place(craft::ui::dialog::ButtonPlace::Side)
+            .button_place(if crate::phone::is_on(ui.ctx()) { craft::ui::dialog::ButtonPlace::Foot } else { craft::ui::dialog::ButtonPlace::Side })
             // Holding Alt keeps Cancel: the dialog has nothing to reset.
             .alt_resets(false)
             .preview(Some(Bind::bound(&mut *preview)))

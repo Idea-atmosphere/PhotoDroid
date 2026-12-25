@@ -102,6 +102,18 @@ pub fn fits_phone(size: egui::Vec2) -> bool {
 
 /// Is the phone layout in use this frame? The host's flag and the window's size. The desktop and the web never set the
 /// flag, so they keep their chrome even in a small window.
+fn phone_mode_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-mode-active")
+}
+
+pub(crate) fn is_on(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(phone_mode_id()).unwrap_or(false))
+}
+
+pub(crate) fn set_on(ctx: &egui::Context, on: bool) {
+    ctx.data_mut(|d| d.insert_temp(phone_mode_id(), on));
+}
+
 pub fn active(app: &PhotocraftApp, ctx: &egui::Context) -> bool {
     app.phone_layout && fits_phone(ctx.viewport_rect().size())
 }
@@ -882,7 +894,7 @@ fn canvas_bar(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let state = egui::Id::unique("photocraft-phone-mouse-bar-menu");
     let open_now = egui::Popup::is_any_open(ctx);
     let (open_before, mut open_at_press): (bool, bool) = ctx.data(|d| d.get_temp(state)).unwrap_or_default();
-    if ctx.input(|i| i.pointer.any_pressed()) {
+    if ctx.input(|i| i.pointer.primary_pressed() && i.multi_touch().is_none()) {
         open_at_press = open_before || open_now;
     }
     let (mut back, mut again, mut right, mut fine) = (false, false, false, false);
@@ -1181,7 +1193,7 @@ fn strip_flyout(app: &PhotocraftApp, ctx: &egui::Context, open: &Flyout, picked:
     // A press away from the square that opened it **and its flyout** puts the flyout away. A stray second finger is
     // no press "away": hands land two and three fingers at once, and a resting thumb must not close it (§6.23).
     let popup = shown.response.rect;
-    let elsewhere = ctx.input(|i| i.pointer.any_pressed() && i.multi_touch().is_none())
+    let elsewhere = ctx.input(|i| i.pointer.primary_pressed() && i.multi_touch().is_none())
         && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !open.at.expand(4.0).contains(p) && !popup.contains(p));
     if picked.is_some() {
         crate::diag_line(|| "ui: the tool flyout picked a tool over the strip".to_owned());
@@ -1319,7 +1331,7 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
 /// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
 /// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
 /// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
-fn margin_share(ui: &egui::Ui) -> ViewportShare {
+pub(crate) fn margin_share(ui: &egui::Ui) -> ViewportShare {
     let room = ui.max_rect();
     let room_w = room.width().max(1.0);
     let room_h = room.height().max(1.0);
@@ -1684,6 +1696,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The same margin rule's cap as the dock sheet's (§6.18). What the sheet is laid out at inside it is the phone's
     // own dialog width (`app/sizes_phone.json`), which is what keeps it wholly on the screen (§6.35).
     let share = margin_share(ui);
+    let menu_max_h = (ui.max_rect().height() - 160.0).max(180.0);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
         .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
@@ -1693,6 +1706,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             let ask = Rc::clone(&ask);
             move |ui, _cx| {
                 let mut ask = ask.borrow_mut();
+                egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(menu_max_h).show(ui, |ui| {
                 // The body runs twice in a pass — once to measure, once to draw — so the rows are read by reference
                 // from the list the pass owns: `take()` would leave the drawing run with nothing to draw, and the
                 // sheet would show only the rows that are not in the list (its foot's).
@@ -1752,6 +1766,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
+                });
             }
         });
     let (go, picked, debug, save_log) = {

@@ -146,7 +146,7 @@ impl StackDialog for HostedAdjustDialog {
         let stale = form.setup.lock().map_or(true, |setup| setup.stale);
         let shown = FormDialog::new(tl!("Exposure").to_string(), Bind::bound(&mut value))
             .opened(Bind::bound(&mut form.open))
-            .button_place(ButtonPlace::Side)
+            .button_place(if crate::phone::is_on(ui.ctx()) { ButtonPlace::Foot } else { ButtonPlace::Side })
             .shaped(|dialog| dialog.initial_focus(Initial::FirstField))
             .reset_with(|current, opening, _| reset(opening, current))
             .held(&mut form.held)

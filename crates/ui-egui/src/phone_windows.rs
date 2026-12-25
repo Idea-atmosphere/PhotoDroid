@@ -25,6 +25,7 @@ pub fn dialog_rect(ctx: &egui::Context) -> Option<egui::Rect> {
 /// One pass of the phone's windows, after the framework's host has drawn every dialog it holds.
 pub(crate) fn run(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
+    crate::phone::set_on(&ctx, true);
     let screen = ctx.content_rect();
     keep_on_screen(&ctx, screen);
     crate::phone_extra::color_buttons(app, &ctx);
@@ -53,45 +54,32 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     if !screen.is_positive() {
         return;
     }
-    let shown: Vec<(egui::LayerId, egui::Rect, egui::Rect)> = ctx.memory(|memory| {
-        memory
-            .areas()
-            .visible_layer_ids()
-            .into_iter()
+    let margin = 8.0;
+    let bounds = if screen.width() > margin * 4.0 && screen.height() > margin * 4.0 { screen.shrink(margin) } else { screen };
+    let shown: Vec<(egui::LayerId, egui::Rect)> = ctx.memory(|memory| {
+        memory.areas().visible_layer_ids().into_iter()
             .filter(|layer| matches!(layer.order, egui::Order::Foreground | egui::Order::Tooltip))
-            .filter_map(|layer| {
-                // The rect the layer asks for, and the one it is shown at under the shift it was already given.
-                let own = memory.area_rect(layer.id)?;
-                let now = memory.to_global.get(&layer).map_or(own, |by| *by * own);
-                Some((layer, own, now))
-            })
+            .filter_map(|layer| Some((layer, memory.area_rect(layer.id)?)))
             .collect()
     });
     let mut dialog = None;
-    for (layer, own, now) in shown {
+    for (layer, own) in shown {
         let shift = |min: f32, max: f32, from: f32, to: f32| {
-            if min >= from - 0.5 && max <= to + 0.5 {
-                0.0
-            } else if max - min <= to - from {
-                (to - max).min(0.0).max(from - min)
-            } else {
-                // Larger than the screen: its start, with the title, stays in sight.
-                from - min
-            }
+            if min >= from - 0.5 && max <= to + 0.5 { 0.0 }
+            else if max - min <= to - from { (to - max).min(0.0).max(from - min) }
+            else { from - min }
         };
-        let by = egui::vec2(
-            shift(now.left(), now.right(), screen.left(), screen.right()),
-            shift(now.top(), now.bottom(), screen.top(), screen.bottom()),
+        let offset = egui::vec2(
+            shift(own.left(), own.right(), bounds.left(), bounds.right()),
+            shift(own.top(), own.bottom(), bounds.top(), bounds.bottom()),
         );
-        let mut landed = now;
-        if by != egui::Vec2::ZERO {
-            let by = egui::emath::TSTransform::from_translation(by);
-            if ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY) != by {
-                ctx.set_transform_layer(layer, by);
-                ctx.request_repaint();
-            }
-            landed = by * now;
+        let target = egui::emath::TSTransform::from_translation(offset);
+        let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);
+        if (current.translation - target.translation).length_sq() > 0.25 || current.scaling != target.scaling {
+            ctx.set_transform_layer(layer, target);
+            ctx.request_repaint();
         }
+        let landed = target * own;
         // The window the overlay stack names as the dialog: the layer shown nearest the rect it reports.
         if let Some(wanted) = wanted {
             let off = (own.min - wanted.min).length() + (own.max - wanted.max).length();

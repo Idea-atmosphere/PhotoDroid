@@ -229,6 +229,11 @@ impl PhotocraftApp {
         // Home is only the menu bar and the Home content; the saved panel prefs are untouched.
         let home = self.home_screen_up();
         let phone = crate::phone::active(self, &ctx);
+        // Which layout this frame is, for the dialogs that place their buttons for it (`ButtonPlace`). Set from the
+        // frame's own answer every pass, both ways: the phone's windows set it true when they run, but they run only
+        // under `if phone` below, and egui's temp data outlives the frame — set there alone, a window dragged out to
+        // the desktop's size would leave every dialog's OK and Cancel at its foot for the rest of the session.
+        crate::phone::set_on(&ctx, phone);
         let panels_on = &self.ui.panels;
         let (menu_bar, options_bar, status_bar) = (panels_on.menu_bar, panels_on.options_bar, panels_on.status_bar && !phone);
         let window_title = panels::title_bar::window_title(self);

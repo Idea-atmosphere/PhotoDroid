@@ -138,10 +138,7 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut action: Option<&'static str> = None;
     let mut picked: Option<String> = None;
     let room = ui.max_rect();
-    let share = craft::ui::contract::overlay::ViewportShare::new(
-        ((room.width() - 16.0) / room.width().max(1.0)).clamp(0.1, 1.0),
-        ((room.height() - 16.0) / room.height().max(1.0)).clamp(0.1, 1.0),
-    );
+    let share = phone::margin_share(ui);
     let out = Dialog::new(t("Fonts").to_owned())
         .opened(Bind::bound(&mut open))
         .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
@@ -149,7 +146,7 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
             // As wide as the sheet's room, so every name has a long row to be tapped on.
-            ui.set_min_width((room.width() - 64.0).max(200.0));
+            ui.set_min_width((room.width() - 64.0).clamp(160.0, (room.width() - 48.0).max(160.0)));
             if has_folder {
                 if Button::new(t("Import Font…").to_owned()).show(ui).clicked() {
                     action = Some("import");

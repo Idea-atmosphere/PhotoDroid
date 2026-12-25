@@ -780,12 +780,13 @@ impl StackDialog for CustomizeToolbarDialog {
         let height = (ui.ctx().content_rect().height() - 200.0).clamp(120.0, 440.0);
         let shown = FormDialog::new(label(tl!("Customize Toolbar")), Bind::bound(&mut *lists))
             .ok_label(label(tl!("Done")))
-            .button_place(ButtonPlace::Side)
+            .button_place(if crate::phone::is_on(ui.ctx()) { ButtonPlace::Foot } else { ButtonPlace::Side })
             .alt_resets(false)
             .extra_buttons(extras)
             .show(ui, |ui, _form, lists| {
                 let t = Tokens::get(ui.ctx());
-                ui.set_width(640.0);
+                let max_w = if crate::phone::is_on(ui.ctx()) { (ui.ctx().content_rect().width() - 64.0).clamp(220.0, 640.0) } else { 640.0 };
+                ui.set_width(max_w);
                 ui.add(egui::Label::new(RichText::new(tl!(HELP)).color(t.text)).wrap());
                 ui.add_space(8.0);
                 // As many rows as the height leaves room for, by the row height the lists drew last pass.

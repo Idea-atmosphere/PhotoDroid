@@ -137,6 +137,12 @@ jobs:
           status=0
           CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_layout_tests:: > "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
           CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_scroll:: >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
+          # The phone's size overrides are part of the phone layout's geometry, and their test lives with the
+          # framework's (`app::framework::tests`): a value out of craft's range makes `parse_or_default` drop the
+          # whole file — every dialog back at its desktop width, every control back at the desktop's size — and
+          # says so only in a log line. It had no job running it, and exactly that change once landed. It runs
+          # here, with the rest of the layout's checks.
+          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib app::framework::tests:: >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
           if [ "$status" -ne 0 ]; then
             cat "$RUNNER_TEMP/phone.log"
             # Which test, and what it saw. Cargo prints the failing test's name, then the panic with the
