@@ -93,7 +93,7 @@ fn event_words(event: &LayersEvent<LayerId>) -> String {
             selection_words(&s.change),
             row_of(&s.change),
             s.part.map_or_else(|| "none".to_owned(), |p| part_words(p).to_owned()),
-            s.row.map_or_else(|| "none".to_owned(), |r| format!("{r:?}")),
+            s.row.as_ref().map_or_else(|| "none".to_owned(), |r| format!("{r:?}")),
         ),
         LayersEvent::Activate { row, on, .. } => format!("layers: activated {row:?} on {}", activate_on_words(on)),
         LayersEvent::ThumbClick { layer, part, .. } => format!("layers: thumbnail clicked on layer {} ({})", layer.0, part_words(*part)),
