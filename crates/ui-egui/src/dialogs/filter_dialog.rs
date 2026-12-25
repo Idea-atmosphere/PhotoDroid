@@ -719,7 +719,9 @@ fn builder(
             // On the phone the buttons go under the body instead of beside it: a column of them beside the body is
             // width the screen does not have (§6.35).
             let place = if phone_layout { craft::ui::dialog::ButtonPlace::Foot } else { craft::ui::dialog::ButtonPlace::Side };
-            dialog = dialog.shaped(|dialog| dialog.button_place(place));
+            // `move`, because `shaped` keeps the closure for the dialog's own lifetime: without it the closure
+            // borrows `place`, which dies at the end of this block.
+            dialog = dialog.shaped(move |dialog| dialog.button_place(place));
         }
         if let Some(canvas) = canvas {
             dialog = dialog.canvas(canvas);
