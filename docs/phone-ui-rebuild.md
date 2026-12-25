@@ -1097,3 +1097,50 @@ menu sheet is 304 points wide and 761 tall over a 727-point room. Nothing is sca
     after a double tap (`quiet`, `QUIET`, `drop_extra_taps`) and `phone_rename`.
 
 Not tested on a device.
+
+## 6.36 — 2026-12-22 — A dialog opens as a sheet, the second tap edits, and the log keeps no private detail
+
+Four things asked for together, after the CPU/GPU question was answered. Nothing here was tested on a device.
+
+- **A window that opens in the middle of the screen now opens as a sheet.** Every craft dialog places itself
+  centred and is capped at 0.8 x 0.9 of the screen by the library's own private `DIALOG_SHARE`, and a host-run
+  dialog cannot be asked to place itself differently — `DialogHost` has no such call. What the app does hold is the
+  layer the dialog is drawn on, so `phone_windows::keep_on_screen` finds that layer (by where the overlay stack
+  says the dialog stands, and then by its layer id, so a sheet cannot flicker) and gives it a `TSTransform` that
+  grows it until it fills **the picture's room** — `phone::body_rect`, between the phone's bars, so a sheet never
+  covers the top bar or the dock — and centres it there. It is only ever grown, never shrunk, and never by more
+  than `SHEET_MAX_SCALE` (1.8), so one small question cannot become a poster. The transform is absolute and is set
+  from the window's own untransformed rect every frame, so it cannot compound. Windows that are not the dialog are
+  still only moved. The sheet's rect and its scale are written to the log, once per window.
+- **A second tap on a Text layer or a smart object now edits it, wherever on the row it lands.** §6.35 left the
+  name's band doing nothing on the phone (`activate` returned), on the reasoning that a second tap there is the
+  rename — but the name's band is most of the row's width, so a finger tapping "the layer" twice landed in the one
+  dead zone, which is exactly «با دوبار کلیک روی لایه نمی‌ره برای ادیت و بارها باید کلیک کنی». Now the row's name
+  and body open the layer for editing too, and the one second tap left alone is one that actually opened the
+  rename field — `ctx.text_edit_focused()` is the test, not the geometry, so it cannot disagree with what is on the
+  screen. **An `fx` sub-row's second tap no longer opens Layer Style on the phone**: the sub-row is inside the
+  layer's row, so for a Text layer and a smart object it opens the layer instead. That was «smart objectها وقتی
+  دوبار کلیک می‌کنی layer style باز می‌شه». Layer Style for those two is still in the row's menu and the drawer's
+  footer; the desktop is unchanged; a Smart Filter's own sub-row still opens the filter.
+- **The diagnostic log is much fuller, and keeps no private detail.** New lines: every event the Layers panel sends
+  (`layers: …`), what each double tap was taken to mean and which branch ran, every command the app invokes by its
+  own id (`command: …`), the phone layout's one decision with both its inputs (`layout: …`, written only when the
+  answer changes), and whether a centred window became a sheet (`ui: the window … is a sheet now: …`). **Removed,
+  because they broke the promise the log makes**: the status line was written verbatim and a command puts a
+  document's name in it (`the status line says "Recovered … .psd"`) — it is now passed through the new
+  `diag::redact_in_text`, which replaces every word that is a path or ends in a file extension with
+  `a document (ext)` and leaves numbers, sizes and coordinates alone; and the phone's font lines wrote the font
+  file's name and its families (`fonts: b-nazanin-bold_ufonts.com.ttf … registered as [B Nazanin]`) — they now
+  write the file's size and how many families it carried. The rule was already written down in `avatar`'s module
+  doc; it is now enforced by a function and held by a test in `photocraft_doc::diag`.
+- **The log says which rendering path ran.** `canvas: GPU on a hardware adapter; backend …, driver …` when the
+  wgpu canvas took the window's device, `canvas: the window gave no graphics device …` when it did not,
+  `canvas: GPU (the window's device); the document is composited on the CPU` when the compositor failed to build,
+  and `compositor: not started — Rendering Mode is CPU …` when the preference says so. The README's claim that «a
+  phone draws the document on the CPU, and the GPU draws only the interface» was wrong and now says what the code
+  does.
+
+Measured by CI run `51788562271`: all five jobs green, including the phone layout geometry check (the Layer Style
+dialog still wholly on the screen, OK and Cancel still a finger high, the zoom factor still 1.0 — a sheet is not
+a shrink) and the new `photocraft_doc::diag` test. The APK is 61,014,678 bytes (58 MiB), unchanged but for 11 KB
+of text.
