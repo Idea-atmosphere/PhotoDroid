@@ -207,9 +207,16 @@ also produces such a file, so it is not proof of a crash.
 - On the phone, layers, brushes and groups can't be dragged to reorder, and swatches can't be
   dropped on the canvas: use Menu › Layer › Arrange, and a swatch's menu (Apply). A swipe over these
   rows scrolls the list instead.
-- A phone draws the document on the CPU, and the GPU draws only the interface (see the design notes).
-  Large documents redraw more slowly: an edit composites the whole document on the CPU, and a
-  document wider or taller than 4096 px may show at a reduced size on the canvas.
+- **The phone's interface and its document view are both drawn on the GPU, and the imaging itself is done on
+  the CPU** (see the design notes). The document's pixels live in CPU tiles and every edit, filter, brush
+  stroke and text raster is computed on the CPU's cores; the GPU composites those tiles for the screen and
+  draws the interface, through eframe's `wgpu` backend (Vulkan, falling back to OpenGL ES 3). The
+  Performance › Rendering Mode preference is `Auto` by default, which lets the compositor run; `CPU` keeps
+  the whole view on the CPU. Either way there is a fallback net — an over-budget canvas, a lost device, a
+  software adapter or a compositor that failed to build all drop the view back to the CPU and say why in
+  the status bar. The diagnostic log states which path ran, in the lines that begin `canvas:` and
+  `compositor:`. Large documents still redraw more slowly: an edit composites the document, and a document
+  wider or taller than 4096 px may show at a reduced size on the canvas.
 - Screen readers (TalkBack) aren't supported: AccessKit is off on Android, because eframe doesn't
   allow it with the NativeActivity backend.
 - The APK contains arm64-v8a code only, so it runs on arm64 devices (and arm64 emulator images).

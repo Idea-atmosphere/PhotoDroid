@@ -24,6 +24,7 @@ impl PhotocraftApp {
                 self.perf.gpu_info.fallback = Some(detail.clone());
                 gpu_status::queue_fallback_notice(self, detail);
                 self.watch_window_device(&rs.device);
+                crate::diag_line(|| "canvas: GPU (the window's device); the document is composited on the CPU".to_owned());
                 return;
             }
         };
@@ -31,6 +32,19 @@ impl PhotocraftApp {
         self.window_device = Some((rs.device.clone(), gpu.health().clone()));
         self.gpu = Some(gpu);
         self.prefs_rt.gpu_style = None;
+        // Which of the two drew the document, and on what: the phone's log is where a question about the
+        // rendering path has to be answered from, and until this line it never said (the note in the README
+        // claimed a phone draws the document on the CPU, which the shell's own `set_wgpu` contradicts).
+        crate::diag_line(|| {
+            let info = rs.adapter.get_info();
+            // A software adapter still runs the GPU canvas, and the compositor never starts on one, so which
+            // it is belongs in the line (`CpuReason::SoftwareAdapter`).
+            let kind = if info.device_type == eframe::wgpu::DeviceType::Cpu { "software" } else { "hardware" };
+            format!(
+                "canvas: GPU on a {kind} adapter; backend {:?}, driver {} {}; cache tile {tile}",
+                info.backend, info.driver, info.driver_info
+            )
+        });
     }
 
     /// Begin preparing the compositor after the GPU canvas is initialized.
@@ -44,6 +58,7 @@ impl PhotocraftApp {
 
     fn start_compositor_inner(&mut self, ctx: &egui::Context, retry: bool) {
         if self.session.prefs().performance.effective_rendering_mode() == photocraft_engine::prefs::RenderingMode::Cpu {
+            crate::diag_line(|| "compositor: not started — Rendering Mode is CPU, so the document is composited on the CPU".to_owned());
             return;
         }
         let Some(gpu) = self.gpu.clone() else { return };

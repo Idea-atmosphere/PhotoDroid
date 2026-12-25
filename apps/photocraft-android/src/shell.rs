@@ -83,8 +83,9 @@ pub fn run(app: AndroidApp) {
             photo.phone_layout = true;
             // Brush presets load in the background and attach when they arrive.
             photo.services.preset_store = Some(photocraft_engine::preset_store::open_dir_async(dirs.presets()));
-            if let Some(render_state) = cc.wgpu_render_state.clone() {
-                photo.set_wgpu(render_state);
+            match cc.wgpu_render_state.clone() {
+                Some(render_state) => photo.set_wgpu(render_state),
+                None => diag::note(|| "canvas: the window gave no graphics device, so the document is drawn on the CPU".to_owned()),
             }
             if let Some(saved_cores) = crash_report::load_cpu_cores(dirs.root()) {
                 photocraft_doc::cpu::set_active_cores(saved_cores);
@@ -185,7 +186,10 @@ fn warm_user_fonts(dir: PathBuf, ctx: egui::Context, announce: Option<Link>) {
             let bytes = match std::fs::read(path) {
                 Ok(bytes) => bytes,
                 Err(e) => {
-                    diag::note(move || format!("fonts: {shown} could not be read: {e}"));
+                    // The file's name is the person's: the log says that one font file could not be read, and why
+                    // (`diag::redact_in_text` keeps the reason and drops any name in it).
+                    drop(shown);
+                    diag::note(move || format!("fonts: a font file could not be read: {}", diag::redact_in_text(&e.to_string())));
                     continue;
                 }
             };
@@ -195,8 +199,11 @@ fn warm_user_fonts(dir: PathBuf, ctx: egui::Context, announce: Option<Link>) {
             }
             let size = bytes.len();
             let names = engine.fonts.register_font_data(bytes);
-            let listed = names.join(", ");
-            diag::note(move || format!("fonts: {shown} ({size} bytes) registered as [{listed}]"));
+            // A family's name and a file's name are the person's own: the size and how many families the file
+            // carried say what the system did, and nothing about what they are called.
+            let listed = names.len();
+            drop(shown);
+            diag::note(move || format!("fonts: a font file of {size} bytes registered {listed} famil{}", if listed == 1 { "y" } else { "ies" }));
             if !names.is_empty() {
                 loaded.push(key);
                 families.extend(names);

@@ -74,9 +74,95 @@ fn landed<T>(edit: EditEvent<T>) -> Option<T> {
 pub(crate) fn apply_layers_events(app: &mut PhotocraftApp, ctx: &egui::Context, events: Vec<LayersEvent<LayerId>>) {
     let mut actions: Vec<Action> = Vec::new();
     for event in events {
+        // Every event the Layers panel sends, as it arrives. On the phone this is the record of what a tap, a
+        // second tap and a long press were taken to *mean* — the one thing a report of "double tapping a layer does
+        // nothing" cannot be answered without. Kinds, row ids and counts only: a rename's new text is the
+        // person's own words and is never written (`diag`'s rule).
+        let said = event_words(&event);
+        crate::diag_line(move || said);
         map_event(app, ctx, event, &mut actions);
     }
     run_actions(app, ctx, actions);
+}
+
+/// One event as a line of the log: what kind it is, which row, and nothing the person wrote.
+fn event_words(event: &LayersEvent<LayerId>) -> String {
+    match event {
+        LayersEvent::Select(s) => format!(
+            "layers: select {} on rows {}, thumbnail {}, sub-row {}",
+            selection_words(&s.change),
+            row_of(&s.change),
+            s.part.map_or_else(|| "none".to_owned(), |p| part_words(p).to_owned()),
+            s.row.map_or_else(|| "none".to_owned(), |r| format!("{r:?}")),
+        ),
+        LayersEvent::Activate { row, on } => format!("layers: activated {row:?} on {}", activate_on_words(on)),
+        LayersEvent::ThumbClick { layer, part, .. } => format!("layers: thumbnail clicked on layer {} ({})", layer.0, part_words(*part)),
+        LayersEvent::Rename { layer, text } => format!("layers: rename committed on layer {} ({} characters)", layer.0, text.chars().count()),
+        LayersEvent::Toggle(_) => "layers: an eye or lock cell".to_owned(),
+        LayersEvent::ShowOnly(row) => format!("layers: show only {row:?}"),
+        LayersEvent::UndoShowOnly(row) => format!("layers: undo show only {row:?}"),
+        LayersEvent::LabelColor { rows, color } => format!("layers: label colour changed on {} rows (set: {})", rows.len(), color.is_some()),
+        LayersEvent::Open(_) => "layers: a group opened or closed".to_owned(),
+        LayersEvent::FxOpen { layer, open, all } => format!("layers: effects of layer {} asked to {} (all: {all})", layer.0, if *open { "open" } else { "close" }),
+        LayersEvent::MaskLink { layer, part, linked } => format!("layers: {} of layer {} mask link -> {linked}", part_words(*part), layer.0),
+        LayersEvent::Properties(_) => "layers: a property edited in the panel".to_owned(),
+        LayersEvent::Filter(_) => "layers: a Smart Filter edited".to_owned(),
+        LayersEvent::Drop(_) => "layers: layers dropped into the tree".to_owned(),
+        LayersEvent::Footer(_) => "layers: a footer button".to_owned(),
+        LayersEvent::FooterDrop { rows, .. } => format!("layers: dropped on the footer, {} rows", rows.len()),
+        LayersEvent::ClipLine { upper, release } => format!("layers: clip line on layer {} (release: {release})", upper.0),
+        // The command's own id — "layer.layerStyle.blendingOptions" — which is the app's word, never the person's.
+        LayersEvent::Menu { command, .. } => format!("layers: a row menu command, {command}"),
+        LayersEvent::CellClick { row, .. } => format!("layers: a cell clicked on {row:?}"),
+        LayersEvent::Delete(rows) => format!("layers: delete asked for {} rows", rows.len()),
+        LayersEvent::HostDrop { target, copy, .. } => format!("layers: a drop from outside onto layer {} (copy: {copy})", target.0),
+        _ => "layers: another event".to_owned(),
+    }
+}
+
+/// A selection change as the words for the log.
+fn selection_words(change: &SelectionChange<LayerId>) -> String {
+    match change {
+        SelectionChange::Set(rows) => format!("set {} rows", rows.len()),
+        SelectionChange::Toggle(id) => format!("toggle layer {}", id.0),
+        SelectionChange::Clear => "clear".to_owned(),
+        SelectionChange::Cells(_) => "a cell range".to_owned(),
+        SelectionChange::CellSet(_) => "cells".to_owned(),
+        _ => "another change".to_owned(),
+    }
+}
+
+/// The layers a selection change names, for the log: ids, never names.
+fn row_of(change: &SelectionChange<LayerId>) -> String {
+    match change {
+        SelectionChange::Set(rows) => format!("{:?}", rows.iter().map(|id| id.0).collect::<Vec<_>>()),
+        SelectionChange::Toggle(id) => format!("layer {}", id.0),
+        SelectionChange::Clear => "none".to_owned(),
+        _ => "cells".to_owned(),
+    }
+}
+
+/// Where on a row a double click landed.
+fn activate_on_words(on: &ActivateOn) -> String {
+    match on {
+        ActivateOn::Row => "the row itself (its name or body, or Enter)".to_owned(),
+        ActivateOn::Options => "a Smart Filter's Options button".to_owned(),
+        ActivateOn::Thumbnail(part) => format!("the {} thumbnail", part_words(*part)),
+        _ => "somewhere else on the row".to_owned(),
+    }
+}
+
+/// Which thumbnail of a row.
+fn part_words(part: LayerPart) -> &'static str {
+    match part {
+        LayerPart::Pixels => "pixels",
+        LayerPart::LayerMask => "layer mask",
+        LayerPart::VectorMask => "vector mask",
+        LayerPart::FilterMask => "filter mask",
+        LayerPart::FrameShape => "frame shape",
+        LayerPart::FrameContent => "frame content",
+        _ => "another",
+    }
 }
 
 /// The panel's lock indicator reports only an unlock: the Background becomes a normal layer, any other layer loses
@@ -463,6 +549,11 @@ fn activate(
                 return;
             }
             let phone = crate::phone::active(app, ctx);
+            // Whether the row's rename field is open right now. The panel opens it on a second tap on the *name*,
+            // so a text field with the focus in it means this second tap was a rename and must be left to it. The
+            // field is the test and not the geometry, so this cannot disagree with what is on the screen
+            // (`phone_layout_tests`: "a double tap on a layer's name opens its rename field").
+            let renaming = ctx.text_edit_focused();
             let command = match on {
                 ActivateOn::Thumbnail(LayerPart::LayerMask | LayerPart::VectorMask) => {
                     let kind = if on == ActivateOn::Thumbnail(LayerPart::VectorMask) { MaskKind::Vector } else { MaskKind::Pixel };
@@ -489,14 +580,34 @@ fn activate(
                     LayerContent::Text(_) => "type.editText",
                     _ => "layer.layerStyle.blendingOptions",
                 },
-                // Anywhere else on the row — the name's band, the empty part of it — is Layer Style, as on the desktop.
-                // On the phone a type layer's or a smart object's row never answers with it: a double tap there is
-                // either the name's (a rename) or the layer's own (its picture, above), so Layer Style for those two is
-                // in the row's menu and in the drawer's footer.
+                // Anywhere else on the row — the name's band, which is most of its width, or the empty part of
+                // it. On the desktop that is Layer Style, unchanged. **On the phone it opens the layer for editing**,
+                // for a Text layer and a smart object: a finger cannot aim at the picture alone, and until this was
+                // changed a second tap on the name's band did nothing at all — which is what "double tapping a layer
+                // does not go to editing, I have to tap again and again" was. The one second tap left to the name
+                // is the one that opened the rename field, and the field itself is the test of that (above). Layer
+                // Style for those two stays in the row's menu and in the drawer's footer.
                 _ if phone && matches!(l.content, LayerContent::Text(_) | LayerContent::Smart(_)) => {
                     let kind = l.content.kind_name();
-                    crate::diag_line(move || format!("ui: the Layers drawer's activate on layer {} ({kind}) is left alone on the phone", id.0));
-                    return;
+                    if renaming {
+                        let said = format!(
+                            "ui: a second tap on layer {} ({kind}) on {} is left alone on the phone: the rename field is open, so it is a rename",
+                            id.0,
+                            activate_on_words(&on)
+                        );
+                        crate::diag_line(move || said);
+                        return;
+                    }
+                    let said = format!(
+                        "ui: a second tap on layer {} ({kind}) on {} opens it for editing (phone layout in use, no rename field open)",
+                        id.0,
+                        activate_on_words(&on)
+                    );
+                    crate::diag_line(move || said);
+                    match &l.content {
+                        LayerContent::Smart(_) => "layer.smartObjects.editContents",
+                        _ => "type.editText",
+                    }
                 }
                 _ => "layer.layerStyle.blendingOptions",
             };
@@ -529,6 +640,40 @@ fn activate(
             let kind = index
                 .and_then(|i| doc.layer(id)?.effects.items.get(i).map(|e| e.label()))
                 .and_then(|label| crate::layer_style::KINDS.iter().find(|k| k.1 == label).map(|k| k.0));
+            // **On the phone a second tap on an `fx` sub-row does not open Layer Style.** The sub-row sits inside
+            // the layer's own row, so as far as a finger is concerned it *is* the layer: a second tap there on a
+            // Text layer or a smart object opens that layer for editing. This is the "double tapping a smart object
+            // opens Layer Style instead of letting me edit the text" that was reported. The desktop is unchanged,
+            // and Layer Style for those two stays in the row's menu and the drawer's footer.
+            if crate::phone::active(app, ctx) && !ctx.text_edit_focused() {
+                let opens = match doc.layer(id).map(|l| &l.content) {
+                    Some(LayerContent::Text(_)) => Some("type.editText"),
+                    Some(LayerContent::Smart(_)) => Some("layer.smartObjects.editContents"),
+                    _ => None,
+                };
+                if let Some(command) = opens {
+                    let kind_name = doc.layer(id).map_or("a layer", |l| l.content.kind_name());
+                    let said = format!(
+                        "ui: a second tap on an fx sub-row (index {index:?}) of layer {} ({kind_name}) on the phone runs {command} — the layer opens, not Layer Style",
+                        id.0
+                    );
+                    crate::diag_line(move || said);
+                    app.phone_thumb_tap = None;
+                    cancel_row_rename(app, ctx);
+                    app.ui.phone.sheet = crate::phone::Sheet::Closed;
+                    if active != Some(id) && app.run("layer.select", json!({"layer": id.0})).is_err() {
+                        return;
+                    }
+                    let params = if command == "type.editText" { json!({}) } else { json!({"layer": id.0}) };
+                    if let Err(e) = crate::menus::invoke(app, ctx, command, params) {
+                        app.ui.status = e;
+                        app.ui.status_error = true;
+                    }
+                    return;
+                }
+            }
+            let said = format!("ui: a double click on an fx sub-row (index {index:?}) of layer {} opens Layer Style", id.0);
+            crate::diag_line(move || said);
             if active != Some(id) && app.run("layer.select", json!({"layer": id.0})).is_err() {
                 return;
             }

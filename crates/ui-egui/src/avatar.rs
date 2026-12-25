@@ -91,9 +91,10 @@ pub(crate) fn snapshot(app: &mut PhotocraftApp, ctx: &egui::Context, frame: u64)
         key_page: named(app.virtual_input.page()),
         mouse: app.virtual_mouse.is_on(),
         lens: app.virtual_mouse.magnifier_on(),
-        // The status line's text is the app's own words, an error's message included: it never holds a document's name
-        // unless a command put one there, which the status line itself shows the user.
-        status: truncate(&app.ui.status, 160),
+        // The status line's text is the app's own words, an error's message included — and a command does put a
+        // document's name in it ("Recovered …", "Saved …"), which this log promised never to carry. The words stay,
+        // the names in them do not (`diag::redact_in_text`).
+        status: truncate(&photocraft_doc::diag::redact_in_text(&app.ui.status), 160),
         status_error: app.ui.status_error,
         bar: rect(crate::phone::top_bar_rect(ctx)),
         body: rect(crate::phone::body_rect(ctx)),

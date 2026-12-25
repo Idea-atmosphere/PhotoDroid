@@ -72,6 +72,30 @@ fn keeps_box_drag(id: &str) -> bool {
 
 /// Run a command id from any source (menu, shortcut, palette, automation).
 pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: Value) -> Result<Value, String> {
+    // Every command the app runs, by its own id — "layer.layerStyle.blendingOptions", "type.editText" — which is
+    // the app's word and never the person's. Which commands ran, and in what order, is the backbone of any
+    // question of the form "I did this and that happened", and it was not in the log at all. The *parameters* are
+    // not written: a command's parameters carry a layer's name, a typed string and a file's path, which the log
+    // promises never to hold.
+    {
+        let ran = id.to_owned();
+        let shape = match &params {
+            Value::Null => "no parameters",
+            Value::Object(map) if map.is_empty() => "no parameters",
+            Value::Object(map) => {
+                let n = map.len();
+                match n {
+                    1 => "one parameter",
+                    2 => "two parameters",
+                    3 => "three parameters",
+                    _ => "several parameters",
+                }
+            }
+            _ => "a value",
+        };
+        let said = format!("command: {ran} ({shape})");
+        crate::diag_line(move || said);
+    }
     if crate::perspective_crop_ui::blocks_menu(app, id) {
         return Err(tl!("This command is unavailable while a Perspective Crop is pending.").into());
     }

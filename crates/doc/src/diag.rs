@@ -128,6 +128,44 @@ pub fn redact_name(name: &str) -> String {
     }
 }
 
+/// Replaces every part of `text` that could name a person's file, so a line written from the app's own words — a
+/// status line, an error's message — cannot carry a name into a log the person sends to someone else.
+///
+/// A word goes when it holds a path separator, or when it ends in a dot and a short alphabetic extension
+/// (`holiday.psd`, `DSC_0042.JPG`). What is left says the same thing about the *system*: "Recovered a document
+/// (psd)". A version number, a size and a coordinate keep their value, so `0.23.1`, `1080x2400` and `Rect` are
+/// untouched. This is deliberately a filter over finished text, not a rule about what callers pass: the callers are
+/// everywhere, and one forgotten name is the whole promise broken.
+pub fn redact_in_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut first = true;
+    for word in text.split(' ') {
+        if !first {
+            out.push(' ');
+        }
+        first = false;
+        if word.is_empty() {
+            continue;
+        }
+        // Punctuation that belongs to the sentence, not to the word it is attached to.
+        let core = word.trim_matches(|c: char| !c.is_alphanumeric() && c != '.' && c != '/' && c != '\\' && c != '_' && c != '-');
+        // A path is a word that begins where paths begin, or one with two separators in it. One separator is not
+        // enough: "px/pt" and "0/7" are units and counts, and a log that loses them says nothing.
+        let separators = core.matches(['/', '\\']).count();
+        let path = core.starts_with('/') || core.starts_with('~') || separators >= 2;
+        let named = path
+            || core
+                .rsplit_once('.')
+                .is_some_and(|(stem, ext)| stem.len() >= 3 && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphabetic()));
+        if named && !core.is_empty() {
+            out.push_str(&word.replacen(core, &redact_name(core), 1));
+        } else {
+            out.push_str(word);
+        }
+    }
+    out
+}
+
 /// The kept lines, oldest first, under a header that names the platform.
 pub fn dump() -> String {
     render(&locked(&LINES))
@@ -237,5 +275,15 @@ mod redaction_tests {
         assert_eq!(redact_name("/sdcard/Download/.hidden"), "a document");
         // A dot in a folder name is not a format.
         assert_eq!(redact_name("/home/them.folder/screenshot"), "a document");
+    }
+
+    #[test]
+    fn a_line_of_the_apps_own_words_loses_the_names_in_it_and_keeps_its_numbers() {
+        assert_eq!(redact_in_text("Recovered Retro Glow Text Effect.psd"), "Recovered Retro Glow Text a document (psd)");
+        assert_eq!(redact_in_text("could not save /sdcard/Download/holiday/beach 2019.jpg now"), "could not save a document a document (jpg) now");
+        assert_eq!(redact_in_text("fonts: Download/PhotoDroid/Fonts could not be read"), "fonts: a document could not be read");
+        assert_eq!(redact_in_text("PhotoCraft 0.23.1 started, screen 407 x 836 pt at 2.66 px/pt"), "PhotoCraft 0.23.1 started, screen 407 x 836 pt at 2.66 px/pt");
+        assert_eq!(redact_in_text("the status line says \"Untitled-1\""), "the status line says \"Untitled-1\"");
+        assert_eq!(redact_in_text("window Rect { x0: 0, y0: 0 } moved"), "window Rect { x0: 0, y0: 0 } moved");
     }
 }

@@ -115,7 +115,28 @@ pub(crate) fn set_on(ctx: &egui::Context, on: bool) {
 }
 
 pub fn active(app: &PhotocraftApp, ctx: &egui::Context) -> bool {
-    app.phone_layout && fits_phone(ctx.viewport_rect().size())
+    let viewport = ctx.viewport_rect().size();
+    let fits = fits_phone(viewport);
+    let on = app.phone_layout && fits;
+    // The one decision the whole phone layout hangs on, with both of its inputs, written whenever the answer
+    // changes and not sixty times a second. "Double tapping a layer does nothing" has been a report against this
+    // app more than once, and every branch of it — the rename, the edit, the drawer — turns on these three values;
+    // without them in the log there is no way to tell a gesture that was not recognised from a layout that was not
+    // in use. Nothing here is the person's: two sizes and two flags.
+    let key = u64::from(app.phone_layout as u8) | (u64::from(fits as u8) << 1) | (u64::from(on as u8) << 2);
+    let said = move || {
+        format!(
+            "layout: phone layout {} — the host's flag is {}, the window is {:.0}x{:.0} pt and a phone is under {:.0} on its short side, so the window {}",
+            if on { "in use" } else { "not in use" },
+            if app.phone_layout { "set" } else { "not set" },
+            viewport.x,
+            viewport.y,
+            PHONE_MAX_SIDE,
+            if fits { "fits" } else { "does not fit" }
+        )
+    };
+    photocraft_doc::diag::note_changed(0x5048_4f4e_454c_4159, key, said);
+    on
 }
 
 fn top_bar_rect_id() -> egui::Id {
