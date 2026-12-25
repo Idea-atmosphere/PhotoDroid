@@ -15,6 +15,12 @@ pub(crate) fn blend_options(groups: bool, current: BlendMode) -> Vec<(BlendMode,
     std::iter::once(BlendMode::PassThrough).filter(|_| groups).chain(BlendMode::LAYER_MODES).chain(own).map(|m| (m, m.label())).collect()
 }
 
+/// The id the panel's rows list is built with, kept for whoever has to speak to the list itself (withdrawing a
+/// rename, [`super::layers_events`]). It is the panel's own: `show` makes it from its scope and the document.
+pub(crate) fn list_id() -> egui::Id {
+    egui::Id::unique("photocraft-layers-list-id")
+}
+
 pub(super) fn layers(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     use craft::layers::ui::panel::LayersPanel;
     use craft::layers::ui::thumbs::LayerThumb;
@@ -63,6 +69,9 @@ pub(super) fn layers(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let thumbs = Thumbnails::<LayerThumb<LayerId>>::in_context(&ctx, "photocraft-layer-thumbs", ThumbnailOptions::new());
     let source = PhotoThumbs::new(app, &st.doc);
     let mut panel = LayersPanel::new(tree).settings(settings).thumbnails(&thumbs, &source).filter(Bind::bound(&mut filter)).document(st.doc.id);
+    // The rows list's own id, as the panel derives it in `show`: its scope, `"layers-rows"` and the document's hash.
+    let rows_list = ui.scope_id().with(("layers-rows", craft::layers::ui::panel::document_hash(st.doc.id)));
+    ctx.data_mut(|d| d.insert_temp(list_id(), rows_list));
     if !holds_menu {
         panel = panel.row_menu(|target| layers_tree::row_menu_rows(app, tree, target));
     }

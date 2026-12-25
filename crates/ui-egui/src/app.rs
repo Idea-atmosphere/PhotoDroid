@@ -176,6 +176,7 @@ impl PhotocraftApp {
             layers_rename: None,
             smart_filter_picks: HashMap::new(),
             find_layers_focus: false,
+            phone_thumb_tap: None,
             canvas_hover_layer: None,
             clone_preview: None,
             info_sample: None,
@@ -326,14 +327,19 @@ impl eframe::App for PhotocraftApp {
             let now = gpu_canvas::now_ms() / 1000.0;
             // The modifiers the keyboard holds: `RawInput` carries none of its own.
             let mods = ctx.input(|i| i.modifiers);
-            let events = std::mem::take(&mut raw_input.events);
+            let mut events = std::mem::take(&mut raw_input.events);
             // The pointer is taken out for the pass: its `on_canvas` reads the app, which the mouse is a part of.
             let mut mouse = std::mem::take(&mut self.virtual_mouse);
-            let processed = mouse.process(events, canvas, now, mods, |at| crate::phone::screen_is_canvas(self, at));
+            // A menu, a window or a sheet over the picture keeps its own touches: the pointer takes only those that
+            // land on the picture itself.
+            let bare = |at| ctx.layer_id_at(at).is_none_or(|layer| layer.order == egui::Order::Background);
+            let processed = mouse.process(events, canvas, now, mods, |at| crate::phone::screen_is_canvas(self, at) && bare(at));
             self.virtual_mouse = mouse;
+            crate::phone::note_press(self);
             // A finger's drag over a page or a sheet is a scroll: the framework's scroll regions take no finger drag
             // (`phone_scroll`), so the drag becomes the wheel they do take. Taps reach them untouched.
             raw_input.events = crate::phone_scroll::fold_recorded(ctx, processed.events);
+            crate::phone::type_keys(self, &mut raw_input.events);
         }
         // The OS's moves.
         let moves = raw_input.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_))).count();

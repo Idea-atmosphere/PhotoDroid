@@ -236,6 +236,8 @@ struct Look<'a> {
     leading: Option<Footer<'a>>,
     /// The panel has no folders: no New Group button and no reordering.
     flat: bool,
+    /// The footer goes without its thumbnail size slider, where its row has no room for it.
+    no_slider: bool,
 }
 
 /// Shows `panel`'s browser over the presets of `source`, and returns its events with the keys of the rows it showed,
@@ -255,6 +257,9 @@ fn show(
         state
     });
     let mut footer = PresetFooterOptions::new().new_group(!look.flat).can_delete(selected.is_some());
+    if look.no_slider {
+        footer = footer.slider(false);
+    }
     if let Some(leading) = look.leading {
         footer = footer.leading(leading);
     }
@@ -895,6 +900,7 @@ pub fn tool_presets_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         list: true,
         flat: true,
         empty: Some(if only { tl!("No tool presets are defined for the current tool.") } else { tl!("No tool presets.") }),
+        no_slider: crate::phone::active(app, ui.ctx()),
         leading: Some(Box::new(leading)),
         ..Look::default()
     };

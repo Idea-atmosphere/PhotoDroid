@@ -60,7 +60,8 @@ pub(crate) fn body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         log.iter().map(|r| Row { id: r.id, cells: columns.iter().map(|(key, _)| (ColumnKey::new(key), cell_text(r.values.get(*key)))).collect() }).collect();
     let ids: Vec<u64> = rows.iter().map(|r| r.id).collect();
 
-    LayoutRow::new().show(ui, |ui, _| {
+    // Wraps in a narrow place (a phone's sheet) rather than cutting the buttons' words.
+    LayoutRow::new().wrap(true).show(ui, |ui, _| {
         if Button::new(Label::from(tl!("Record Measurements"))).show(ui).clicked() {
             let ctx = ui.ctx().clone();
             let _ = crate::menus::invoke(app, &ctx, "image.analysis.recordMeasurements", json!({}));

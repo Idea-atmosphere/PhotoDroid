@@ -40,25 +40,24 @@
 //! the same dispatch the desktop's rows use, so a command that refuses shows its reason in the status line.
 
 use craft::behavior::IconId;
-use craft::behavior::overlay::Side;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::overlay::{FloatPlace, OverlayFit, Place, ViewportShare};
-use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Scroll, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
-use craft::ui::layout_components::{Row, Stack};
-use craft::ui::runtime::env::{Label, SlotKey, WindowKey};
+use craft::ui::layout_components::Stack;
+use craft::ui::runtime::env::{SlotKey, WindowKey, Word, WordRows, Words, WordsOverride};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::i18n::t;
-use craft::ui::rails::SlotId;
-use crate::panels::tool_commands::command_of;
+use crate::panels::tool_commands::{ToolCommand, command_of};
 use crate::state::Tool;
 use crate::{PhotocraftApp, panels};
+use craft::ui::rails::SlotId;
 
 /// A window whose shorter side is under this many points gets the phone layout.
 pub const PHONE_MAX_SIDE: f32 = 600.0;
@@ -225,11 +224,173 @@ pub fn held_or_double(resp: &egui::Response) -> bool {
     resp.double_clicked() || resp.long_touched()
 }
 
+/// Whether a sheet covers the picture and the bars: any sheet but the panels put in a window of their own, around
+/// which everything keeps working.
+fn docked(app: &PhotocraftApp) -> bool {
+    match app.ui.phone.sheet {
+        Sheet::Closed => false,
+        Sheet::Panels => app.ui.phone.float.is_none(),
+        Sheet::Menu | Sheet::Fonts => true,
+    }
+}
+
+/// A lasso's outline is being drawn: Undo takes its last point back.
+fn outline_open(app: &PhotocraftApp) -> bool {
+    app.canvas_tools.selection.outline_open()
+}
+
+/// Undo, as the phone's buttons mean it: the last lift of the finger of an outline under way, else the last step of the
+/// document.
+fn undo(app: &mut PhotocraftApp) {
+    let tool = app.ui.tool;
+    if app.canvas_tools.selection.undo_stroke(tool) {
+        let start = app.canvas_tools.selection.undone_stroke_start();
+        point_at(app, start);
+    } else if app.canvas_tools.selection.keep_points(tool) {
+        app.ui.phone.keys.push(egui::Key::Backspace);
+    } else {
+        let from = history_row(app);
+        run(app, "edit.undo", json!({}));
+        if history_row(app) != from
+            && let Some((doc, row)) = from
+        {
+            let before = app.virtual_mouse.trail.step(doc, row).map(|(before, _)| before);
+            point_at(app, before);
+        }
+    }
+}
+
+/// Redo, as the phone's buttons mean it: the lift Undo took back, else the document's step.
+fn redo(app: &mut PhotocraftApp) {
+    let tool = app.ui.tool;
+    if app.canvas_tools.selection.redo_stroke(tool) {
+        let end = app.canvas_tools.selection.stroke_end();
+        point_at(app, end);
+    } else {
+        let from = history_row(app);
+        run(app, "edit.redo", json!({}));
+        let to = history_row(app);
+        if to != from
+            && let Some((doc, row)) = to
+        {
+            let after = app.virtual_mouse.trail.step(doc, row).map(|(_, after)| after);
+            point_at(app, after);
+        }
+    }
+}
+
+/// The active document and the history row it is at.
+fn history_row(app: &PhotocraftApp) -> Option<(photocraft_doc::DocId, u64)> {
+    let st = app.session.active()?;
+    Some((st.doc.id, st.history.row_id(st.history.past_len())?))
+}
+
+/// Puts the pointer on the document's point `at`, through the view the canvas shows.
+fn point_at(app: &mut PhotocraftApp, at: Option<craft::behavior::kurbo::Point>) {
+    if let Some(at) = at
+        && let Some(view) = crate::canvas::document_display::active_view(app)
+    {
+        let canvas = app.last_canvas_rect;
+        app.virtual_mouse.move_to(view.to_screen(at), canvas);
+    }
+}
+
+/// A press of the pointer's button, kept as the document's point for the step it may make (§6.29).
+pub(crate) fn note_press(app: &mut PhotocraftApp) {
+    if let Some(at) = app.virtual_mouse.take_press()
+        && let Some(view) = crate::canvas::document_display::active_view(app)
+    {
+        app.virtual_mouse.trail.press(view.to_doc(at));
+    }
+}
+
+/// Each frame: what the history did since the last one, and where the pointer is now (§6.29).
+fn follow_history(app: &mut PhotocraftApp) {
+    if let Some(at) = app.virtual_mouse.pointer()
+        && let Some((doc, row)) = history_row(app)
+        && let Some(view) = crate::canvas::document_display::active_view(app)
+    {
+        app.virtual_mouse.trail.observe(doc, row, view.to_doc(at));
+    }
+    // A press from before the pointer went off is no later step's.
+    if app.virtual_mouse.pointer().is_none() {
+        app.virtual_mouse.trail.drop_press();
+    }
+}
+
+/// The popup or dialog over the screen, and whether it is a dialog. The canvas's floating bars are not one: the
+/// overlay stack's `top` names them too, as they can take the keys, and counted as popups they left every bar and
+/// page unscrollable for as long as one showed.
+pub(crate) fn popup_over(ctx: &egui::Context) -> Option<(egui::Rect, bool)> {
+    use craft::ui::runtime::overlay::{self, Rank};
+    let mut entry = overlay::entry(ctx, overlay::top(ctx)?)?;
+    if !matches!(entry.rank, Rank::Popup | Rank::Modal { .. } | Rank::ModalChrome) || entry.exiting {
+        return None;
+    }
+    let modal = !matches!(entry.rank, Rank::Popup);
+    // A dialog's own popups stand on the dialog: its family's root is the room that takes the swipe.
+    while modal && let Some(parent) = entry.parent.and_then(|parent| overlay::entry(ctx, parent)) {
+        entry = parent;
+    }
+    // Where it stands once the phone moved it wholly onto the screen (`phone_windows`); the stack's own rect is where
+    // it was asked to stand, which for a window that grew is past the screen's edge.
+    let rect = modal.then(|| crate::phone_windows::dialog_rect(ctx)).flatten().unwrap_or(entry.rect);
+    Some((rect, modal))
+}
+
+/// Whether the phone's Undo and Redo have a step to take.
+fn can_step(app: &PhotocraftApp) -> (bool, bool) {
+    let outline = outline_open(app);
+    let undo = outline || crate::menus::is_enabled(app, "edit.undo");
+    let redo = app.canvas_tools.selection.can_redo_stroke(app.ui.tool) || (!outline && crate::menus::is_enabled(app, "edit.redo"));
+    (undo, redo)
+}
+
+/// The keys the buttons asked for, as the frame's events.
+pub(crate) fn type_keys(app: &mut PhotocraftApp, events: &mut Vec<egui::Event>) {
+    for key in std::mem::take(&mut app.ui.phone.keys) {
+        for pressed in [true, false] {
+            events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+        }
+    }
+}
+
 /// Whether a touch at `at` is on the picture: inside the canvas the frame laid out last, and not on a window that
 /// floats over it. The pointer takes a press only there; a touch on the bars, a sheet or a floating window is the
 /// screen's own.
 pub fn screen_is_canvas(app: &PhotocraftApp, at: egui::Pos2) -> bool {
-    app.last_canvas_rect.contains(at) && !app.ui.document_windows.floating.iter().any(|(_, rect)| rect.contains(at))
+    !docked(app)
+        && app.last_canvas_rect.contains(at)
+        && !app.ui.phone.flyout.is_some_and(|list| list.contains(at))
+        && !app.ui.document_windows.floating.iter().any(|(_, rect)| rect.contains(at))
+}
+
+fn drawer_sheet_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-drawer-sheet")
+}
+
+/// Whether the canvas must keep its view this pass: a finger is scrolling something that lies over the picture (the
+/// drawer, the floating panels, the strip's variants or a menu), and the wheel that scroll is made of must not reach the
+/// picture under it. Where the finger was is remembered, as the scroll glides on after it lifted.
+pub(crate) fn holds_view(app: &PhotocraftApp, ctx: &egui::Context) -> bool {
+    if !active(app, ctx) {
+        return false;
+    }
+    let (at, moving) = ctx.input(|i| {
+        let wheel = i.smooth_scroll_delta() != egui::Vec2::ZERO
+            || i.zoom_delta() != 1.0
+            || i.events.iter().any(|event| matches!(event, egui::Event::MouseWheel { .. }));
+        (i.pointer.latest_pos(), wheel)
+    });
+    let id = egui::Id::unique("photocraft-phone-wheel-covered");
+    if let Some(at) = at {
+        let floating = app.ui.phone.sheet == Sheet::Panels
+            && app.ui.phone.float.is_some()
+            && ctx.data(|d| d.get_temp::<egui::Rect>(drawer_sheet_id())).is_some_and(|sheet| sheet.contains(at));
+        let covered = floating || app.ui.phone.flyout.is_some_and(|list| list.contains(at));
+        ctx.data_mut(|d| d.insert_temp(id, covered));
+    }
+    moving && (docked(app) || app.ui.canvas_tool_menu.is_some() || ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false))
 }
 
 /// Which sheet is over the picture: none, the dock's groups, or the menus.
@@ -242,6 +403,8 @@ pub enum Sheet {
     Panels,
     /// The menus, one level at a time.
     Menu,
+    /// Every font family, large (`phone_extra`).
+    Fonts,
 }
 
 impl Sheet {
@@ -263,13 +426,26 @@ pub struct PhoneLayout {
     pub group: usize,
     /// The active panel in each group, remembered when switching groups.
     pub sub_panels: [usize; 8],
+    /// The share of its room the panels drawer was left at; `None` for the usual height.
+    pub sheet_height: Option<f32>,
+    /// Where the strip's list of tool variants stands while it is up: it lies over the picture, and a press on it is
+    /// not the picture's.
+    pub flyout: Option<egui::Rect>,
+    /// Where the panels were put as a window of their own (its top left corner); `None` while they are the drawer at
+    /// the foot.
+    pub float: Option<egui::Pos2>,
+    /// Whether the picture behind the drawer is dimmed. Off unless the drawer's button turned it on.
+    pub dim: bool,
+    /// Keys a button on the screen asked for, typed in the next frame: a phone has no keyboard for a tool's Enter,
+    /// Escape or Backspace.
+    pub keys: Vec<egui::Key>,
 }
 
 /// The dock groups the sheet offers, in order: the panels, the group's icon and its name. They are the panels the dock
 /// registers, in the order a phone wants them: the two an edit uses most first. **Every registered panel is here**
 /// (§6.22): the sheet is the phone's whole dock — the columns the desktop keeps beside the canvas are not the
 /// phone's — so nothing the dock registers may be missing from it.
-const SHEET_GROUPS: [(&[&str], &str, &str); 8] = [
+pub(crate) const SHEET_GROUPS: [(&[&str], &str, &str); 8] = [
     (&["layers", "channels", "paths", "styles"], "layers", "Layers"),
     (&["history", "actions", "layerComps", "notes"], "clock", "History"),
     (&["color", "swatches", "gradients", "gradientEditor", "patterns"], "palette", "Color & Swatches"),
@@ -307,6 +483,14 @@ struct TopBar {
 /// `ui_body` when [`active`]; the rest of the frame — the stages, the dialogs, the shortcuts — is shared with the
 /// desktop.
 pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    // Recorded so a drag that begins on a slider or a colour field stays theirs (`phone_scroll`).
+    crate::phone_scroll::record_controls(ui, "chrome", |ui| shell(app, ui));
+}
+
+fn shell(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    // Two taps of a finger are further apart than two clicks of a mouse, and a frame that rebuilds the layers after the
+    // first tap stretches them more: Android allows 0.3 s from lift to press, egui counts the whole (§6.33).
+    ui.ctx().options_mut(|options| options.input_options.max_double_click_delay = 0.45);
     // A phone's controls are the medium size, whatever a desktop's tool bars use: the small one is a 24 pt glyph, drawn
     // and impossible to hit with a finger. The scope covers the whole shell, so the bar's buttons, the strip's tools and
     // the options row's controls all take it.
@@ -336,9 +520,13 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .options_place(Bind::given(OptionsBarPlace::new(true, false, None)))
         // The bar takes the shell's top pane, not its title slot: the title slot is the window's move band, and a press
         // there can go to the move before a button sees it. A phone has no window to move.
-        .top(Slot::new(BAR_SLOT).size(SlotSize::TitleBar), |_| None, |ui, _cx, app| {
-            asked = top_bar(app, ui, sheet);
-        })
+        .top(
+            Slot::new(BAR_SLOT).size(SlotSize::TitleBar),
+            |_| None,
+            |ui, _cx, app| {
+                asked = top_bar(app, ui, sheet);
+            },
+        )
         // The foot's bands, in the order the shell claims them: a bottom slot claims the footmost room left, so the
         // first one written here is the one at the screen's very foot. The old layout, read from the bottom up, was the
         // strip, then the options row, then the picture (§6.14); with the keys up, they take the foot and the strip
@@ -346,15 +534,23 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         //
         // A dialog over the screen dims the keys, so they are drawn again above the dimming, where they can still be
         // read and pressed.
-        .bottom(Slot::new(KEYS_SLOT).size(SlotSize::Content).visible(keys_on), |_| None, |ui, _cx, app| {
-            let covered = !app.framework.dialogs.stack().is_empty();
-            crate::virtual_input::panel(app, ui, covered);
-        })
+        .bottom(
+            Slot::new(KEYS_SLOT).size(SlotSize::Content).visible(keys_on),
+            |_| None,
+            |ui, _cx, app| {
+                let covered = !app.framework.dialogs.stack().is_empty();
+                crate::virtual_input::panel(app, ui, covered);
+            },
+        )
         // The strip and the options row are on every screen, Home included: the old phone layout stacked them under the
         // picture whatever was in it, and a strip a screen hides is a strip whose swipes go nowhere.
-        .bottom(Slot::new(TOOL_STRIP_SLOT).size(SlotSize::OptionsBar), |_| None, |ui, _cx, app| {
-            tool_strip(app, ui);
-        })
+        .bottom(
+            Slot::new(TOOL_STRIP_SLOT).size(SlotSize::OptionsBarNarrow),
+            |_| None,
+            |ui, _cx, app| {
+                tool_strip(app, ui);
+            },
+        )
         .options_bar(
             true,
             // Not memoized by the bar's content version (`|_| None`, as the top bar and the strip): a swipe's scroll
@@ -368,7 +564,7 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 panels::phone_options_bar(app, ui);
             },
         )
-        .body(|ui, cx, app| {
+        .body(|ui, _cx, app| {
             // The picture's own room, for the layout tests: a band's height comes off this and not off the window.
             ui.ctx().data_mut(|d| d.insert_temp(body_rect_id(), ui.max_rect()));
             // What a finger's drag scrolls (`phone_scroll`): the page in the picture's room while no sheet is up, and
@@ -376,7 +572,20 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // options row is one too, and it scrolls **sideways** — a bar of members is a horizontal scroller, and a
             // finger's vertical travel handed to it scrolled its body down inside its slot (§6.16).
             let mut regions = Vec::new();
-            if let Some(options) = options_rect(ui.ctx()) {
+            let floating = sheet == Sheet::Panels && app.ui.phone.float.is_some();
+            // What lies over the bars keeps its drags: a swipe on it must not scroll what is under it.
+            let covered_bars = app.ui.phone.flyout.is_some() || !app.framework.dialogs.stack().is_empty();
+            if sheet == Sheet::Panels {
+                // The drawer lies over the bars: what scrolls is its content alone. Its head is left out, where a
+                // drag moves the drawer.
+                if let Some(content) = ui.ctx().data(|d| d.get_temp::<egui::Rect>(drawer_content_id())) {
+                    regions.push(crate::phone_scroll::Region::both(content));
+                }
+            }
+            if (sheet != Sheet::Panels || floating)
+                && !covered_bars
+                && let Some(options) = options_rect(ui.ctx())
+            {
                 regions.push(crate::phone_scroll::Region::across(options));
             }
             // A sheet's column takes both axes (§6.17): the panels scroll up and down and their rows sideways when
@@ -390,7 +599,12 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // the whole window the bands stand in. A region that runs under the options row and the strip swallows the
             // strip's swipe before its own tracker sees it: the second hands-on run's log had the strip's presses armed
             // as a dock column's drag and the row never moved (§6.19).
-            if sheet != Sheet::Closed {
+            if app.ui.canvas_tool_menu.is_some() {
+                // The canvas's menu lies over everything here, and a finger's drag scrolls it.
+                regions.clear();
+                regions.push(crate::phone_scroll::Region::down(ui.ctx().content_rect()));
+            } else if sheet == Sheet::Panels && !floating {
+            } else if sheet == Sheet::Menu || sheet == Sheet::Fonts {
                 regions.push(crate::phone_scroll::Region::both(body_rect(ui.ctx()).unwrap_or(ui.max_rect())));
             } else if home {
                 regions.push(crate::phone_scroll::Region::down(ui.max_rect()));
@@ -402,6 +616,15 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 if room.right() - canvas.right() > 8.0 {
                     regions.push(crate::phone_scroll::Region::both(egui::Rect::from_min_max(egui::pos2(canvas.right(), room.min.y), room.max)));
                 }
+            }
+            // A dialog takes the swipe alone; a popup takes the swipes on it, and the bars beside it keep theirs.
+            if sheet != Sheet::Panels
+                && let Some((rect, modal)) = popup_over(ui.ctx())
+            {
+                if modal {
+                    regions.clear();
+                }
+                regions.insert(0, crate::phone_scroll::Region::both(rect));
             }
             crate::phone_scroll::record(ui.ctx(), regions);
             // The body runs every pass; the dock's columns and the document area replay while their versions hold.
@@ -422,22 +645,31 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         // A sheet always opens on its first page.
         app.ui.phone.menu_path.clear();
     }
-    if let Some(id) = asked.run {
-        run(app, id, json!({}));
+    match asked.run {
+        Some("edit.undo") => undo(app),
+        Some("edit.redo") => redo(app),
+        Some(id) => menu_run(app, &ui.ctx().clone(), id, json!({})),
+        None => {}
     }
     // The pointer and its loupe are over the picture, under the sheets. A sheet, a dialog or the menus cover the
     // picture, and a covered pointer presses nothing: it lets its button go where it was, as the old layout had it.
-    let covered = app.ui.phone.sheet != Sheet::Closed || !app.framework.dialogs.stack().is_empty();
+    let covered = docked(app) || !app.framework.dialogs.stack().is_empty();
     app.virtual_mouse.set_covered(covered);
+    follow_history(app);
+    // A press that made no step before a sheet or a dialog took over is not that one's step either.
+    if covered {
+        app.virtual_mouse.trail.drop_press();
+    }
     // The pointer glides: while it still has to reach where the finger put it, the frames keep coming.
     if app.virtual_mouse.wants_frames() {
         ui.ctx().request_repaint();
     }
     app.virtual_mouse.overlay(&ui.ctx().clone());
-    // The pointer's own buttons, floating over the picture's foot: its right click and the precise pointer.
-    mouse_bar(app, &ui.ctx().clone());
+    // The buttons floating over the picture's foot: undo and redo, an outline's end, the pointer's right click.
+    canvas_bar(app, &ui.ctx().clone());
     // The donation dialog is over everything, as it is in the old layout.
     crate::donate_button::donate_dialog(app, &ui.ctx().clone());
+    crate::phone_extra::font_field(app, &ui.ctx().clone());
     // The sheets are over the picture, on every screen: the bar's Menu and Panels buttons toggle the sheet, so a screen
     // that did not draw it would leave the button setting a sheet nothing shows — the menu would seem never to open.
     // A sheet stands in the picture's room, not over the whole window: the bands are the screen's — the options row and
@@ -445,13 +677,19 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // window's flow, its frame reached the window's bottom and the sheet's own foot (its Close button, the dock's
     // Channels and Paths rows) was painted over the options row and the strip — "the controls of the bar vanish under
     // it". It gets the room the body recorded, which is the same rect a sheet's swipe scrolls.
+    if app.ui.phone.sheet != Sheet::Panels {
+        // Closed, the drawer's slide starts over, and the layer whose picture was last tapped is forgotten.
+        app.phone_thumb_tap = None;
+        ui.ctx().animate_bool_with_time(drawer_open_id(), false, 0.0);
+    }
     if app.ui.phone.sheet != Sheet::Closed {
         let room = body_rect(ui.ctx()).unwrap_or_else(|| ui.max_rect());
         let mut sheet = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::top_down(egui::Align::Min)));
         sheet.set_clip_rect(room.intersect(ui.clip_rect()));
         match app.ui.phone.sheet {
             Sheet::Menu => menu_sheet(app, &mut sheet),
-            Sheet::Panels => dock_sheet(app, &mut sheet),
+            Sheet::Fonts => crate::phone_extra::font_sheet(app, &mut sheet),
+            Sheet::Panels => dock_sheet(app, ui),
             Sheet::Closed => {}
         }
     }
@@ -466,7 +704,7 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 /// and a glyph is capped at 32 pt — a bar of 22 pt buttons is a bar nothing can be tapped in.
 fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
     let mut asked = TopBar::default();
-    let (can_undo, can_redo) = (crate::menus::is_enabled(app, "edit.undo"), crate::menus::is_enabled(app, "edit.redo"));
+    let (can_undo, can_redo) = can_step(app);
     let (mouse_on, lens_on, keys_on) = (app.virtual_mouse.is_on(), app.virtual_mouse.magnifier_on(), app.virtual_input.keyboard_on());
     let (mut menus, mut undo, mut redo) = (false, false, false);
     let (mut mouse, mut lens, mut keys, mut panels) = (false, false, false, false);
@@ -590,7 +828,13 @@ fn bar_button_response(ui: &mut egui::Ui, icon: &'static str, side: f32, on: boo
         ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.hover);
     }
     // The glyph, a little in from the square's edge so the mark reads smaller than the target it sits in.
-    let ink = if !enabled { tokens.text_faint } else if on { tokens.accent_text } else { visuals.fg_stroke.color };
+    let ink = if !enabled {
+        tokens.text_faint
+    } else if on {
+        tokens.accent_text
+    } else {
+        visuals.fg_stroke.color
+    };
     // The mark is squared to the target and never grown: the icon painter fits the glyph to the rect it is given, so a
     // rect narrower than it is tall would centre a mark wider than its own control.
     let mark = side.max(0.0) * (1.0 - 2.0 * GLYPH_INSET);
@@ -606,17 +850,33 @@ fn bar_button(ui: &mut egui::Ui, icon: &'static str, side: f32, on: bool, enable
     bar_button_response(ui, icon, side, on, enabled, label).clicked() && enabled
 }
 
-/// The pointer's own two buttons, floating at the picture's foot while the pointer is on: its right click (which
-/// opens the menu where the pointer is) and the precise pointer, which shows whether it is on.
+/// The buttons floating at the picture's foot while the pointer is on or a selection tool is in use: undo and redo,
+/// the end of a lasso's outline (finish or cancel it) and, with the pointer, its right click and the precise mode.
 ///
 /// The right click is a switch for the menu it opens: pressed while a menu is open it only closes that menu. The
 /// press may close the menu before the button sees its click (a press outside a menu closes it), so whether one was
 /// open is taken from the frame before the press.
-fn mouse_bar(app: &mut PhotocraftApp, ctx: &egui::Context) {
+fn canvas_bar(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let canvas = app.last_canvas_rect;
-    if !app.virtual_mouse.is_on() || !canvas.is_positive() {
+    let mouse = app.virtual_mouse.is_on();
+    let selecting = matches!(
+        app.ui.tool,
+        Tool::RectMarquee
+            | Tool::EllipseMarquee
+            | Tool::SingleRowMarquee
+            | Tool::SingleColumnMarquee
+            | Tool::Lasso
+            | Tool::PolygonLasso
+            | Tool::MagneticLasso
+            | Tool::MagicWand
+            | Tool::ObjectSelection
+            | Tool::QuickSelection
+    );
+    if !(mouse || selecting) || !canvas.is_positive() || docked(app) || app.home_screen_up() || app.session.active().is_none() {
         return;
     }
+    let outline = outline_open(app);
+    let (can_undo, can_redo) = can_step(app);
     let precise = app.virtual_mouse.precise_on();
     let state = egui::Id::unique("photocraft-phone-mouse-bar-menu");
     let open_now = egui::Popup::is_any_open(ctx);
@@ -624,20 +884,54 @@ fn mouse_bar(app: &mut PhotocraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.pointer.any_pressed()) {
         open_at_press = open_before || open_now;
     }
-    let (mut right, mut fine) = (false, false);
+    let (mut back, mut again, mut right, mut fine) = (false, false, false, false);
+    let mut key = None;
+    // In the windows' own order, so that the panels put anywhere pass over it rather than under it.
     egui::Area::new(egui::Id::unique("photocraft-phone-mouse-bar"))
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Middle)
         .pivot(egui::Align2::RIGHT_BOTTOM)
         .fixed_pos(canvas.right_bottom() - egui::vec2(10.0, 12.0))
         .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    right = bar_button(ui, "ellipsis", FINGER, false, true, t("Right Click"));
-                    fine = bar_button(ui, "scan", FINGER, precise, true, t("Precise Pointer"));
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    back = bar_button(ui, "undo-2", FINGER, false, can_undo, t("Undo"));
+                    again = bar_button(ui, "redo-2", FINGER, false, can_redo, t("Redo"));
+                    if outline {
+                        if bar_button(ui, "check", FINGER, false, true, t("Finish Outline")) {
+                            key = Some(egui::Key::Enter);
+                        }
+                        if bar_button(ui, "x", FINGER, false, true, t("Cancel Outline")) {
+                            key = Some(egui::Key::Escape);
+                        }
+                    }
+                    if mouse {
+                        right = right_click_button(ui);
+                        fine = bar_button(ui, "scan", FINGER, precise, true, t("Precise Pointer"));
+                    }
                 });
             });
         });
+    if back && can_undo {
+        undo(app);
+    }
+    if again && can_redo {
+        redo(app);
+    }
+    if let Some(key) = key {
+        let finish = key == egui::Key::Enter;
+        if app.canvas_tools.selection.holds_strokes() {
+            if finish {
+                crate::canvas::tools::selection::finish_strokes(app);
+            } else {
+                app.canvas_tools.selection.drop_strokes();
+            }
+        } else {
+            app.canvas_tools.selection.forget_points();
+            app.ui.phone.keys.push(key);
+        }
+        ctx.request_repaint();
+    }
     if right {
         if open_at_press || egui::Popup::is_any_open(ctx) {
             egui::Popup::close_all(ctx);
@@ -646,12 +940,34 @@ fn mouse_bar(app: &mut PhotocraftApp, ctx: &egui::Context) {
         }
         open_at_press = false;
     }
+    if !app.ui.phone.keys.is_empty() || right {
+        ctx.request_repaint();
+    }
     // Read before the write: egui's context is locked inside `data_mut`, and asking it anything there hangs.
     let open_after = egui::Popup::is_any_open(ctx);
     ctx.data_mut(|d| d.insert_temp(state, (open_after, open_at_press)));
     if fine {
         app.virtual_mouse.toggle_precise();
     }
+}
+
+/// The right click's button: a mouse with its right button filled, which says what it is without a word.
+fn right_click_button(ui: &mut egui::Ui) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(FINGER), egui::Sense::click());
+    let tokens = crate::theme::Tokens::get(ui.ctx());
+    if response.hovered() {
+        ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.hover);
+    }
+    let ink = ui.visuals().text_color();
+    let body = egui::Rect::from_center_size(rect.center(), egui::vec2(18.0, 26.0));
+    let half = egui::Rect::from_min_max(egui::pos2(body.center().x, body.top()), egui::pos2(body.right(), body.top() + 11.0));
+    ui.painter().rect_filled(half, egui::CornerRadius { nw: 0, ne: 9, sw: 0, se: 0 }, tokens.accent);
+    let line = egui::Stroke::new(1.5, ink);
+    ui.painter().rect_stroke(body, 9.0, line, egui::StrokeKind::Middle);
+    ui.painter().hline(body.x_range(), body.top() + 11.0, line);
+    ui.painter().vline(body.center().x, body.top()..=body.top() + 11.0, line);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("Right Click")));
+    response.clicked()
 }
 
 /// The tool strip: the toolbar's slots as one row of squares a finger can hit, with a slot's other tools under a hold.
@@ -688,9 +1004,27 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let strip = ui.max_rect();
     let state_id = egui::Id::unique("phone-tool-strip-scroll");
     let mut st: StripScroll = ui.ctx().data(|d| d.get_temp(state_id)).unwrap_or_default();
-    strip_scroll_track(ui, &mut st, strip);
+    if !docked(app) && app.framework.dialogs.stack().is_empty() {
+        strip_scroll_track(ui, &mut st, strip);
+    }
     let mut pick = None;
+    let mut taken = None;
     let mut hold = None;
+    // A square held down opens its variants, timed here: egui's own long press gives up on a thumb that drifts.
+    let held_id = egui::Id::unique("phone-strip-held");
+    let mut held: Option<SlotId> = ui.ctx().data(|d| d.get_temp(held_id));
+    let now = ui.input(|i| i.time);
+    // When the press the strip is following began, by the strip's own clock.
+    let since_id = egui::Id::unique("phone-strip-pressed-since");
+    let pressed_since = (st.pressed && !st.dragging).then(|| {
+        let since = ui.ctx().data(|d| d.get_temp::<f64>(since_id)).unwrap_or(now);
+        ui.ctx().data_mut(|d| d.insert_temp(since_id, since));
+        since
+    });
+    if !st.pressed {
+        ui.ctx().data_mut(|d| d.remove::<f64>(since_id));
+    }
+    let down = st.pressed;
     // One row, laid out past the strip's edge and cut off there by the clip: the row's own width is what the scroll
     // travels over, and no `ScrollArea` is involved — the framework refuses one (8.6), and its drag is not a finger's.
     let mut row = ui.new_child(
@@ -708,35 +1042,67 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             row.painter().line_segment([wire.center_top(), wire.center_bottom()], egui::Stroke::new(1.0, tokens.separator));
             row.add_space(3.0);
         }
-        let tool = tools
-            .iter()
-            .copied()
-            .find(|tool| *tool == current)
-            .or_else(|| remembered.get(*slot).copied())
-            .or_else(|| tools.first().copied());
+        let tool = tools.iter().copied().find(|tool| *tool == current).or_else(|| remembered.get(*slot).copied()).or_else(|| tools.first().copied());
         let Some(tool) = tool else { continue };
         let label = tool_label(tool);
-        let response = bar_button_response(&mut row, crate::icons::tool_icon_name(tool), FINGER, false, true, &label);
+        let in_use = tool == current;
+        let response = bar_button_response(&mut row, crate::icons::tool_icon_name(tool), FINGER, in_use, true, &label);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, in_use, &label));
+        // The tool in use is outlined in the accent as well: the fill alone is too faint to find at a glance.
+        if in_use {
+            let accent = crate::theme::Tokens::get(row.ctx()).accent;
+            row.painter().rect_stroke(response.rect.shrink(3.0), 6.0, egui::Stroke::new(2.0, accent), egui::StrokeKind::Inside);
+        }
+        // A corner mark says the square holds other tools.
+        if tools.len() > 1 {
+            let corner = response.rect.right_bottom() - egui::vec2(5.0, 5.0);
+            let ink = crate::theme::Tokens::get(row.ctx()).text_faint;
+            row.painter().add(egui::Shape::convex_polygon(vec![corner, corner - egui::vec2(6.0, 0.0), corner - egui::vec2(0.0, 6.0)], ink, egui::Stroke::NONE));
+        }
         // A drag is no tap: once the press is the strip's, the square under it does not act.
         if st.dragging {
             continue;
         }
-        if response.clicked() {
+        if tools.len() > 1
+            && held.is_none()
+            && let Some(since) = pressed_since
+            && st.origin.is_some_and(|origin| response.rect.contains(origin) && strip.contains(origin))
+        {
+            let left = STRIP_HOLD_SECS - (now - since);
+            if left <= 0.0 {
+                held = Some(*slot);
+                // Not through `pick`: a pick from the list is what puts the list away.
+                taken = Some(tool);
+                hold = Some(Some(Flyout { at: response.rect, tools: tools.clone() }));
+            } else {
+                row.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+            }
+        }
+        // The release that ends a hold is not a tap as well.
+        if response.clicked() && held != Some(*slot) {
             // Pressing the tool in use brings its slot's other tools up over the square (§6.22), and a press on one
-            // of them picks it — this is how the variants of the lasso and the rest are reached. A tap on another
-            // square still switches tools.
+            // of them picks it — this is how the variants of the lasso and the rest are reached. Pressing it again
+            // puts them away. A tap on another square still switches tools.
             if tool == current && tools.len() > 1 {
-                hold = Some((response.rect, tools.clone()));
+                let showing = flyout_tools(row.ctx()).is_some_and(|open| open.tools == *tools);
+                hold = Some((!showing).then(|| Flyout { at: response.rect, tools: tools.clone() }));
             } else {
                 pick = Some(tool);
             }
         }
         // A slot of several tools offers the others on a hold, as the desktop rail's flyout does.
-        if response.long_touched() && tools.len() > 1 {
-            hold = Some((response.rect, tools.clone()));
+        if response.long_touched() && tools.len() > 1 && held != Some(*slot) {
+            hold = Some(Some(Flyout { at: response.rect, tools: tools.clone() }));
         }
         let _ = group_end;
     }
+    ui.ctx().data_mut(|d| {
+        if let Some(slot) = held.filter(|_| down) {
+            d.insert_temp(held_id, slot);
+        } else {
+            d.remove::<SlotId>(held_id);
+        }
+    });
     // How far the row can travel: what the squares take, less the width the strip shows. Counted rather than measured
     // from the row's `min_rect`, so the travel does not depend on how egui accounts for a clipped child.
     let wire = 3.0 + 1.0 + 3.0;
@@ -746,64 +1112,112 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     ui.ctx().data_mut(|d| d.insert_temp(state_id, st));
     // While a finger moves the strip, the platform's synchronous log write waits (see `app::diagnostic_log`).
     crate::strip_scroll::set_dragging(ui.ctx(), st.dragging);
-    if let Some((at, tools)) = hold {
-        strip_flyout(app, ui, at, &tools, &mut pick);
+    // The variants stay up from pass to pass until one is picked: a tap opens them for good, not for its own frame.
+    if let Some(change) = hold {
+        set_flyout(ui.ctx(), change);
     }
-    if let Some(tool) = pick {
+    if st.dragging {
+        set_flyout(ui.ctx(), None);
+    }
+    if docked(app) {
+        set_flyout(ui.ctx(), None);
+    }
+    app.ui.phone.flyout = flyout_tools(ui.ctx()).map(|open| strip_flyout(app, ui.ctx(), &open, &mut pick));
+    if let Some(tool) = pick.or(taken) {
         crate::tool_memory::select(app, tool);
     }
 }
 
-/// A slot's other tools, over the square that holds it: the flyout the desktop rail opens, drawn for a finger. It
-/// stays until a tool is picked or the picture is pressed.
-fn strip_flyout(app: &mut PhotocraftApp, ui: &mut egui::Ui, at: egui::Rect, tools: &[Tool], picked: &mut Option<Tool>) {
-    let id = egui::Id::unique("phone-strip-flyout");
-    if ui.ctx().data(|d| d.get_temp::<Vec<Tool>>(id)).is_none() {
-        ui.ctx().data_mut(|d| d.insert_temp(id, tools.to_vec()));
-    }
-    let showing: Vec<Tool> = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
-    let mut close = false;
-    let shown = egui::Area::new(id.with("area"))
+/// The variants on show: the square they came from and the slot's tools.
+#[derive(Clone)]
+struct Flyout {
+    at: egui::Rect,
+    tools: Vec<Tool>,
+}
+
+fn flyout_id() -> egui::Id {
+    egui::Id::unique("phone-strip-flyout")
+}
+
+fn flyout_tools(ctx: &egui::Context) -> Option<Flyout> {
+    ctx.data(|d| d.get_temp::<Flyout>(flyout_id()))
+}
+
+fn set_flyout(ctx: &egui::Context, open: Option<Flyout>) {
+    ctx.data_mut(|d| {
+        if let Some(open) = open {
+            d.insert_temp(flyout_id(), open);
+        } else {
+            d.remove::<Flyout>(flyout_id());
+        }
+    });
+}
+
+/// A slot's other tools, over the square that holds it: the flyout the desktop rail opens, drawn for a finger, each
+/// row the tool's icon and name with the one in use lit. It stays until a tool is picked or the screen is pressed
+/// elsewhere.
+fn strip_flyout(app: &PhotocraftApp, ctx: &egui::Context, open: &Flyout, picked: &mut Option<Tool>) -> egui::Rect {
+    const ROW: f32 = 220.0;
+    let room = ctx.content_rect();
+    let left = open.at.left().clamp(room.left() + 4.0, (room.right() - ROW - 20.0).max(room.left() + 4.0));
+    let shown = egui::Area::new(flyout_id().with("area"))
         .order(egui::Order::Foreground)
-        .fixed_pos(at.center_top() - egui::vec2(FINGER / 2.0, 6.0))
+        .fixed_pos(egui::pos2(left, open.at.top() - 6.0))
         .pivot(egui::Align2::LEFT_BOTTOM)
-        .show(ui.ctx(), |ui| {
+        .show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
-                for tool in &showing {
-                    let label = tool_label(*tool);
-                    if bar_button(ui, crate::icons::tool_icon_name(*tool), FINGER, *tool == app.ui.tool, true, &label) {
-                        *picked = Some(*tool);
-                        close = true;
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // A long slot on a short screen scrolls rather than running off it.
+                egui::ScrollArea::vertical().max_height((open.at.top() - room.top() - 30.0).max(FINGER * 2.0)).show(ui, |ui| {
+                    for tool in &open.tools {
+                        if flyout_row(ui, ROW, *tool, *tool == app.ui.tool) {
+                            *picked = Some(*tool);
+                        }
                     }
-                }
+                });
             });
         });
-    // A press away from the square that opened it **and its flyout** puts the flyout away; a press that picked a tool
-    // already closed it. The flyout itself used to count as "away", so its own rows closed it before their click
-    // could land and the slot's other tools could never be picked (§6.22). A stray second finger is no press "away"
-    // either: the hands-on runs land two and three fingers at once, and a resting thumb's press closed the flyout
-    // before a variant could be picked (§6.23) — while more than one touch is down, nothing closes it.
+    // A press away from the square that opened it **and its flyout** puts the flyout away. A stray second finger is
+    // no press "away": hands land two and three fingers at once, and a resting thumb must not close it (§6.23).
     let popup = shown.response.rect;
-    let elsewhere = ui.input(|i| i.pointer.any_pressed() && i.multi_touch().is_none())
-        && ui.ctx().input(|i| i.pointer.interact_pos()).is_some_and(|p| !at.expand(4.0).contains(p) && !popup.contains(p));
-    if close {
+    let elsewhere = ctx.input(|i| i.pointer.any_pressed() && i.multi_touch().is_none())
+        && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !open.at.expand(4.0).contains(p) && !popup.contains(p));
+    if picked.is_some() {
         crate::diag_line(|| "ui: the tool flyout picked a tool over the strip".to_owned());
     } else if elsewhere {
         crate::diag_line(|| "ui: the tool flyout closed on a press away".to_owned());
     }
-    if close || elsewhere {
-        ui.ctx().data_mut(|d| d.remove::<Vec<Tool>>(id));
+    if picked.is_some() || elsewhere {
+        set_flyout(ctx, None);
     }
+    popup
 }
 
-/// A tool's name, for its square's tooltip and the access kit: the label its command carries, in the phone's language.
-///
-/// The label is the command set's own — `ToolCommand`'s `#[command(label = ..)]` — so the strip and the menus name a
-/// tool the same way, and the catalogue's id is what a translation is keyed by.
+/// One row of the flyout: whether it was tapped.
+fn flyout_row(ui: &mut egui::Ui, width: f32, tool: Tool, on: bool) -> bool {
+    let tokens = crate::theme::Tokens::get(ui.ctx());
+    let label = tool_label(tool);
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, FINGER), egui::Sense::click());
+    if on {
+        ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.accent_soft);
+    }
+    let ink = if on { tokens.accent_text } else { ui.visuals().text_color() };
+    let mark = egui::Rect::from_center_size(egui::pos2(rect.left() + FINGER / 2.0, rect.center().y), egui::Vec2::splat(FINGER / 2.0));
+    crate::icons::paint(ui, mark, crate::icons::tool_icon_name(tool), ink);
+    ui.painter().text(egui::pos2(rect.left() + FINGER + 4.0, rect.center().y), egui::Align2::LEFT_CENTER, &label, egui::FontId::proportional(14.0), ink);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, &label));
+    response.clicked()
+}
+
+/// A tool's name, for its square and its flyout row: the label its command carries (`ToolCommand`'s
+/// `#[command(label = ..)]`), in the phone's language, so the strip and the menus name a tool the same way. The tool
+/// commands are the interface's own, not the engine's, so they are read from their own set.
 fn tool_label(tool: Tool) -> String {
+    static LABELS: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    let labels =
+        LABELS.get_or_init(|| ToolCommand::defs().unwrap_or_default().into_iter().map(|def| (def.command.id.to_string(), def.label.to_string())).collect());
     let id = command_of(tool).id();
-    let label = photocraft_engine::commands::find(id).map_or(id, |spec| spec.label);
-    t(label).to_owned()
+    t(labels.get(id).map_or(id, String::as_str)).to_owned()
 }
 
 /// The tool strip's sideways scroll, kept between frames: where the row is, how far it can go, and the finger that is
@@ -832,6 +1246,9 @@ const UNBOUNDED_ROW: f32 = 100_000.0;
 /// The distance a finger must travel before a press on the strip is a drag rather than a tap: the old strip's
 /// `STRIP_SCROLL_SLOP`, so a thumb's drift during a hold still opens a tool's flyout.
 const STRIP_SCROLL_SLOP: f32 = 11.0;
+
+/// How long a square is held before its variants come up.
+const STRIP_HOLD_SECS: f64 = 0.4;
 
 /// Follows a finger across `strip`, moving `st.offset` by its travel once it has gone past [`STRIP_SCROLL_SLOP`]. The
 /// row moves with the finger, as a touch screen's scroll does: dragging toward the start shows what is further along.
@@ -897,123 +1314,332 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
-/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, on both axes — the old
-/// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
-/// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
-/// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
-fn margin_share(ui: &egui::Ui) -> ViewportShare {
-    let room = ui.max_rect();
-    let room_w = room.width().max(1.0);
-    let room_h = room.height().max(1.0);
-    ViewportShare::new(((room_w - 48.0) / room_w).clamp(0.1, 1.0), ((room_h - 48.0) / room_h).clamp(0.1, 1.0))
-}
+/// The share of its room the drawer opens at before a finger has left it anywhere else.
+const DRAWER_USUAL: f32 = 0.8;
+/// Dragged lower than this share, the drawer closes.
+const DRAWER_CLOSE: f32 = 0.36;
+/// The drawer's head: the grab handle and the title row, the part a finger drags it by.
+const DRAWER_HEAD: f32 = 60.0;
 
-/// The dock sheet: the group icons along its top, then the selected group's panels one after the other, each drawn by
-/// the dock's own body for it, so the sheet and the desktop column never drift apart.
+/// The dock sheet: a drawer that slides up from the foot of the screen over the bars, as a phone's bottom sheet does.
+/// Its head is dragged to make it taller or shorter and, pulled low, to close it; a tap on the picture above closes it
+/// too. In it, the group icons, the chosen group's panel tabs, and the one chosen panel over all the height that is
+/// left. The panel is drawn by the dock's own body for it, so the sheet and the desktop column never drift apart. A
+/// group's panels are never stacked: several filling panels would share the height and crush one another.
 fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
     let chosen = app.ui.phone.group.min(SHEET_GROUPS.len() - 1);
     let (_, icon, name) = SHEET_GROUPS[chosen];
+    // A phone held sideways has width to spare and no height: the tabs stand in columns beside the panel there.
+    let sideways = side_sheet(ctx.content_rect().size());
     // The group a press of this pass picks; the sheet shows the group it kept until then.
     let mut picked_group = chosen;
     let mut picked_sub = app.ui.phone.sub_panels[chosen].min(SHEET_GROUPS[chosen].0.len() - 1);
-    // The open state is the app's, as the menu sheet's is: a dialog with no binding of its own reads itself open again
-    // the pass after the press that closed it (see [`menu_sheet`]).
-    let mut open = app.ui.phone.sheet == Sheet::Panels;
-    let mut close_requested = false;
-    // The sheet comes up from the bottom and its height is the user's to adjust, as the old layout's bottom sheet was:
-    // the dialog's bottom-left corner sits at the room's bottom margin and edge grips resize it (§6.23). The size it
-    // opens at is the margin rule's — the room less its 24 pt margins — so a sheet never runs off the screen, and the
-    // size the user leaves it at is what it keeps.
-    let room = ui.max_rect();
-    let at = egui::pos2(room.min.x + 24.0, room.max.y - 24.0);
-    // The sheet's title carries the group's icon and name, as the old layout's dock sheet did.
-    // The keyboard stays away while the sheet opens (§6.18): a dialog's default focus is its first editable field,
-    // and that focus is what asked Android for the system keyboard over the panels — the picture shrank to half the
-    // screen before a finger had touched a field. The user taps the field they want to type in; the keyboard opens
-    // then, and Find Layers still puts the caret in its Name field by its own request.
-    let out = Dialog::new(Label::from(name))
-        .opened(Bind::bound(&mut open))
-        .title_icon(IconId::new(icon))
-        .initial_focus(craft::ui::runtime::focus::Initial::Keep)
-        // The sheet comes up from the bottom and its height is the user's to adjust, as the old layout's bottom sheet
-        // was (§6.23). Everything the overlay needs is set in this one change: a builder's later `.overlay(...)` calls
-        // replace an earlier one, so the resizable grips, the fit that holds the user's size, the place at the room's
-        // bottom margin and the opening size must travel together. Each panel in the sheet scrolls its own body, and a
-        // panel whose body is one collection (the Layers tree) owns that scroll itself: the dialog's own scroll would
-        // take it, and craft refuses a collection that shares one (`body_scroll(false)`).
-        .overlay(|overlay| {
-            overlay
-                .resizable(true)
-                .fit(OverlayFit::Resizable)
-                .place(Place::Float(FloatPlace::corner_at(at, egui::Align2::LEFT_BOTTOM)))
-                .size(egui::vec2(room.width() - 48.0, room.height() - 48.0))
-                .min_size(egui::vec2(240.0, 180.0))
-                .body_scroll(false)
-        })
-        .button_place(ButtonPlace::Foot)
-        .buttons([])
-        .show(ui, |ui, _cx| {
-            // The groups' squares wrap in lines of whatever fits (§6.22): the sheet offers every registered panel,
-            // and one line of squares runs off a phone's frame before the last group is reachable. The row is named
-            // "Panel groups", not "Panels": the top bar's button of that name is what opens the sheet, and the layout
-            // tests tap it by name. (A wrapping row, not the grid: in the dialog that sizes from its content the
-            // grid's fits put the squares one under another whatever their columns.)
-            egui::ScrollArea::horizontal().max_height(FINGER + 16.0).auto_shrink([false, false]).show(ui, |ui| {
-                Row::new().wrap(false).show(ui, |ui, _cx| {
-                    for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate() {
-                        if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
-                            picked_group = at;
-                            picked_sub = app.ui.phone.sub_panels[at].min(SHEET_GROUPS[at].0.len() - 1);
-                        }
+    let mut close = false;
+
+    // Under the top bar, down to the window's foot, over the options row and the strip; with the keys up it stands
+    // on the picture's room, above them.
+    let window = ui.max_rect();
+    let picture = body_rect(&ctx).unwrap_or(window);
+    let foot = if app.virtual_input.keyboard_on() { picture.bottom() } else { window.bottom() };
+    let room = egui::Rect::from_min_max(egui::pos2(window.left(), picture.top()), egui::pos2(window.right(), foot));
+    let most = room.height().max(1.0);
+
+    let share_id = egui::Id::unique("phone-drawer-share");
+    let rest = app.ui.phone.sheet_height.unwrap_or(if sideways { 1.0 } else { DRAWER_USUAL });
+    let dragged: Option<f32> = ctx.data(|d| d.get_temp(share_id));
+    let share = match dragged {
+        Some(share) => ctx.animate_value_with_time(share_id, share, 0.0),
+        None => ctx.animate_value_with_time(share_id, rest, 0.18),
+    }
+    .clamp(0.0, 1.0);
+    // It slides up as it opens.
+    let open = ctx.animate_bool_with_time(drawer_open_id(), true, 0.22);
+    let slide = (1.0 - open).powi(3);
+    let height = most * share;
+    let floating = app.ui.phone.float;
+    let sheet = if let Some(at) = floating {
+        // A window of its own: smaller than the screen, so there is somewhere to move it and something left around it.
+        let width = (room.width() - 24.0).min(if sideways { 440.0 } else { 344.0 }).floor();
+        let height = if sideways { most } else { (most * 0.66).max(300.0).min(most) }.floor();
+        let size = egui::vec2(width, height);
+        let at = egui::pos2(at.x.clamp(room.left(), room.right() - width), at.y.clamp(room.top(), room.bottom() - height)).round();
+        egui::Rect::from_min_size(at, size)
+    } else {
+        egui::Rect::from_min_size(egui::pos2(room.left(), room.bottom() - height + height * slide), egui::vec2(room.width(), height))
+    };
+    // What the panels take of the screen: with the scrim over the picture while they are the drawer.
+    let taken = if floating.is_some() { sheet } else { room };
+    let mut float = floating;
+    let tokens = crate::theme::Tokens::get(&ctx);
+
+    egui::Area::new(egui::Id::unique("phone-drawer")).order(egui::Order::Middle).fixed_pos(taken.min).constrain(false).show(&ctx, |ui| {
+        ui.ctx().move_to_top(ui.layer_id());
+        ui.set_clip_rect(room);
+        // The area is as large as what it covers: a touch on it is the panels', never the picture's under it.
+        ui.expand_to_include_rect(taken);
+        if floating.is_none() {
+            // A tap on the picture behind puts the drawer away; it is dimmed only when asked.
+            let above = egui::Rect::from_min_max(room.min, egui::pos2(room.right(), sheet.top().max(room.top())));
+            if app.ui.phone.dim {
+                ui.painter().rect_filled(above, 0.0, egui::Color32::from_black_alpha((90.0 * open) as u8));
+            }
+            if ui.interact(above, ui.id().with("scrim"), egui::Sense::click()).clicked() {
+                close = true;
+            }
+        }
+        // Nothing under the drawer takes a press that lands on it.
+        ui.interact(sheet, ui.id().with("back"), egui::Sense::click_and_drag());
+        let low = if floating.is_some() { 16 } else { 0 };
+        let round = egui::CornerRadius { nw: 16, ne: 16, sw: low, se: low };
+        ui.painter().rect_filled(sheet, round, tokens.chrome);
+        if floating.is_some() {
+            ui.painter().rect_stroke(sheet, round, egui::Stroke::new(1.0, tokens.text_faint), egui::StrokeKind::Inside);
+        }
+        ui.painter().hline(sheet.shrink2(egui::vec2(16.0, 0.0)).x_range(), sheet.top() + 0.5, egui::Stroke::new(1.0, tokens.separator));
+
+        let head = egui::Rect::from_min_size(sheet.min, egui::vec2(sheet.width(), DRAWER_HEAD));
+        ctx.data_mut(|d| {
+            d.insert_temp(drawer_head_id(), head);
+            d.insert_temp(drawer_sheet_id(), sheet);
+        });
+        let grab = ui.interact(head, ui.id().with("head"), egui::Sense::click_and_drag());
+        let pill = egui::Rect::from_center_size(egui::pos2(head.center().x, head.top() + 9.0), egui::vec2(44.0, 5.0));
+        ui.painter().rect_filled(pill, 3.0, tokens.text_faint);
+        let title_at = egui::pos2(head.left() + 16.0, head.top() + 38.0);
+        crate::icons::paint(ui, egui::Rect::from_center_size(title_at + egui::vec2(10.0, 0.0), egui::Vec2::splat(20.0)), icon, ui.visuals().text_color());
+        ui.painter().text(title_at + egui::vec2(28.0, 0.0), egui::Align2::LEFT_CENTER, t(name), egui::FontId::proportional(16.0), ui.visuals().text_color());
+        let close_at = egui::Rect::from_min_size(egui::pos2(head.right() - FINGER - 8.0, head.top() + 14.0), egui::Vec2::splat(FINGER));
+        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(close_at));
+        let cross = bar_button_response(&mut corner, "x", FINGER, false, true, t("Close"));
+        cross.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, t("Close")));
+        if cross.clicked() {
+            close = true;
+        }
+        // The pin takes the panels off the foot, to be put anywhere, and puts them back.
+        let pin_at = close_at.translate(egui::vec2(-FINGER - 4.0, 0.0));
+        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(pin_at));
+        let pin_label = if floating.is_some() { t("Dock Panel") } else { t("Float Panel") };
+        let pin = bar_button_response(&mut corner, "pin", FINGER, floating.is_some(), true, pin_label);
+        pin.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, pin_label));
+        if pin.clicked() {
+            float = match floating {
+                Some(_) => None,
+                // Sideways it starts at the left, clear of the buttons over the picture's right.
+                None => Some(egui::pos2(if sideways { room.left() + 8.0 } else { (room.center().x - 172.0).max(room.left() + 4.0) }, room.top() + 8.0)),
+            };
+            ctx.request_repaint();
+        }
+        if floating.is_none() {
+            let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(pin_at.translate(egui::vec2(-FINGER - 4.0, 0.0))));
+            let label = t("Dim Background");
+            let dim = bar_button_response(&mut corner, "contrast", FINGER, app.ui.phone.dim, true, label);
+            dim.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, app.ui.phone.dim, label));
+            if dim.clicked() {
+                app.ui.phone.dim = !app.ui.phone.dim;
+                ctx.request_repaint();
+            }
+        }
+
+        if floating.is_some() {
+            if grab.dragged() {
+                float = Some(sheet.min + grab.drag_delta());
+                ctx.request_repaint();
+            }
+        } else if grab.dragged() {
+            let next = (share - grab.drag_delta().y / most).clamp(0.15, 1.0);
+            ctx.data_mut(|d| d.insert_temp(share_id, next));
+            ctx.request_repaint();
+        } else if let Some(left_at) = dragged {
+            ctx.data_mut(|d| d.remove::<f32>(share_id));
+            // The drawer stays where the finger left it; only a pull, or a flick, far enough down closes it.
+            let speed = ctx.input(|i| i.pointer.velocity().y);
+            let aim = left_at - speed * 0.15 / most;
+            if aim < DRAWER_CLOSE {
+                close = true;
+            } else {
+                app.ui.phone.sheet_height = Some(left_at.clamp(DRAWER_CLOSE, 1.0));
+            }
+            ctx.request_repaint();
+        } else if grab.clicked() {
+            app.ui.phone.sheet_height = Some(if rest < 1.0 { 1.0 } else { DRAWER_USUAL });
+        }
+
+        let content = egui::Rect::from_min_max(egui::pos2(sheet.left() + 8.0, head.bottom()), egui::pos2(sheet.right() - 8.0, sheet.bottom() - 6.0));
+        ctx.data_mut(|d| d.insert_temp(drawer_content_id(), content));
+        let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(content).layout(egui::Layout::top_down(egui::Align::Min)));
+        inner.set_clip_rect(content.intersect(room));
+        Stack::new().label(t(name).to_owned()).fill().pad(Pad::None).show(&mut inner, |ui, _cx| {
+            let members = SHEET_GROUPS[chosen].0;
+            let shown_sub = picked_sub;
+            // A measuring run goes without the panel: a panel body run twice would claim its rows' places twice (§6.23).
+            let shown = members.get(shown_sub).copied().filter(|_| !craft::ui::runtime::measure::active(ui.ctx()));
+            let remembered = app.ui.phone.sub_panels;
+            let mut group_tabs = |ui: &mut egui::Ui, range: std::ops::Range<usize>| {
+                for (at, (_, icon, name)) in SHEET_GROUPS.iter().enumerate().take(range.end).skip(range.start) {
+                    if bar_button(ui, icon, FINGER, at == chosen, true, t(name)) {
+                        picked_group = at;
+                        picked_sub = remembered[at].min(SHEET_GROUPS[at].0.len() - 1);
                     }
-                    if bar_button(ui, "x", FINGER, false, true, t("Close")) {
-                        close_requested = true;
-                    }
-                });
-            });
-            // A group is a set of destinations, not simultaneous fill children: show one panel at a time so its body
-            // gets the complete sheet height. The compact second row makes every registered panel reachable.
-            let members = SHEET_GROUPS[picked_group].0;
-            Row::new().wrap(false).show(ui, |ui, _cx| {
+                }
+            };
+            let mut picked_member = None;
+            let mut member_tabs = |ui: &mut egui::Ui| {
                 for (at, id) in members.iter().enumerate() {
                     let Some(entry) = panels::registry::entry(*id) else { continue };
-                    let label = (entry.label)();
-                    if bar_button(ui, entry.icon, FINGER, picked_sub == at, true, t(&label)) {
-                        picked_sub = at;
+                    if bar_button(ui, entry.icon, FINGER, shown_sub == at, true, &(entry.label)()) {
+                        picked_member = Some(at);
                     }
                 }
-            });
-            if let Some(id) = members.get(picked_sub) {
-                // A dialog costs its body once before drawing it. Measuring a panel there too needlessly rebuilds
-                // expensive trees (and made a group switch visibly hitch); reserve the last real panel height under
-                // a key unique to this group and sub-tab. A cold panel starts at zero, then records its actual run.
-                let height_id = egui::Id::new(("photocraft-phone-sheet-panel-height", picked_group, *id));
-                if craft::ui::runtime::measure::active(ui.ctx()) {
-                    let held: f32 = ui.ctx().data(|d| d.get_temp(height_id)).unwrap_or(0.0);
-                    ui.add_space(held);
-                } else {
-                    let top = ui.min_rect().max.y;
-                    // The phone body may be a few points narrower than a desktop panel's minimum control width.
-                    // Let that panel scroll horizontally rather than clipping its last control at the frame edge.
-                    Stack::new().fill().scroll(Scroll::vertical()).pad(Pad::None).show(ui, |ui, _| {
-                        Stack::new().fill().scroll(Scroll::horizontal()).pad(Pad::None).show(ui, |ui, _| {
-                            craft::ui::runtime::env::with_env(
-                                ui,
-                                |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
-                                |ui| panels::region_versions::show_panel(app, ui, id),
-                            );
-                        });
+            };
+            let count = SHEET_GROUPS.len();
+            if sideways {
+                // The groups in two columns, the chosen group's panels in a third, and the panel over the whole height.
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(2.0, 2.0);
+                    for column in 0..2 {
+                        ui.vertical(|ui| group_tabs(ui, column * count / 2..(column + 1) * count / 2));
+                    }
+                    ui.separator();
+                    ui.vertical(|ui| member_tabs(ui));
+                    ui.separator();
+                    if let Some(id) = shown {
+                        ui.vertical(|ui| sheet_panel(app, ui, id));
+                    }
+                });
+            } else {
+                // Every group and panel stays in sight at a finger's size: the groups on one line where the sheet is
+                // wide enough, two where it is not, each line spread evenly across the width it has.
+                let width = ui.available_width();
+                let gap = |buttons: usize| ((width - buttons as f32 * FINGER) / (buttons.max(2) - 1) as f32).max(0.0).floor();
+                let per_line = if width >= count as f32 * FINGER { count } else { count.div_ceil(2) };
+                for line in 0..count.div_ceil(per_line) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap(per_line);
+                        group_tabs(ui, line * per_line..(line + 1) * per_line);
                     });
-                    let taken = ui.min_rect().max.y - top;
-                    ui.ctx().data_mut(|d| d.insert_temp(height_id, taken));
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    // A group of fewer panels keeps the groups' spacing rather than spreading to the edges.
+                    ui.spacing_mut().item_spacing.x = gap(members.len().max(per_line));
+                    member_tabs(ui);
+                });
+                ui.separator();
+                if let Some(id) = shown {
+                    sheet_panel(app, ui, id);
                 }
             }
+            if let Some(at) = picked_member {
+                picked_sub = at;
+            }
         });
-    app.ui.phone.group = picked_group;
-    app.ui.phone.sub_panels[chosen] = picked_sub;
-    if close_requested || out.output.closed.is_some() {
-        app.ui.phone.sheet = Sheet::Closed;
+    });
+    // Back, or Escape, closes it when nothing in it has the key's use.
+    if app.framework.dialogs.stack().is_empty() && !egui::Popup::is_any_open(&ctx) && !ctx.text_edit_focused() && !outline_open(app) {
+        close |= ctx.input(|i| i.key_pressed(egui::Key::Escape));
     }
+    app.ui.phone.float = float;
+    app.ui.phone.group = picked_group;
+    app.ui.phone.sub_panels[picked_group] = picked_sub;
+    if close {
+        app.ui.phone.sheet = Sheet::Closed;
+        // Pulled shut, it opens at its usual height again.
+        if app.ui.phone.sheet_height.is_some_and(|share| share < DRAWER_USUAL) {
+            app.ui.phone.sheet_height = None;
+        }
+        ctx.data_mut(|d| d.remove::<f32>(share_id));
+    }
+}
+
+fn drawer_open_id() -> egui::Id {
+    egui::Id::unique("phone-drawer-open")
+}
+
+fn drawer_content_id() -> egui::Id {
+    egui::Id::unique("phone-drawer-content")
+}
+
+fn drawer_head_id() -> egui::Id {
+    egui::Id::unique("phone-drawer-head")
+}
+
+/// Where the drawer's head was last drawn: what a finger drags it by.
+pub fn drawer_head_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp::<egui::Rect>(drawer_head_id()))
+}
+
+fn sheet_panel_rect_id() -> egui::Id {
+    egui::Id::unique("phone-sheet-panel-rect")
+}
+
+/// The room the sheet's panel was last drawn in: the layout tests measure the panel's controls against it.
+pub fn sheet_panel_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp::<egui::Rect>(sheet_panel_rect_id()))
+}
+
+/// The sheet's one panel, over exactly the room that is left, with no scroll around it: each body scrolls itself, and
+/// its lists (layers, channels, history, presets) have no height at all inside a second scroll region.
+fn sheet_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
+    let room = ui.available_rect_before_wrap();
+    ui.ctx().data_mut(|d| d.insert_temp(sheet_panel_rect_id(), room));
+    let words = sheet_words(ui.ctx());
+    Stack::new().fill().pad(Pad::None).show(ui, |ui, _| {
+        craft::ui::runtime::env::with_env(
+            ui,
+            |overrides| {
+                overrides.size = Some(craft::theme::ControlSize::Sm);
+                overrides.words = Some(WordsOverride::Replace(Arc::clone(&words)));
+            },
+            |ui| {
+                if id != "layers" {
+                    app.phone_thumb_tap = None;
+                    panels::region_versions::show_panel(app, ui, id);
+                    return;
+                }
+                // Layers has the right click a finger has no button for at the start of its footer, whose own buttons
+                // stand at the end (§6.34).
+                let room = ui.available_rect_before_wrap();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| panels::region_versions::show_panel(app, ui, id));
+                let foot = egui::Rect::from_min_max(egui::pos2(room.left() + 4.0, room.bottom() - LAYER_MENU_ROW), egui::pos2(room.left() + 44.0, room.bottom()));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| crate::phone_extra::layer_menu_button(app, ui));
+            },
+        );
+    });
+}
+
+/// The height of the Layers panel's footer, where its menu button stands.
+const LAYER_MENU_ROW: f32 = 40.0;
+
+/// The words of a panel in the sheet, in the interface language, with the ones too long for a phone's row cut down:
+/// a preset footer's count is its number alone, and the Layer Comps' switch columns, which their icons name, go
+/// without headings.
+fn sheet_words(ctx: &egui::Context) -> Arc<Words> {
+    let code = crate::i18n::current().code();
+    let id = egui::Id::unique(("photocraft-phone-sheet-words", code));
+    if let Some(words) = ctx.data(|d| d.get_temp::<Arc<Words>>(id)) {
+        return words;
+    }
+    let i18n = crate::i18n::framework_i18n();
+    let lang = i18n.from_code(code);
+    let base = lang.map_or_else(Words::english, |lang| Words::from_i18n(Arc::clone(i18n), lang));
+    // A blank heading is a space: an empty text reads as the English word.
+    let rows = [
+        ("layerComps.apply", "Apply"),
+        ("layerComps.visibility", "Visibility"),
+        ("layerComps.position", "Position"),
+        ("layerComps.appearance", "Appearance (Layer Style)"),
+    ]
+    .into_iter()
+    .fold(WordRows::new(), |rows, (key, english)| rows.row(Word::keyed(key, english), " "));
+    let words = Arc::new(base.overlay(&rows).with_plural(move |key, n, one, other| {
+        if key == "presetFooter.count" {
+            return Some(n.to_string());
+        }
+        lang.map(|lang| i18n.trn(lang, n, one, other))
+    }));
+    ctx.data_mut(|d| d.insert_temp(id, Arc::clone(&words)));
+    words
 }
 
 /// The menu sheet: one menu level at a time. The first page lists the menus, a later page the level's items and
@@ -1036,19 +1662,19 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The dialog keeps its body for the pass and may run it again to cost itself, so what the body reads is owned and
     // handed over once, and what it answers lands in a cell the sheet reads after the pass.
     let mut titles: Option<Vec<String>> = Some(bar.menus.iter().map(|menu| menu.title.clone()).collect());
-    let mut level: Option<Vec<Node>> =
-        Some(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
+    let mut level: Option<Vec<Node>> = Some(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
     let ask = Rc::new(RefCell::new(MenuAsk::default()));
     // The sheet's open state is the app's, not a slot of the dialog's own: a dialog with no binding keeps its state
     // where its opener left it, and the sheet's opener is the bar's Menu button whose press this pass has already
     // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
-    // The same margin rule's cap as the dock sheet's (§6.18).
-    let share = margin_share(ui);
+    // The menu sheet opens over the whole picture, at the size of the room it is given: a list of menus in a small
+    // box in the middle of the screen is what left it past the screen's edge (§6.18, §6.35).
+    let room = ui.max_rect();
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
+        .overlay(crate::phone_windows::full_screen(room))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {
@@ -1070,6 +1696,10 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
                     // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
                     ui.separator();
+                    if Button::new(t("Fonts").to_owned()).show(ui).clicked() {
+                        ask.fonts = true;
+                    }
+                    ui.separator();
                     let on = photocraft_doc::diag::enabled();
                     if Button::new(diagnostic_row(on)).selected(on).show(ui).clicked() {
                         ask.debug = Some(!on);
@@ -1086,11 +1716,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             Node::Item(item) => {
                                 let checked = item.kind != ItemKind::Plain && item.kind.checked() == Some(true);
                                 let label = t(&item.label).to_owned();
-                                let shown = Button::new(label)
-                                    .enabled(item.enabled)
-                                    .selected(checked)
-                                    .chord(ButtonChord::Trailing)
-                                    .show(ui);
+                                let shown = Button::new(label).enabled(item.enabled).selected(checked).chord(ButtonChord::Trailing).show(ui);
                                 if shown.clicked() {
                                     ask.picked = Some((item.command.id.clone(), item.command.params.clone()));
                                 }
@@ -1120,6 +1746,11 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         let ask = ask.borrow();
         (ask.go.clone(), ask.picked.clone(), ask.debug, ask.save_log)
     };
+    if ask.borrow().fonts {
+        app.ui.phone.menu_path.clear();
+        crate::phone_extra::open_fonts(app, ui.ctx());
+        return;
+    }
     if let Some(on) = debug {
         // The switch is a setting, not a command: the sheet stays open so its new state can be read.
         crate::menus::set_diagnostic_debug(app, on);
@@ -1133,7 +1764,9 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         // A command closes the sheet and shows what it did, as a menu row does on the desktop.
         app.ui.phone.sheet = Sheet::Closed;
         app.ui.phone.menu_path.clear();
-        run(app, &id, params);
+        let picked = id.clone();
+        crate::diag_line(move || format!("ui: menu item {picked} tapped"));
+        menu_run(app, ui.ctx(), &id, params);
     } else if out.output.closed.is_some() {
         app.ui.phone.sheet = Sheet::Closed;
         app.ui.phone.menu_path.clear();
@@ -1143,16 +1776,13 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 /// The Debug row's text: whether the log is on, and where it goes. The log starts on (§6.14), so the row says the log
 /// is being kept rather than offering to start it — a file a report can arrive with is the point of the whole thing.
 pub(crate) fn diagnostic_row(on: bool) -> String {
-    if on {
-        format!("{} — {}", t("Debug"), t("saving the log in Download/PhotoDroid/log"))
-    } else {
-        format!("{} — {}", t("Debug"), t("off"))
-    }
+    if on { format!("{} — {}", t("Debug"), t("saving the log in Download/PhotoDroid/log")) } else { format!("{} — {}", t("Debug"), t("off")) }
 }
 
 /// What a pass of the menu sheet's body asked for: a page deeper (or shallower), or the command a row runs.
 #[derive(Default)]
 struct MenuAsk {
+    fonts: bool,
     go: Option<Vec<String>>,
     picked: Option<(String, Value)>,
     /// The Debug switch's new state, and a press on Save Diagnostic Log.
@@ -1179,6 +1809,15 @@ fn nodes_at<'a>(bar: &'a MenuBar, path: &[String]) -> Vec<&'a Node> {
 /// rows, and the Preferences submenu the desktop's Linux layout carries.
 fn here() -> Target {
     Target::Linux
+}
+
+/// Run a menu's command as the desktop's menu bar does: the interface's own commands (Open, Export, the dialogs) are
+/// answered by `menus::invoke`, and the engine's registry alone does not know them.
+fn menu_run(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: Value) {
+    if let Err(reason) = crate::menus::invoke(app, ctx, id, params) {
+        app.ui.status = reason;
+        app.ui.status_error = true;
+    }
 }
 
 /// Run a command the bar or the strip picked, with the app's own dispatch, so a refusal shows where every refusal

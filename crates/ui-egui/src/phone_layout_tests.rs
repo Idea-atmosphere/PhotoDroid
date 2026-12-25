@@ -242,8 +242,8 @@ fn the_menu_turns_the_diagnostic_log_on_and_saves_it() {
     // The bug this pins: the release build logs nothing until a marker file exists, the marker is written by the menu's
     // Debug switch — and the sheet the phone's menu opens had no such row, so a phone in a user's hand could not make
     // the log that explains a failure. The old layout's menu had the row; this one lost it.
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
     let asked = Arc::new(AtomicBool::new(false));
     let asked_sink = asked.clone();
     let mut app = crate::PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
@@ -321,7 +321,12 @@ fn the_virtual_keyboard_takes_the_foot_of_the_screen_and_no_more() {
     // The body is the picture's own room, and it is what the shell leaves above the bands.
     let body = phone::body_rect(&h.ctx).expect("the shell records its body");
     assert!(body.height() > 0.0, "the picture keeps room with the keys on");
-    assert!(body.height() <= room.height() - keys - TOP_BAR, "the keys ({keys:.0} pt) come off the window, above the body: body {:.0} of {:.0}", body.height(), room.height());
+    assert!(
+        body.height() <= room.height() - keys - TOP_BAR,
+        "the keys ({keys:.0} pt) come off the window, above the body: body {:.0} of {:.0}",
+        body.height(),
+        room.height()
+    );
 }
 
 /// Taps the menu sheet's Debug row, whose label carries the switch's state ("Debug — off").
@@ -424,7 +429,11 @@ fn the_tool_strip_scrolls_sideways_under_a_finger() {
     assert!(!crate::strip_scroll::dragging(&h.ctx), "and the lift ends it");
     // The swipe reached the scroll: the row is past where it started.
     let seen = h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll")));
-    assert!(offset(&h) > 1.0, "a finger dragged across the strip scrolls its row: the offset stayed {} (state {seen:?}, strip {strip:?}, dragged {dragging_seen})", offset(&h));
+    assert!(
+        offset(&h) > 1.0,
+        "a finger dragged across the strip scrolls its row: the offset stayed {} (state {seen:?}, strip {strip:?}, dragged {dragging_seen})",
+        offset(&h)
+    );
 }
 
 #[test]
@@ -453,11 +462,7 @@ fn the_tool_strip_keeps_its_swipe_beside_a_document() {
     h.input_mut().events.push(touch(egui::TouchPhase::End, end));
     frames(&mut h, 2);
     let seen = h.ctx.data(|d| d.get_temp::<phone::StripScroll>(egui::Id::unique("phone-tool-strip-scroll")));
-    assert!(
-        offset(&h) > 1.0,
-        "the strip keeps its swipe beside a document: the offset stayed {} (state {seen:?}, strip {strip:?})",
-        offset(&h)
-    );
+    assert!(offset(&h) > 1.0, "the strip keeps its swipe beside a document: the offset stayed {} (state {seen:?}, strip {strip:?})", offset(&h));
 }
 
 #[test]
@@ -483,7 +488,9 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
         let mut lead_x = f32::INFINITY;
         let mut seen = Vec::new();
         for label in ["Auto-Select:", "Auto-Select target", "Show Transform Controls", "Align gear"] {
-            let Some((rect, part)) = crate::panels::options_bar::member_shown(&h.ctx, label) else { continue; };
+            let Some((rect, part)) = crate::panels::options_bar::member_shown(&h.ctx, label) else {
+                continue;
+            };
             seen.push((label, rect, part));
             lead_x = lead_x.min(rect.min.x);
             // The shape the bar's line cut away whole: the member stands in the view's reach and reaches past its edge.
@@ -505,7 +512,13 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
     }
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
     let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-    let wheel = |delta: egui::Vec2, phase| egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta, phase, modifiers: Default::default(), source: egui::MouseWheelSource::Trackpad };
+    let wheel = |delta: egui::Vec2, phase| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta,
+        phase,
+        modifiers: Default::default(),
+        source: egui::MouseWheelSource::Trackpad,
+    };
     let (mut scrolled, mut crossing) = (false, false);
     let mut last_x: Option<f32> = None;
     // At rest the members run past the view's edge: one of them must stand across it, or the watch above watches
@@ -551,11 +564,7 @@ fn the_options_row_shows_a_member_half_across_the_edge_instead_of_hiding_it() {
         frames(&mut h, 2);
         watch(&h, &mut last_x, &mut scrolled, &mut crossing);
     }
-    assert!(
-        scrolled,
-        "the swipes scrolled the row: its members never moved; last x {last_x:?}, view {:?}",
-        crate::panels::options_bar::body_view(&h.ctx)
-    );
+    assert!(scrolled, "the swipes scrolled the row: its members never moved; last x {last_x:?}, view {:?}", crate::panels::options_bar::body_view(&h.ctx));
     assert!(crossing, "the swipes never stood the member at the row's edge: the vanishing was not tested");
 }
 
@@ -587,6 +596,10 @@ fn every_glyph_the_phone_chrome_asks_for_is_drawn() {
     for name in phone::sheet_group_icons().iter().chain(["ellipsis", "scan", "chevron_left"].iter()) {
         assert!(has_icon(&IconId::new(*name)), "{name}: the sheet or the bar draws it");
     }
+    // The floating type bar's alignment buttons were blank squares.
+    for name in ["align-left", "align-center", "align-right", "vertical-align-top", "vertical-align-middle", "vertical-align-bottom"] {
+        assert!(has_icon(&IconId::new(name)), "{name}: the floating type bar draws it");
+    }
 }
 
 #[test]
@@ -607,94 +620,269 @@ fn inside(r: egui::Rect, room: egui::Rect) -> bool {
 }
 
 #[test]
-fn the_sheets_fit_the_screen_less_its_margin() {
-    // The rule the old design set for every dialog: it never runs off the screen — the screen less a 24 pt margin
-    // (§6.18). The sheets are dialogs over the picture; on every screen a phone has the dialog and every node under it
-    // stand inside that margin. At the upright screen the sheet's nodes print with their boxes: the row labels and the
-    // colour fields' boxes are the evidence the R/G/B number fix rests on.
-    use egui_kittest::kittest::{NodeT, Queryable};
+fn the_panels_drawer_rises_from_the_foot_of_the_screen() {
     for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)] {
         let mut h = harness(app(), size);
         frames(&mut h, 4);
         tap(&mut h, "Panels");
-        assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "the Panels button opens the dock sheet ({name})");
-        // The keyboard stays away while the sheet opens (§6.18): a dialog's default focus is its first editable
-        // field, and that focus is what asked the system keyboard over the panels on the first hands-on run — the
-        // picture shrank to half the screen before a finger had touched a field.
-        assert!(!h.ctx.text_edit_focused(), "opening the sheet focuses no field, so no keyboard covers it ({name})");
+        frames(&mut h, 30);
+        assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "the Panels button opens the drawer ({name})");
+        assert!(!h.ctx.text_edit_focused(), "opening the drawer focuses no field, so no keyboard covers it ({name})");
         let room = phone::room_rect(&h.ctx).expect("the layout records the room it drew in");
-        // The screen the dialog's rule is measured against: the window's inner rect — the same rect the framework caps
-        // a dialog against (§6.18) — else the content.
-        let screen = h.ctx.input(|i| i.viewport().inner_rect).unwrap_or_else(|| h.ctx.content_rect());
-        let keep = screen.shrink(24.0);
-        // The sheet's dialog: of the nodes named for the sheet, the biggest is the dialog and the smaller its title's
-        // words and the group's button. Only the Layers sheet opens here: switching the group renders a panel whose
-        // memoized view the dialog's two-run body (measure, then draw) claims twice, and the framework's debug guard
-        // asserts on the second claim (release builds — the APK — compile the guard out). The colour fields are
-        // measured by `the_color_panel_numbers_sit_in_their_fields`, which draws the panel's own body once (§6.18).
-        let sheet_name = "Layers";
-        let dialog = h
-            .query_all_by(|n| n.label().is_some_and(|l| l == sheet_name))
-            .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
-            .unwrap_or_else(|| panic!("the {sheet_name} sheet's dialog is in the access kit ({name})"));
-        // The query finds the sheet's body: the biggest node named for the sheet is the content band between the
-        // dialog's title (a 48 pt band — `size.bar.title`) and its foot (a 112 pt band of buttons and padding). The
-        // kit keeps no node for the frame itself — the ancestors below show the body's own box, a boxless layer root
-        // and the boxless window root, and the only other boxes are the scroll's rows laid out past the body — so
-        // the frame's rules are asserted on the body, whose seat in the frame is fixed: its top is the frame's top
-        // plus the title band, its bottom the frame's bottom less the foot band, its sides the frame's sides. The
-        // chain of ancestors prints with the boxes, so a seat that moves shows what the kit held.
-        let body = dialog.rect();
-        let mut chain: Vec<String> = Vec::new();
-        let mut up = dialog;
-        while let Some(p) = up.parent() {
-            let ak = p.accesskit_node();
-            chain.push(format!("{:?}@{:?}", ak.label(), ak.bounding_box().map(|_| p.rect())));
-            up = p;
-        }
-        println!("---- §6.18 the sheet's dialog::{name} {sheet_name} {body:?} in room {room:?}");
-        println!("---- §6.18 the sheet's ancestors::{name} {}", chain.join(" | "));
-        assert!(inside(body, keep), "the dialog stays in the screen less its 24 pt margin ({name}): {body:?} in {keep:?}");
-        // The sheet takes the room's width less its margins — main's full-width sheet, not a centred share (§6.23).
+        let head = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+        let panel = phone::sheet_panel_rect(&h.ctx).expect("the drawer shows a panel");
+        assert!((head.left() - room.left()).abs() <= 1.0 && (head.right() - room.right()).abs() <= 1.0, "full width ({name}): {head:?}");
         assert!(
-            (body.min.x - (room.min.x + 24.0)).abs() <= 2.0 && (body.max.x - (room.max.x - 24.0)).abs() <= 2.0,
-            "the sheet spans the room less its margins ({name}): {body:?} in room {room:?}"
+            panel.bottom() >= room.bottom() - 10.0 && panel.bottom() <= room.bottom(),
+            "it stands on the screen's foot ({name}): {panel:?} in {room:?}, head {head:?}"
         );
-        // The sheet comes up from the bottom (§6.23): its frame stands at the room's bottom edge — main's
-        // bottom-sheet model, whose height the user adjusts with the sheet's edge grips — so the body hangs from the
-        // room's top stretch (the frame's top at the room's 24 pt margin, the title's 48 pt under it) and ends at
-        // the foot's 112 pt above the frame's bottom there. A centred dialog's body sits mid-screen and its foot
-        // never reaches the bottom stretch — the two rules together are the model's teeth on every screen.
-        assert!(body.top() <= room.min.y + 88.0, "the sheet hangs from the top of the room ({name}): {body:?} in room {room:?}");
-        assert!(body.bottom() >= room.max.y - 140.0, "the sheet rises from the bottom ({name}): {body:?} in room {room:?}");
-        // What the sheet holds: its rows, fields and labels, each with its box — printed before any assert, so the
-        // evidence reaches the run whatever the assert decides. A row laid out under the frame or beyond it is the
-        // scrolls' content (§6.16, §6.17) and is reached by a finger dragged across; the rule the dialog keeps for
-        // itself is the margin's, asserted above.
-        let mut kept = 0;
-        let mut widest = 0.0f32;
-        let mut printed: Vec<String> = Vec::new();
-        for node in dialog.children_maybe_recursive(true) {
-            let ak = node.accesskit_node();
-            if ak.is_hidden() || ak.bounding_box().is_none() {
-                continue;
-            }
-            let r = node.rect();
-            if r.width() <= 0.0 || r.height() <= 0.0 {
-                continue;
-            }
-            kept += 1;
-            widest = widest.max(r.width());
-            printed.push(format!("{:?}@{:?}", ak.label().or(ak.value()), r));
-        }
-        for (batch, chunk) in printed.chunks(20).enumerate() {
-            println!("---- §6.18 the sheet's nodes {batch}::{name} {sheet_name}::{}", chunk.join(" | "));
-        }
-        assert!(kept > 0, "the {sheet_name} sheet's dialog has its rows under it ({name})");
-        if name == "UPRIGHT" {
-            assert!(widest >= 300.0, "the sheet's body takes the margin rule's width, not the 0.8 dialog share (§6.18): widest node {widest:.1} pt");
-        }
+        assert!(head.top() >= room.top() + TOP_BAR - 1.0, "the top bar stays in reach ({name}): {head:?}");
     }
+}
+
+/// A finger dragged from `from` to `to`, a step a frame, then lifted after resting there.
+fn finger_drag(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, from: egui::Pos2, to: egui::Pos2) {
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, from), egui::Event::PointerMoved(from), press(from, true)]);
+    h.step();
+    for step in 1..=8 {
+        let at = from + (to - from) * (step as f32 / 8.0);
+        h.input_mut().events.extend([touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
+        h.step();
+    }
+    for _ in 0..3 {
+        h.input_mut().events.extend([egui::Event::PointerMoved(to)]);
+        h.step();
+    }
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, to), press(to, false), egui::Event::PointerGone]);
+    h.step();
+    frames(h, 8);
+}
+
+#[test]
+fn a_finger_pulls_the_drawer_taller_and_shut() {
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    let usual = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+    let grab = egui::pos2(usual.center().x - 40.0, usual.center().y);
+    finger_drag(&mut h, grab, egui::pos2(grab.x, 0.0));
+    let tall = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+    assert!(tall.top() < usual.top() - 60.0, "pulled up, it is taller: {tall:?} from {usual:?}");
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels);
+    // Let go anywhere, it stays there: no height it is pulled back to.
+    let grab = egui::pos2(tall.center().x - 40.0, tall.center().y);
+    finger_drag(&mut h, grab, egui::pos2(grab.x, 370.0));
+    frames(&mut h, 30);
+    let left = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+    assert!((left.center().y - 370.0).abs() < 30.0, "the drawer stays where it was let go: {left:?}");
+    let tall = left;
+    let grab = egui::pos2(tall.center().x - 40.0, tall.center().y);
+    finger_drag(&mut h, grab, egui::pos2(grab.x, UPRIGHT.y - 20.0));
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "pulled down, it closes");
+    // And a tap on the picture above closes it too. It reopens as tall as it was left, so set it back first: at full
+    // height there is no picture above it to tap.
+    h.state_mut().ui.phone.sheet_height = None;
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    let head = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+    finger_tap(&mut h, egui::pos2(head.center().x, head.top() - 30.0));
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "a tap above it closes it");
+}
+
+#[test]
+fn a_second_tap_on_a_tool_lists_its_variants_and_one_can_be_picked() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness(app(), UPRIGHT);
+    h.state_mut().ui.tool = crate::state::Tool::Lasso;
+    frames(&mut h, 4);
+    let strip = phone::tool_strip_rect(&h.ctx).expect("the strip is drawn");
+    let at = h.query_all_by_label("Lasso Tool").map(|n| n.rect().center()).find(|at| strip.contains(*at)).expect("the lasso's square");
+    finger_tap(&mut h, at);
+    // The list stays up, pass after pass.
+    frames(&mut h, 30);
+    let row = h.query_all_by_label("Polygonal Lasso Tool").next().expect("the variants stay listed").rect();
+    assert!(row.height() >= TOUCH && row.bottom() <= at.y, "a finger-sized row above the square: {row:?}");
+    finger_tap(&mut h, row.center());
+    frames(&mut h, 4);
+    assert_eq!(h.state().ui.tool, crate::state::Tool::PolygonLasso, "the tapped variant is the tool");
+    assert!(h.query_all_by_label("Magnetic Lasso Tool").next().is_none(), "and the list is gone");
+}
+
+/// The node labelled `label` that stands inside `within`.
+fn labelled_in(h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str, within: egui::Rect) -> Option<egui::Rect> {
+    use egui_kittest::kittest::Queryable as _;
+    h.query_all_by_label(label).map(|n| n.rect()).find(|r| within.contains(r.center()))
+}
+
+#[test]
+fn a_touch_on_the_panels_is_not_the_pictures() {
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    let head = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+    for at in [head.center(), egui::pos2(head.center().x, head.bottom() + 120.0), egui::pos2(head.center().x, UPRIGHT.y - 20.0)] {
+        let layer = h.ctx.layer_id_at(at).expect("something is there");
+        assert_eq!(layer.order, egui::Order::Middle, "the drawer is what is under a finger at {at:?}: {layer:?}");
+    }
+}
+
+#[test]
+fn the_panels_can_be_put_anywhere_and_the_picture_stays_in_reach() {
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    tap(&mut h, "Float Panel");
+    frames(&mut h, 8);
+    let first = phone::drawer_head_rect(&h.ctx).expect("the window has a head");
+    assert!(first.width() < UPRIGHT.x - 40.0, "a window, not the full width: {first:?}");
+    let grab = egui::pos2(first.left() + 60.0, first.center().y);
+    finger_drag(&mut h, grab, grab + egui::vec2(30.0, 200.0));
+    let moved = phone::drawer_head_rect(&h.ctx).expect("the window has a head");
+    assert!(moved.top() > first.top() + 120.0 && moved.left() > first.left() + 6.0, "it went with the finger: {moved:?} from {first:?}");
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Panels, "and stays open however low it is put");
+    // Above it, the screen is the picture's again, and the bars work.
+    let above = egui::pos2(moved.center().x, moved.top() - 60.0);
+    assert!(phone::screen_is_canvas(h.state(), above), "the picture takes a touch beside the window");
+    tap(&mut h, "Dock Panel");
+    frames(&mut h, 30);
+    let docked = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+    assert!(docked.width() > UPRIGHT.x - 40.0, "back at the foot: {docked:?}");
+}
+
+#[test]
+fn undo_takes_back_the_last_point_of_a_polygon_outline() {
+    let mut h = harness(populated_app(), UPRIGHT);
+    h.state_mut().ui.tool = crate::state::Tool::PolygonLasso;
+    frames(&mut h, 6);
+    let layers = h.state().session.active().expect("a document").doc.layers.len();
+    let canvas = h.state().last_canvas_rect;
+    let at = |dx: f32, dy: f32| canvas.center() + egui::vec2(dx, dy);
+    for p in [at(-40.0, -20.0), at(40.0, -20.0)] {
+        finger_tap(&mut h, p);
+        h.run_steps(30);
+    }
+    assert!(h.state().canvas_tools.selection.outline_open(), "two taps have an outline open");
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, UPRIGHT);
+    let undo = labelled_in(&h, "Undo", canvas).expect("the floating bar has Undo");
+    for name in ["Redo", "Finish Outline", "Cancel Outline"] {
+        assert!(labelled_in(&h, name, screen).is_some(), "and {name}");
+    }
+    // One point back leaves one, and a second leaves none: the outline is gone, and no layer with it.
+    for points_left in [1, 0] {
+        let undo = labelled_in(&h, "Undo", canvas).expect("the floating bar has Undo");
+        hooked_tap(&mut h, undo.center());
+        assert_eq!(h.state().canvas_tools.selection.outline_open(), points_left > 0, "{points_left} point(s) left");
+    }
+    assert_eq!(h.state().session.active().expect("a document").doc.layers.len(), layers, "the document is as it was");
+}
+
+/// A step the way the platform runs one: the app's own input hook sees the frame's events first, which is where the
+/// phone's pointer takes its touches and a button's keys are typed.
+fn hooked_step(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
+    let mut raw = std::mem::take(h.input_mut());
+    let ctx = h.ctx.clone();
+    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
+    *h.input_mut() = raw;
+    h.step();
+}
+
+/// [`finger_tap`] through the app's input hook.
+fn hooked_tap(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2) {
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, at), egui::Event::PointerMoved(at), press(at, true)]);
+    hooked_step(h);
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, at), press(at, false), egui::Event::PointerGone]);
+    hooked_step(h);
+    for _ in 0..8 {
+        hooked_step(h);
+    }
+}
+
+#[test]
+fn with_the_pointer_on_a_tap_on_the_floating_bar_presses_the_button() {
+    let mut h = harness(app(), UPRIGHT);
+    h.state_mut().run("layer.new.layer", json!({"name": "Undo me"})).unwrap();
+    frames(&mut h, 6);
+    let layers = h.state().session.active().expect("a document").doc.layers.len();
+    let canvas = h.state().last_canvas_rect;
+    h.state_mut().virtual_mouse.toggle(canvas);
+    frames(&mut h, 4);
+    assert!(labelled_in(&h, "Right Click", canvas).is_some(), "the bar has a right click");
+    let undo = labelled_in(&h, "Undo", canvas).expect("the bar has Undo, over the picture");
+    for _ in 0..3 {
+        hooked_step(&mut h);
+    }
+    hooked_tap(&mut h, undo.center());
+    assert_eq!(h.state().session.active().expect("a document").doc.layers.len(), layers - 1, "the button took the tap, not the picture");
+}
+
+/// A finger's slide on the picture through the app's input hook: the pointer moves, and nothing is pressed.
+fn hooked_slide(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, from: egui::Pos2, by: egui::Vec2) {
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    // The hook times a double tap by the real clock, however fast the frames run: a slide soon after a tap would be
+    // the second touch of one, and paint.
+    std::thread::sleep(std::time::Duration::from_secs_f64(crate::virtual_mouse::DOUBLE_TAP_SECS + 0.1));
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, from), egui::Event::PointerMoved(from), press(from, true)]);
+    hooked_step(h);
+    for k in 1..=4 {
+        let at = from + by * (k as f32 / 4.0);
+        h.input_mut().events.extend([touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
+        hooked_step(h);
+    }
+    let to = from + by;
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, to), press(to, false), egui::Event::PointerGone]);
+    hooked_step(h);
+    // The pointer's glide over.
+    for _ in 0..40 {
+        hooked_step(h);
+    }
+}
+
+#[test]
+fn undo_takes_the_pointer_back_to_where_the_step_was_made_and_redo_returns_it() {
+    let mut h = harness(app_on(400, 400), UPRIGHT);
+    h.state_mut().ui.tool = crate::state::Tool::Brush;
+    frames(&mut h, 6);
+    let canvas = h.state().last_canvas_rect;
+    h.state_mut().virtual_mouse.toggle(canvas);
+    for _ in 0..6 {
+        hooked_step(&mut h);
+    }
+    let steps = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| h.state().session.active().expect("a document").history.past_len();
+    let pointer = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| h.state().virtual_mouse.pointer().expect("the pointer is on");
+    let before = steps(&h);
+
+    // A tap paints a dot where the pointer is.
+    let painted_at = pointer(&h);
+    hooked_tap(&mut h, canvas.center() + egui::vec2(-50.0, 40.0));
+    for _ in 0..40 {
+        hooked_step(&mut h);
+    }
+    assert_eq!(steps(&h), before + 1, "the tap made a step");
+
+    // The pointer goes elsewhere.
+    hooked_slide(&mut h, canvas.center(), egui::vec2(70.0, -60.0));
+    assert!(pointer(&h).distance(painted_at) > 30.0, "the slide moved the pointer: {:?}", pointer(&h));
+    assert_eq!(steps(&h), before + 1, "a slide presses nothing");
+
+    let undo = labelled_in(&h, "Undo", canvas).expect("the bar has Undo");
+    hooked_tap(&mut h, undo.center());
+    assert_eq!(steps(&h), before, "undone");
+    assert!(pointer(&h).distance(painted_at) < 1.0, "the pointer is back: {:?} for {painted_at:?}", pointer(&h));
+
+    hooked_slide(&mut h, canvas.center(), egui::vec2(-60.0, 50.0));
+    assert!(pointer(&h).distance(painted_at) > 30.0);
+    let redo = labelled_in(&h, "Redo", canvas).expect("the bar has Redo");
+    hooked_tap(&mut h, redo.center());
+    assert_eq!(steps(&h), before + 1, "redone");
+    assert!(pointer(&h).distance(painted_at) < 1.0, "and Redo brings it to where the step ended: {:?}", pointer(&h));
 }
 
 #[test]
@@ -725,7 +913,11 @@ fn the_quick_actions_bar_keeps_its_word_whole_on_a_phone() {
     let room = phone::room_rect(&h.ctx).expect("the layout records the room");
     let wide = h.query_all_by_label("Remove background").next().expect("the Remove background control").rect();
     println!("---- §6.18 the quick actions bar::WIDE Remove background {wide:?} in room {room:?} bar {:?}", h.state().ui.task_bar_shown);
-    assert!(wide.width() >= 145.0 || wide.width() <= 66.0, "a wide phone's canvas keeps the word whole or the icon alone (§6.18/§6.22): {:.1} pt wide", wide.width());
+    assert!(
+        wide.width() >= 145.0 || wide.width() <= 66.0,
+        "a wide phone's canvas keeps the word whole or the icon alone (§6.18/§6.22): {:.1} pt wide",
+        wide.width()
+    );
     // A desktop's canvas has the row's room and keeps the words whole.
     let mut h = harness(app_on(800, 500), vec2(1400.0, 900.0));
     h.state_mut().ui.panels.context_task_bar = true;
@@ -762,18 +954,18 @@ fn the_bands_stack_the_same_way_on_every_screen_size() {
 /// size, without the sheet's dialog (whose two-run body trips the framework's debug claim guard on the panel's
 /// memoized view; the release APK compiles the guard out).
 fn color_panel_harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Harness<'static, Box<crate::PhotocraftApp>> {
-    egui_kittest::Harness::builder()
-        .with_context(app.ctx().clone())
-        .with_size(size)
-        .with_step_dt(1.0 / 60.0)
-        .build_ui_state(
-            |ui, app: &mut Box<crate::PhotocraftApp>| {
-                craft::ui::runtime::env::with_env(ui, |overrides| overrides.size = Some(craft::theme::ControlSize::Md), |ui| {
+    egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(size).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut Box<crate::PhotocraftApp>| {
+            craft::ui::runtime::env::with_env(
+                ui,
+                |overrides| overrides.size = Some(craft::theme::ControlSize::Md),
+                |ui| {
                     crate::panels::color::panel(app, ui);
-                });
-            },
-            app,
-        )
+                },
+            );
+        },
+        app,
+    )
 }
 
 #[test]
@@ -851,9 +1043,7 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     // top and left edges and the scroll bars its right and bottom (they are `icon.md` thick), and under no floating
     // task bar — the image bar stands over the picture when no other bar drew, and its layer takes the press.
     let free = |p: egui::Pos2| {
-        canvas.shrink(32.0).contains(p)
-            && !image.contains(p)
-            && h.ctx.layer_id_at(p).is_none_or(|layer| !format!("{layer:?}").contains("task-bar"))
+        canvas.shrink(32.0).contains(p) && !image.contains(p) && h.ctx.layer_id_at(p).is_none_or(|layer| !format!("{layer:?}").contains("task-bar"))
     };
     let candidates = [
         egui::pos2(canvas.center().x, image.bottom() + 24.0),
@@ -862,7 +1052,10 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
         egui::pos2(canvas.center().x, canvas.top() + 48.0),
     ];
     let at = candidates.iter().copied().find(|p| free(*p)).unwrap_or_else(|| {
-        panic!("the canvas has backdrop the press reaches: canvas {canvas:?} around picture {image:?}, candidates {:?}", candidates.map(|p| (p, h.ctx.layer_id_at(p))))
+        panic!(
+            "the canvas has backdrop the press reaches: canvas {canvas:?} around picture {image:?}, candidates {:?}",
+            candidates.map(|p| (p, h.ctx.layer_id_at(p)))
+        )
     });
     let before = h.state().ui.views[index].center;
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
@@ -872,10 +1065,7 @@ fn a_finger_on_the_canvas_backdrop_drags_the_picture() {
     let held = h.state().canvas_tools.momentary.held().is_some();
     let armed = crate::canvas::tools::backdrop_finger(h.state(), &h.ctx);
     let answered = |app: &crate::PhotocraftApp| {
-        app.canvas_tools
-            .last_response
-            .as_ref()
-            .map(|r| (r.gesture.is_some(), r.view.is_some(), r.pan.is_some(), r.ignored_press.is_some()))
+        app.canvas_tools.last_response.as_ref().map(|r| (r.gesture.is_some(), r.view.is_some(), r.pan.is_some(), r.ignored_press.is_some()))
     };
     let layer_at = h.ctx.layer_id_at(at);
     let (down, origin) = h.ctx.input(|i| (i.pointer.primary_down(), i.pointer.press_origin()));
@@ -920,7 +1110,7 @@ fn a_finger_drag_across_the_dock_panels_scrolls_them() {
     frames(&mut h, 4);
     tap(&mut h, "Panels");
     frames(&mut h, 4);
-    let room = phone::body_rect(&h.ctx).expect("the body records its room");
+    let room = phone::sheet_panel_rect(&h.ctx).expect("the drawer shows a panel");
     // A press across the sheet's panels: a sheet's column takes both axes (§6.17).
     let at = room.center();
     let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(7), phase, pos, force: None };
@@ -968,87 +1158,755 @@ fn a_second_finger_never_takes_the_tool_strip_from_the_first() {
     frames(&mut h, 2);
 }
 
-/// The pairs of the sheet's boxes that sit over one another. Two visible boxes may stand side by side (columns cross
-/// in nothing), a parent may hold its rows (nested), and an edge may kiss an edge; what is left is a row drawn at
-/// another row's place — the jumble the hands-on runs showed, "its parts are broken" (§6.23).
-fn boxes_sitting_over(boxes: &[(String, egui::Rect, Vec<egui::Rect>)]) -> Vec<String> {
-    let mut over = Vec::new();
-    for i in 0..boxes.len() {
-        for j in (i + 1)..boxes.len() {
-            let (la, a, a_ancestors) = &boxes[i];
-            let (lb, b, b_ancestors) = &boxes[j];
-            // A scroll/stack viewport and its descendants intentionally share an area. Compare peer controls, not
-            // their structural ancestors; all actual child controls remain in this set, including clipped children.
-            if a_ancestors.contains(b) || b_ancestors.contains(a) {
-                continue;
+/// A document with something to list: layers, a group and the history states that made them.
+fn populated_app() -> Box<crate::PhotocraftApp> {
+    let mut app = app_on(400, 300);
+    for _ in 0..3 {
+        app.run("layer.new.layer", json!({})).unwrap();
+    }
+    app.run("layer.new.group", json!({})).unwrap();
+    app
+}
+
+/// The panels sheet open on one group's sub-panel, settled.
+fn sheet_on(size: egui::Vec2, group: usize, sub: usize) -> egui_kittest::Harness<'static, Box<crate::PhotocraftApp>> {
+    let mut app = populated_app();
+    app.ui.phone.sheet = phone::Sheet::Panels;
+    app.ui.phone.group = group;
+    app.ui.phone.sub_panels[group] = sub;
+    let mut h = harness(app, size);
+    frames(&mut h, 8);
+    h
+}
+
+/// One accessibility node of the sheet.
+struct SheetNode {
+    id: String,
+    /// The ids of the nodes this one stands inside.
+    ancestors: Vec<String>,
+    role: String,
+    name: String,
+    /// The node's own box, scrolled-off parts included.
+    rect: egui::Rect,
+    /// The box cut to the lists and tables it scrolls in: what of it is on the screen.
+    shown: egui::Rect,
+    /// No child of this node has a box: it is a control or a word, not a container.
+    leaf: bool,
+}
+
+/// Every visible node under the sheet's dialog, whose body is the biggest node with the group's name.
+fn sheet_nodes(h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, group: &str) -> Vec<SheetNode> {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let dialog = h
+        .query_all_by(|n| n.label().is_some_and(|l| l == group))
+        .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
+        .unwrap_or_else(|| panic!("the {group} sheet's dialog is in the access kit"));
+    let mut nodes = Vec::new();
+    for node in dialog.children_maybe_recursive(true) {
+        let ak = node.accesskit_node();
+        if ak.is_hidden() || ak.bounding_box().is_none() {
+            continue;
+        }
+        let leaf = node.children_maybe_recursive(true).all(|c| c.accesskit_node().bounding_box().is_none());
+        let rect = node.rect();
+        let mut shown = rect;
+        let mut ancestors = Vec::new();
+        let mut parent = node.parent();
+        while let Some(up) = parent {
+            let above = up.accesskit_node();
+            ancestors.push(format!("{:?}", above.id()));
+            if above.bounding_box().is_some() && matches!(format!("{:?}", above.role()).as_str(), "List" | "ListBox" | "Table") {
+                shown = shown.intersect(up.rect());
             }
-            let a_holds_b =
-                a.min.x <= b.min.x + 1.0 && a.min.y <= b.min.y + 1.0 && a.max.x >= b.max.x - 1.0 && a.max.y >= b.max.y - 1.0;
-            let b_holds_a =
-                b.min.x <= a.min.x + 1.0 && b.min.y <= a.min.y + 1.0 && b.max.x >= a.max.x - 1.0 && b.max.y >= a.max.y - 1.0;
-            if a_holds_b || b_holds_a {
-                continue;
+            parent = up.parent();
+        }
+        let name = ak.label().or_else(|| ak.value()).unwrap_or_default();
+        nodes.push(SheetNode { id: format!("{:?}", ak.id()), ancestors, role: format!("{:?}", ak.role()), name, rect, shown, leaf });
+    }
+    nodes
+}
+
+/// The nodes of the sheet's panel: everything below the tab rows, or beside the tab columns.
+fn panel_nodes(nodes: Vec<SheetNode>, panel: egui::Rect) -> Vec<SheetNode> {
+    nodes.into_iter().filter(|n| n.rect.center().y >= panel.min.y && n.rect.center().x >= panel.min.x - 20.0).collect()
+}
+
+const SCREENS: [(&str, egui::Vec2); 3] = [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)];
+
+/// Panels whose body is one long form in a scroll: it goes on below the sheet's foot, reached by a swipe.
+const LONG_FORMS: [&str; 5] = ["character", "paragraph", "glyphs", "brushSettings", "cloneSource"];
+
+fn is_control(role: &str) -> bool {
+    matches!(role, "Button" | "SpinButton" | "TextInput" | "ComboBox" | "CheckBox" | "Switch" | "RadioButton" | "Slider")
+}
+
+/// What is wrong with one panel's layout, in words.
+fn layout_faults(id: &str, panel: egui::Rect, nodes: &[SheetNode]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for n in nodes {
+        // A gradient's stop handles hang half over their bar's ends, into the sheet's margin.
+        if n.role == "GraphicsObject" || !n.shown.is_positive() {
+            continue;
+        }
+        if n.shown.min.x < panel.min.x - 1.0 || n.shown.max.x > panel.max.x + 1.0 {
+            faults.push(format!("{} {:?} is cut at the side: {:?}", n.role, n.name, n.shown));
+        }
+        if !LONG_FORMS.contains(&id) {
+            if n.shown.max.y > panel.max.y + 1.0 {
+                faults.push(format!("{} {:?} is cut at the foot: {:?}", n.role, n.name, n.shown));
             }
-            let across = a.max.x.min(b.max.x) - a.min.x.max(b.min.x);
-            let down = a.max.y.min(b.max.y) - a.min.y.max(b.min.y);
-            if across >= 8.0 && down >= 8.0 {
-                over.push(format!("{la}@{a:?} sits over {lb}@{b:?}"));
+            if is_control(&n.role) && n.shown == n.rect && (n.rect.width() < 16.0 || n.rect.height() < 16.0) {
+                faults.push(format!("{} {:?} is crushed: {:?}", n.role, n.name, n.rect));
             }
         }
     }
-    over
+    let solid: Vec<&SheetNode> = nodes.iter().filter(|n| (is_control(&n.role) || (n.role == "Label" && n.leaf)) && n.shown.is_positive()).collect();
+    for (i, a) in solid.iter().enumerate() {
+        for b in solid.iter().skip(i + 1) {
+            // A control's own parts stand inside it; a colour field is two sliders over one square, and the two
+            // colour chips overlap by design.
+            let related = a.ancestors.contains(&b.id) || b.ancestors.contains(&a.id);
+            let paired = a.role == b.role && (a.role == "Slider" && a.rect == b.rect || a.role == "RadioButton" && a.name.ends_with("color"));
+            let over = a.shown.intersect(b.shown);
+            if !related && !paired && over.width() >= 4.0 && over.height() >= 4.0 {
+                faults.push(format!("{} {:?} {:?} sits over {} {:?} {:?}", a.role, a.name, a.shown, b.role, b.name, b.shown));
+            }
+        }
+    }
+    faults
 }
 
 #[test]
-fn the_sheet_rows_keep_their_own_places() {
-    // The bug this pins: the sheet's rows painted over one another — a panel's rows bleeding over the next section
-    // and even within a body — the hands-on run's "its parts are broken" (§6.23). The two-run body's double claim
-    // is fixed (the panels draw in the real run alone), but no test judged the result: the sheets test prints the
-    // rows' boxes and asserts only the margin rule. This judges every box of the sheet on every screen, and after a
-    // group switch — the user's "Layers and…": a memoized panel claimed across passes at a stale place is exactly
-    // how rows land over the next ones.
-    use egui_kittest::kittest::{NodeT, Queryable};
-    for (name, size) in [("UPRIGHT", UPRIGHT), ("NARROW", NARROW), ("SIDEWAYS", SIDEWAYS)] {
-        let mut h = harness(app(), size);
-        frames(&mut h, 4);
-        tap(&mut h, "Panels");
-        frames(&mut h, 2);
-        for group in ["Layers", "History"] {
-            if group == "History" {
-                tap(&mut h, group);
-                frames(&mut h, 2);
+fn every_panel_of_the_sheet_fits_without_overlap_or_cuts() {
+    let mut faults = Vec::new();
+    for (screen, size) in SCREENS {
+        for (group, (members, _, title)) in phone::SHEET_GROUPS.iter().enumerate() {
+            for (sub, id) in members.iter().enumerate() {
+                let h = sheet_on(size, group, sub);
+                let panel = phone::sheet_panel_rect(&h.ctx).expect("the sheet draws its panel");
+                let least = if screen == "SIDEWAYS" { 250.0 } else { 300.0 };
+                if panel.height() < least {
+                    faults.push(format!("{screen} {id}: the panel has only {:.0} pt of height", panel.height()));
+                }
+                let nodes = panel_nodes(sheet_nodes(&h, title), panel);
+                if nodes.is_empty() {
+                    faults.push(format!("{screen} {id}: the panel shows nothing"));
+                }
+                faults.extend(layout_faults(id, panel, &nodes).into_iter().map(|f| format!("{screen} {id}: {f}")));
             }
-            let dialog = h
-                .query_all_by(|n| n.label().is_some_and(|l| l == "Layers"))
-                .max_by(|a, b| a.rect().area().total_cmp(&b.rect().area()))
-                .unwrap_or_else(|| panic!("the sheet's dialog is in the access kit ({name} {group})"));
-            let mut boxes: Vec<(String, egui::Rect, Vec<egui::Rect>)> = Vec::new();
-            for node in dialog.children_maybe_recursive(true) {
-                let ak = node.accesskit_node();
-                if ak.is_hidden() || ak.bounding_box().is_none() {
-                    continue;
-                }
-                let r = node.rect();
-                if r.width() <= 1.0 || r.height() <= 1.0 {
-                    continue;
-                }
-                let mut ancestors = Vec::new();
-                let mut parent = node.parent();
-                while let Some(ancestor) = parent {
-                    if ancestor.accesskit_node().bounding_box().is_some() {
-                        ancestors.push(ancestor.rect());
-                    }
-                    parent = ancestor.parent();
-                }
-                boxes.push((format!("{:?}", ak.label().or(ak.value())), r, ancestors));
-            }
-            println!("---- §6.23 the sheet's boxes::{name} {group} count={}", boxes.len());
-            let over = boxes_sitting_over(&boxes);
-            assert!(
-                over.is_empty(),
-                "the sheet's rows sit over each other ({name} {group}): {}",
-                over.join(" | ")
-            );
         }
     }
+    assert!(
+        faults.is_empty(),
+        "assertion: {} faults\n{}",
+        faults.len(),
+        faults.iter().take(30).map(|f| format!("assertion: {f}")).collect::<Vec<_>>().join("\n")
+    );
+}
+
+#[test]
+fn the_sheet_lists_show_their_rows() {
+    // The fault this pins: a panel inside a scroll region gave its list no height, and Layers, Channels and History
+    // showed only their footers.
+    for (screen, size) in SCREENS {
+        // (group, sub-tab, row role, rows that must be in sight)
+        let sideways = screen == "SIDEWAYS";
+        let cases: [(usize, usize, &str, &[&str]); 3] = [
+            (0, 0, "TreeItem", if sideways { &["Group 1", "Layer 3"] } else { &["Group 1", "Layer 3", "Layer 2"] }),
+            (0, 1, "ListItem", &["RGB", "Red", "Green", "Blue"]),
+            (1, 0, "ListItem", &["Untitled", "New Layer", "New Group"]),
+        ];
+        for (group, sub, role, rows) in cases {
+            let h = sheet_on(size, group, sub);
+            let nodes = sheet_nodes(&h, phone::SHEET_GROUPS[group].2);
+            for row in rows {
+                assert!(
+                    nodes.iter().any(|n| n.role == role && n.name == *row && n.shown.height() >= 24.0 && n.shown.width() >= 100.0),
+                    "the {row:?} row is in sight ({screen})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_colour_fields_stand_whole_in_the_sheet() {
+    for (screen, size) in SCREENS {
+        let h = sheet_on(size, 2, 0);
+        let panel = phone::sheet_panel_rect(&h.ctx).expect("the sheet draws its panel");
+        let nodes = panel_nodes(sheet_nodes(&h, "Color & Swatches"), panel);
+        for (role, name) in [("TextInput", "Hex color"), ("SpinButton", "Red"), ("SpinButton", "Green"), ("SpinButton", "Blue")] {
+            let field = nodes.iter().find(|n| n.role == role && n.name == name).unwrap_or_else(|| panic!("{name} is shown ({screen})"));
+            assert!(panel.expand(1.0).contains_rect(field.rect), "{name} is whole ({screen}): {:?} in {panel:?}", field.rect);
+            assert!(field.rect.height() >= 24.0 && field.rect.width() >= 30.0, "{name} has room for its digits ({screen}): {:?}", field.rect);
+        }
+    }
+}
+
+#[test]
+fn the_sheet_words_fit_their_rows() {
+    for (screen, size) in SCREENS {
+        // Swatches: the footer's count is the number alone, which its row shows whole.
+        let h = sheet_on(size, 2, 1);
+        let nodes = sheet_nodes(&h, "Color & Swatches");
+        assert!(
+            nodes.iter().any(|n| n.role == "Label" && !n.name.is_empty() && n.name.chars().all(|c| c.is_ascii_digit())),
+            "the preset count is a number ({screen})"
+        );
+        // Layer Comps: no heading is squeezed into a switch's column.
+        let h = sheet_on(size, 1, 2);
+        let nodes = sheet_nodes(&h, "History");
+        assert!(nodes.iter().all(|n| n.role != "ColumnHeader" || !matches!(n.name.as_str(), "Apply" | "Visibility" | "Position")), "blank headings ({screen})");
+    }
+}
+
+#[test]
+fn every_group_and_sub_tab_is_a_tap_away_and_remembered() {
+    for (screen, size) in SCREENS {
+        let mut h = sheet_on(size, 0, 0);
+        // The tab squares are the sheet's only nodes of this role; a group's comes before a panel's of the same name.
+        let press = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, name: &str, last: bool| {
+            let shown = phone::SHEET_GROUPS[h.state().ui.phone.group].2;
+            let tabs: Vec<egui::Rect> = sheet_nodes(h, shown).into_iter().filter(|n| n.role == "Unknown" && n.name == name).map(|n| n.rect).collect();
+            let rect = if last { tabs.last() } else { tabs.first() };
+            let rect = *rect.unwrap_or_else(|| panic!("the {name} tab is shown ({screen})"));
+            assert!(rect.width() >= TOUCH && rect.height() >= TOUCH, "{name} is a finger's size ({screen}): {rect:?}");
+            assert!(h.ctx.content_rect().contains_rect(rect), "{name} is on the screen ({screen}): {rect:?}");
+            let at = rect.center();
+            for pressed in [true, false] {
+                h.input_mut().events.extend([
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE },
+                ]);
+                frames(h, 1);
+            }
+            frames(h, 4);
+        };
+        for (group, (members, _, title)) in phone::SHEET_GROUPS.iter().enumerate() {
+            press(&mut h, title, false);
+            assert_eq!(h.state().ui.phone.group, group, "{title} opens ({screen})");
+            for (sub, id) in members.iter().enumerate() {
+                let entry = crate::panels::registry::entry(id).expect("a registered panel");
+                press(&mut h, &(entry.label)(), true);
+                assert_eq!(h.state().ui.phone.sub_panels[group], sub, "{id} opens ({screen})");
+            }
+        }
+        // Each group keeps the tab it was left on.
+        press(&mut h, "Layers", false);
+        press(&mut h, "History", false);
+        assert_eq!(h.state().ui.phone.sub_panels[0], phone::SHEET_GROUPS[0].0.len() - 1, "Layers keeps its tab ({screen})");
+        assert_eq!(h.state().ui.phone.sub_panels[1], phone::SHEET_GROUPS[1].0.len() - 1, "History keeps its tab ({screen})");
+    }
+}
+
+/// [`finger_drag`] through the app's input hook, which is where a finger's drag becomes a scroll.
+fn hooked_drag(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, from: egui::Pos2, to: egui::Pos2) {
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos, force: None };
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start, from), egui::Event::PointerMoved(from), press(from, true)]);
+    hooked_step(h);
+    for step in 1..=8 {
+        let at = from + (to - from) * (step as f32 / 8.0);
+        h.input_mut().events.extend([touch(egui::TouchPhase::Move, at), egui::Event::PointerMoved(at)]);
+        hooked_step(h);
+    }
+    h.input_mut().events.extend([touch(egui::TouchPhase::End, to), press(to, false), egui::Event::PointerGone]);
+    hooked_step(h);
+    for _ in 0..30 {
+        hooked_step(h);
+    }
+}
+
+#[test]
+fn a_scroll_on_the_panels_leaves_the_picture_where_it_is() {
+    for float in [false, true] {
+        let mut h = harness(app_on(200, 200), UPRIGHT);
+        frames(&mut h, 4);
+        let index = h.state().session.active_index().expect("a document");
+        h.state_mut().ui.views[index].zoom = 4.0;
+        h.state_mut().ui.views[index].clear_pending();
+        tap(&mut h, "Panels");
+        frames(&mut h, 30);
+        if float {
+            tap(&mut h, "Float Panel");
+            frames(&mut h, 8);
+        }
+        let head = phone::drawer_head_rect(&h.ctx).expect("the drawer has a head");
+        let from = egui::pos2(head.center().x, head.bottom() + 150.0);
+        let before = h.state().ui.views[index].center;
+        hooked_drag(&mut h, from, from - egui::vec2(60.0, 100.0));
+        assert_eq!(h.state().ui.views[index].center, before, "the picture stayed (floating: {float})");
+    }
+}
+
+#[test]
+fn the_drawer_dims_the_picture_only_when_asked() {
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    assert!(!h.state().ui.phone.dim, "not dimmed unless asked");
+    tap(&mut h, "Dim Background");
+    assert!(h.state().ui.phone.dim);
+    tap(&mut h, "Dim Background");
+    assert!(!h.state().ui.phone.dim);
+}
+
+#[test]
+fn a_tool_that_is_not_in_use_held_down_lists_its_variants() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness(app(), UPRIGHT);
+    h.state_mut().ui.tool = crate::state::Tool::Brush;
+    frames(&mut h, 4);
+    let strip = phone::tool_strip_rect(&h.ctx).expect("the strip is drawn");
+    let at = h.query_all_by_label("Lasso Tool").map(|n| n.rect().center()).find(|at| strip.contains(*at)).expect("the lasso's square");
+    let touch = |phase| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase, pos: at, force: None };
+    let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    h.input_mut().events.extend([touch(egui::TouchPhase::Start), egui::Event::PointerMoved(at), press(true)]);
+    frames(&mut h, 40);
+    assert!(h.query_all_by_label("Polygonal Lasso Tool").next().is_some(), "the variants are up while the finger holds");
+    h.input_mut().events.extend([touch(egui::TouchPhase::End), press(false), egui::Event::PointerGone]);
+    frames(&mut h, 8);
+    assert!(h.query_all_by_label("Polygonal Lasso Tool").next().is_some(), "and stay after it lifts");
+    assert_eq!(h.state().ui.tool, crate::state::Tool::Lasso);
+}
+
+#[test]
+fn a_freehand_outline_is_drawn_lift_by_lift_and_finished_by_its_button() {
+    let mut h = harness(populated_app(), UPRIGHT);
+    h.state_mut().run("select.deselect", json!({})).ok();
+    h.state_mut().ui.tool = crate::state::Tool::Lasso;
+    frames(&mut h, 6);
+    let selected = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| h.state().session.active().expect("a document").doc.selection.is_some();
+    let canvas = h.state().last_canvas_rect;
+    let at = |dx: f32, dy: f32| canvas.center() + egui::vec2(dx, dy);
+    finger_drag(&mut h, at(-20.0, -20.0), at(20.0, -20.0));
+    finger_drag(&mut h, at(20.0, 20.0), at(-20.0, 20.0));
+    assert!(h.state().canvas_tools.selection.outline_open(), "lifting the finger keeps the outline");
+    assert!(!selected(&h), "and selects nothing yet");
+    let press = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, UPRIGHT);
+        let button = labelled_in(h, label, if label == "Undo" || label == "Redo" { canvas } else { screen }).unwrap_or_else(|| panic!("the {label} button"));
+        hooked_tap(h, button.center());
+    };
+    press(&mut h, "Undo");
+    assert!(h.state().canvas_tools.selection.outline_open(), "one stroke is left");
+    press(&mut h, "Undo");
+    assert!(!h.state().canvas_tools.selection.outline_open(), "none is left");
+    press(&mut h, "Redo");
+    press(&mut h, "Redo");
+    assert!(h.state().canvas_tools.selection.outline_open());
+    press(&mut h, "Finish Outline");
+    assert!(selected(&h), "Finish makes the selection");
+    assert!(!h.state().canvas_tools.selection.outline_open());
+}
+
+#[test]
+fn the_open_documents_stand_at_the_top_of_the_picture() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness(app(), UPRIGHT);
+    h.state_mut().run("file.new", json!({"width": 32, "height": 32, "name": "Second"})).unwrap();
+    frames(&mut h, 6);
+    let body = phone::body_rect(&h.ctx).expect("a body");
+    for document in h.state().session.documents() {
+        let name = document.doc.name.clone();
+        let shown = h.query_all_by_label(&name).any(|tab| tab.rect().top() < body.top() + 48.0);
+        assert!(shown, "{name} has a tab at the top of the picture");
+    }
+}
+
+#[test]
+fn a_finger_scrolls_the_canvas_menu() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut h = harness(app(), SIDEWAYS);
+    h.state_mut().ui.tool = crate::state::Tool::RectMarquee;
+    h.state_mut().run("select.all", json!({})).unwrap();
+    frames(&mut h, 6);
+    let canvas = h.state().last_canvas_rect;
+    h.state_mut().virtual_mouse.toggle(canvas);
+    frames(&mut h, 4);
+    let button = labelled_in(&h, "Right Click", canvas).expect("the bar has a right click");
+    hooked_tap(&mut h, button.center());
+    for _ in 0..10 {
+        hooked_step(&mut h);
+    }
+    assert!(h.state().ui.canvas_tool_menu.is_some(), "the menu is open");
+    let rows = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> Vec<(String, egui::Rect)> {
+        h.query_all(egui_kittest::kittest::by().predicate(|n: &egui_kittest::kittest::AccessKitNode<'_>| format!("{:?}", n.role()).contains("MenuItem")))
+            .map(|n| (n.accesskit_node().label().unwrap_or_default(), n.rect()))
+            .collect()
+    };
+    let before = rows(&h);
+    println!("---- §6.27 menu rows {before:?}");
+    let (_, row) = before.get(2).expect("the menu has rows").clone();
+    hooked_drag(&mut h, row.center(), row.center() - egui::vec2(0.0, 150.0));
+    let after = rows(&h);
+    println!("---- §6.27 menu rows after {after:?}");
+    assert!(h.state().ui.canvas_tool_menu.is_some(), "a drag is no pick");
+    assert!(before != after, "the rows moved under the finger");
+}
+
+#[test]
+fn a_drag_on_a_slider_in_a_sheet_is_the_sliders_not_a_scroll() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = harness(populated_app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    // The drawer's Color panel, whose channel rows are sliders.
+    h.state_mut().ui.phone.group = 2;
+    h.state_mut().ui.phone.sub_panels[2] = 0;
+    frames(&mut h, 4);
+    let room = phone::sheet_panel_rect(&h.ctx).expect("the drawer shows a panel");
+    let slider = h
+        .query_all_by_role(egui::accesskit::Role::Slider)
+        .map(|node| node.rect())
+        .find(|rect| room.contains(rect.center()))
+        .expect("the Color panel shows a slider");
+    let at = slider.center();
+    let touch = |phase, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(7), phase, pos, force: None };
+    let events = vec![touch(egui::TouchPhase::Start, at), touch(egui::TouchPhase::Move, at + egui::vec2(30.0, -30.0))];
+    let out = crate::phone_scroll::fold_recorded(&h.ctx, events);
+    assert!(!out.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. })), "the drag stays the slider's: {out:?}");
+}
+
+#[test]
+fn the_loupe_shows_the_documents_pixels_under_a_finger() {
+    let mut h = harness(populated_app(), UPRIGHT);
+    frames(&mut h, 4);
+    let canvas = h.state().last_canvas_rect;
+    h.state_mut().virtual_mouse.toggle_magnifier(canvas);
+    frames(&mut h, 2);
+    let at = h.state().last_canvas_rect.center();
+    let touch = egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(3), phase: egui::TouchPhase::Start, pos: at, force: None };
+    let press = egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() };
+    h.input_mut().events.extend([touch, egui::Event::PointerMoved(at), press]);
+    frames(&mut h, 3);
+    assert!(crate::virtual_mouse::loupe_picture(&h.ctx).is_some(), "the loupe has its own picture");
+}
+
+#[test]
+fn the_menu_sheet_runs_the_interfaces_own_commands() {
+    // The bug this pins: the sheet ran its rows through the engine's registry, so Open, Quick Export as PNG and
+    // Export As answered "unknown command".
+    for (path, row) in [(&["File"][..], "Open…"), (&["File", "Export"][..], "Quick Export as PNG"), (&["File", "Export"][..], "Export As…")] {
+        // The export rows are greyed without an exporter, which the Android shell has.
+        let mut with_export = app();
+        with_export.services.export = Some(Box::new(|_, _, _| Ok((Vec::new(), Vec::new()))));
+        let mut h = harness(with_export, UPRIGHT);
+        frames(&mut h, 4);
+        // The page is opened as its parent rows would: a submenu low on a long page is off the screen until scrolled.
+        h.state_mut().ui.phone.menu_path = path.iter().map(|level| (*level).to_owned()).collect();
+        h.state_mut().ui.phone.sheet = phone::Sheet::Menu;
+        frames(&mut h, 4);
+        tap(&mut h, row);
+        frames(&mut h, 4);
+        assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "{row}: the tap ran the row");
+        let status = h.state().ui.status.clone();
+        assert!(!status.contains("unknown command"), "{row}: {status}");
+    }
+}
+
+#[test]
+fn the_color_picker_has_its_ok_and_cancel_on_the_screen() {
+    let mut app = app();
+    crate::color_picker_ui::open(&mut app, "foreground");
+    // The phone's chrome, then the dialogs over it, as the app's frame draws them.
+    let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut Box<crate::PhotocraftApp>| {
+            phone::chrome(app, ui);
+            app.framework.dialogs.run(ui);
+            crate::phone_windows::run(app, ui);
+        },
+        app,
+    );
+    frames(&mut h, 8);
+    let [cancel, ok] = crate::phone_extra::color_button_rects(&h.ctx).expect("the picker's buttons are drawn");
+    // The picker's own OK and Cancel stand in a column past a phone's screen: the phone draws a row of its own, at
+    // the screen's foot, and never scales the interface to fit the dialog (§6.35).
+    let screen = h.ctx.content_rect();
+    assert!(inside(cancel, screen) && inside(ok, screen), "Cancel {cancel:?} and OK {ok:?} stand on the screen {screen:?}");
+    assert!(cancel.height() >= 44.0 && ok.height() >= 44.0, "and both are a finger high: {cancel:?} {ok:?}");
+    assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "nothing was scaled: {}", h.ctx.zoom_factor());
+    finger_tap(&mut h, ok.center());
+    frames(&mut h, 8);
+    assert!(h.state().framework.dialogs.stack().is_empty(), "OK closes the picker");
+}
+
+#[test]
+fn the_menu_opens_a_large_font_sheet() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Menu");
+    frames(&mut h, 2);
+    tap(&mut h, "Fonts");
+    frames(&mut h, 6);
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Fonts);
+    assert!(h.query_all_by_label("Close").next().is_some(), "the font sheet is drawn");
+}
+
+#[test]
+fn typing_stays_in_the_text_after_a_bar_is_tapped() {
+    // The bugs these pin, both from a phone's log: a tap on a bar took the keys from the type editor, so a typed "g"
+    // picked the Gradient tool; and the floating type bar counted as a popup, which stopped every other swipe.
+    let mut app = app_on(800, 1200);
+    app.ui.tool = crate::state::Tool::Type;
+    let mut h = harness(app, UPRIGHT);
+    frames(&mut h, 6);
+    let at = h.state().last_canvas_rect.center();
+    finger_tap(&mut h, at);
+    frames(&mut h, 8);
+    assert!(h.state().ui.text_edit.is_some(), "a tap with the Type tool starts typing");
+    assert!(phone::popup_over(&h.ctx).is_none(), "the floating type bar is no popup: the other swipes stay");
+    for _ in 0..2 {
+        tap(&mut h, "Virtual keyboard");
+        frames(&mut h, 4);
+    }
+    h.input_mut().events.push(egui::Event::Text("g".into()));
+    frames(&mut h, 4);
+    assert_eq!(h.state().ui.tool, crate::state::Tool::Type, "the letter is the text's, not a tool's key");
+    assert!(h.state().ui.text_edit.is_some(), "the edit stays open");
+}
+
+/// The row and the name of the drawer's layer `name`.
+fn layer_row(h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, name: &str) -> (egui::Rect, egui::Rect) {
+    use egui_kittest::kittest::Queryable as _;
+    let panel = phone::sheet_panel_rect(&h.ctx).expect("the drawer shows a panel");
+    let found: Vec<egui::Rect> = h.query_all_by_label_contains(name).map(|n| n.rect()).filter(|r| panel.contains_rect(*r)).collect();
+    let by_area = |a: &&egui::Rect, b: &&egui::Rect| a.area().total_cmp(&b.area());
+    let row = found.iter().filter(|r| r.width() > 100.0).min_by(by_area);
+    let text = found.iter().min_by(by_area);
+    match (row, text) {
+        (Some(row), Some(text)) => (*row, *text),
+        _ => panic!("the drawer lists a row named {name} in {panel:?}: {found:?}"),
+    }
+}
+
+/// Two quick taps at `at`.
+fn double_tap(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2) {
+    hooked_tap(h, at);
+    hooked_tap(h, at);
+    frames(h, 8);
+}
+
+/// An app with a document that holds one type layer, "Edit me", and the Layers drawer up.
+fn drawer_with_type_layer() -> egui_kittest::Harness<'static, Box<crate::PhotocraftApp>> {
+    let mut app = app_on(400, 500);
+    app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    app.ui.tool = crate::state::Tool::Move;
+    let mut h = harness(app, UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    h
+}
+
+#[test]
+fn a_double_tap_on_a_layers_name_renames_it_in_place() {
+    // The two zones of a layer's row (§6.35): the layer itself — its picture — opens for editing, its name renames.
+    let mut h = drawer_with_type_layer();
+    let (row, _) = layer_row(&h, "Edit me");
+    double_tap(&mut h, row.center());
+    assert!(h.ctx.text_edit_focused(), "a double tap on a layer's name opens its rename field: row {row:?} status {}", h.state().ui.status);
+    assert!(h.state().ui.text_edit.is_none(), "and it does not start editing the layer's text");
+    assert!(h.state().framework.dialogs.stack().is_empty(), "nor open Layer Style");
+}
+
+#[test]
+fn a_double_tap_on_a_type_layers_thumbnail_edits_its_text_and_shows_the_picture() {
+    let mut h = drawer_with_type_layer();
+    let (row, text) = layer_row(&h, "Edit me");
+    double_tap(&mut h, egui::pos2(row.left() + 24.0, row.center().y));
+    assert!(h.state().ui.text_edit.is_some(), "the text is being edited: row {row:?} name {text:?} status {}", h.state().ui.status);
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "the drawer is out of the way");
+}
+
+#[test]
+fn the_layers_menu_button_opens_the_selected_layers_menu_on_the_screen() {
+    use egui_kittest::kittest::Queryable as _;
+    let mut h = drawer_with_type_layer();
+    let button = crate::phone_extra::layer_menu_button_rect(&h.ctx).expect("the Layers panel has its menu button");
+    assert!(h.ctx.content_rect().contains_rect(button), "{button:?} is on the screen");
+    let before = h.state().session.active().unwrap().doc.layers.len();
+    finger_tap(&mut h, button.center());
+    frames(&mut h, 8);
+    let (menu, _) = phone::popup_over(&h.ctx).expect("the menu is open");
+    assert!(h.ctx.content_rect().expand(1.0).contains_rect(menu), "the menu {menu:?} is on the screen");
+    let row = h.query_all_by_label_contains("Duplicate Layer").next().expect("the menu lists Duplicate Layer").rect();
+    finger_tap(&mut h, row.center());
+    frames(&mut h, 8);
+    let asked = !h.state().framework.dialogs.stack().is_empty();
+    let after = h.state().session.active().unwrap().doc.layers.len();
+    assert!(after == before + 1 || asked, "the row ran: {before} -> {after}, {}", h.state().ui.status);
+}
+
+#[test]
+fn the_font_sheet_shows_photocrafts_own_picker_on_the_screen() {
+    let mut app = app_on(400, 500);
+    app.ui.tool = crate::state::Tool::Type;
+    let mut h = harness(app, UPRIGHT);
+    frames(&mut h, 4);
+    let ctx = h.ctx.clone();
+    crate::phone_extra::open_fonts(h.state_mut(), &ctx);
+    frames(&mut h, 8);
+    let field = {
+        use egui_kittest::kittest::Queryable as _;
+        h.query_all_by_role(egui::accesskit::Role::ComboBox).map(|n| n.rect()).find(|r| r.width() > 200.0).expect("the sheet has the family field across it")
+    };
+    finger_tap(&mut h, field.center());
+    frames(&mut h, 12);
+    let (list, _) = phone::popup_over(&h.ctx).expect("the family list is open");
+    assert!(h.ctx.content_rect().expand(1.0).contains_rect(list), "the list {list:?} is on the screen {:?}", h.ctx.content_rect());
+}
+
+#[test]
+fn quick_export_writes_through_the_writer_when_the_picker_answers_a_name_alone() {
+    // A phone's picker: the answer is the file's name, and only the writer reaches the place behind it. Handed to the
+    // engine, the name was a path in `.` and the export failed as read-only.
+    use std::sync::{Arc, Mutex};
+    let files = Arc::new(craft::host::ScriptedFiles::answering([craft::host::Picked::Saved { path: "shot.png".into(), file_type: None }]));
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&written);
+    let services = crate::Services {
+        files: Some(files),
+        export: Some(Box::new(|_, _, _| Ok((vec![1], Vec::new())))),
+        write: Some(Box::new(move |path, _| {
+            seen.lock().unwrap().push(path.to_string());
+            Ok(())
+        })),
+        ..Default::default()
+    };
+    let mut app = crate::PhotocraftApp::new(photocraft_engine::Session::new(), services);
+    app.run("file.new", serde_json::json!({"width": 8, "height": 8})).unwrap();
+    crate::export_dialog::quick_export_png(&mut app).unwrap();
+    for _ in 0..4 {
+        app.poll_file_dialog();
+    }
+    assert_eq!(*written.lock().unwrap(), ["shot.png"], "{}", app.ui.status);
+    assert!(!app.ui.status_error, "{}", app.ui.status);
+}
+
+#[test]
+fn a_double_tap_on_a_type_layers_picture_edits_it_once_and_more_taps_add_nothing() {
+    // One double tap, not four: the rename field does not take the first one, and the taps after it reach the picture
+    // under the closed drawer without making a new type layer (§6.35).
+    let mut h = drawer_with_type_layer();
+    let (row, _) = layer_row(&h, "Edit me");
+    let at = egui::pos2(row.left() + 24.0, row.center().y);
+    let layers = h.state().session.active().unwrap().doc.layers.len();
+    double_tap(&mut h, at);
+    assert!(h.state().ui.text_edit.is_some(), "the text is being edited: row {row:?} status {}", h.state().ui.status);
+    assert!(!h.ctx.text_edit_focused() || h.state().ui.text_edit.is_some(), "the canvas has the text, not a rename field");
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "the drawer is out of the way");
+    for _ in 0..3 {
+        hooked_tap(&mut h, at);
+    }
+    frames(&mut h, 8);
+    assert_eq!(h.state().session.active().unwrap().doc.layers.len(), layers, "no new layer");
+}
+
+#[test]
+fn a_double_tap_on_a_type_layers_name_renames_and_its_picture_edits() {
+    // The same row, the two zones, one after the other: renaming leaves the layer's text alone and editing it leaves
+    // the name alone.
+    let mut h = drawer_with_type_layer();
+    let (row, _) = layer_row(&h, "Edit me");
+    double_tap(&mut h, row.center());
+    assert!(h.ctx.text_edit_focused(), "the name's double tap renames: {}", h.state().ui.status);
+    h.input_mut().events.push(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE });
+    frames(&mut h, 8);
+    assert!(h.state().ui.text_edit.is_none(), "Escape leaves the name as it was");
+    let (row, _) = layer_row(&h, "Edit me");
+    double_tap(&mut h, egui::pos2(row.left() + 24.0, row.center().y));
+    assert!(h.state().ui.text_edit.is_some(), "and the picture's double tap edits the text: {}", h.state().ui.status);
+}
+
+#[test]
+fn the_layers_menu_button_stands_at_the_start_of_the_panels_footer() {
+    use egui_kittest::kittest::Queryable as _;
+    let h = drawer_with_type_layer();
+    let menu = crate::phone_extra::layer_menu_button_rect(&h.ctx).expect("the button is drawn");
+    let footer: Vec<egui::Rect> =
+        ["Delete layer", "Link layers"].iter().flat_map(|name| h.query_all_by_label_contains(name).map(|n| n.rect()).collect::<Vec<_>>()).collect();
+    assert!(!footer.is_empty(), "the footer is drawn");
+    for icon in &footer {
+        assert!((icon.center().y - menu.center().y).abs() < 6.0 && menu.right() <= icon.left(), "menu {menu:?} footer {footer:?}");
+    }
+}
+
+#[test]
+fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
+    // The phone's windows are not scaled to fit and are not squeezed into a corner: the dialog lays itself out at the
+    // phone's dialog width (`app/sizes_phone.json`) and is moved wholly onto the screen (§6.35).
+    let mut app = app_on(400, 500);
+    app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut Box<crate::PhotocraftApp>| {
+            phone::chrome(app, ui);
+            app.framework.dialogs.run(ui);
+            crate::phone_windows::run(app, ui);
+        },
+        app,
+    );
+    frames(&mut h, 4);
+    let layer = h.state().session.active().unwrap().active_layer.unwrap();
+    let opened = crate::layer_style::open_for_layer(h.state_mut(), layer, None);
+    frames(&mut h, 30);
+    let (rect, modal) = phone::popup_over(&h.ctx)
+        .unwrap_or_else(|| {
+            use craft::ui::runtime::overlay;
+            let top = overlay::top(&h.ctx).and_then(|id| overlay::entry(&h.ctx, id)).map(|e| (e.rank, e.rect, e.exiting));
+            let layers: Vec<String> = h.ctx.memory(|m| {
+                m.areas().visible_layer_ids().into_iter().map(|l| format!("{:?} {} {:?}", l.order, l.id.short_debug_format(), m.area_rect(l.id))).collect()
+            });
+            panic!("no dialog: opened {opened:?}, status {}, top {top:?}, layers {layers:?}, zoom {}", h.state().ui.status, h.ctx.zoom_factor())
+        });
+    let screen = h.ctx.content_rect();
+    // Where it is actually drawn, after the phone moved it: the largest floating layer the pass showed.
+    let shown = h.ctx.memory(|m| {
+        m.areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip))
+            .filter_map(|l| {
+                let own = m.area_rect(l.id)?;
+                Some(m.to_global.get(&l).map_or(own, |by| *by * own))
+            })
+            .max_by(|a, b| a.area().total_cmp(&b.area()))
+    });
+    let layers: Vec<String> = h.ctx.memory(|m| {
+        m.areas().visible_layer_ids().into_iter().map(|l| format!("{:?} {:?} moved {:?}", l.order, m.area_rect(l.id), m.to_global.get(&l))).collect()
+    });
+    assert!(modal, "Layer Style is a dialog: {rect:?} on {screen:?}");
+    let shown = shown.unwrap_or_else(|| panic!("no floating layer: {layers:?}"));
+    assert!(
+        shown.left() >= screen.left() - 1.0 && shown.right() <= screen.right() + 1.0 && shown.top() >= screen.top() - 1.0,
+        "the whole of Layer Style {shown:?} stands on the screen {screen:?}: {layers:?}"
+    );
+    assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "and nothing was scaled to fit it: {}", h.ctx.zoom_factor());
+}
+
+#[test]
+fn the_menu_sheet_opens_over_the_whole_picture() {
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Menu");
+    frames(&mut h, 8);
+    let (rect, modal) = phone::popup_over(&h.ctx).expect("the menu sheet is up");
+    let room = phone::body_rect(&h.ctx).expect("the picture's room");
+    assert!(modal, "the menu sheet is a dialog");
+    assert!(h.ctx.content_rect().expand(1.0).contains_rect(rect), "the sheet {rect:?} is on the screen {:?}", h.ctx.content_rect());
+    assert!(rect.width() >= room.width() * 0.8, "and it opens over the whole picture {room:?}, not a small box: {rect:?}");
+}
+
+#[test]
+fn rename_from_the_menu_still_opens_the_field_on_a_type_layer() {
+    let mut h = drawer_with_type_layer();
+    let id = h.state().session.active().unwrap().active_layer.unwrap();
+    let target = craft::layers::ui::panel::MenuTarget::new(Some(craft::layers::ui::tree::LayerRowKey::Layer(id)));
+    let ctx = h.ctx.clone();
+    let pick = craft::layers::ui::panel::LayersEvent::menu(target, crate::panels::layers_tree::RENAME.to_string());
+    crate::panels::layers_events::apply_layers_events(h.state_mut(), &ctx, vec![pick]);
+    frames(&mut h, 8);
+    assert!(h.ctx.text_edit_focused(), "the rename field is open: {}", h.state().ui.status);
 }

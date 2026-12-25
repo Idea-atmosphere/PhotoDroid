@@ -692,6 +692,9 @@ pub struct Services {
     /// PhotoDroid: queue a background save of the diagnostic log. Success means queued, not written;
     /// the platform reports failures and retries, and "Save Diagnostic Log" still uses `write`.
     pub queue_diagnostic_log: Option<Box<dyn FnMut() -> Result<(), String>>>,
+    /// PhotoDroid: the fonts of `Download/PhotoDroid/Fonts`. `"import"` picks files and copies them there,
+    /// `"grant"` asks for access to the folder, `"access"` answers `"1"` or `"0"`, `"rescan"` reads it again.
+    pub font_folder: Option<Box<dyn FnMut(&str) -> Result<String, String>>>,
 }
 
 impl Services {

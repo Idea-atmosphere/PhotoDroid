@@ -120,6 +120,7 @@ pub(super) fn sync_display_scale(app: &PhotocraftApp, ctx: &egui::Context) {
 /// The zoom factor over the native pixels per point that gives `pref`'s scale. The craft runtime
 /// sets the same one before each frame (`app/framework.rs`).
 pub(crate) fn interface_zoom(pref: prefs::UiScale, ctx: &egui::Context) -> f32 {
+    // Never scaled to fit a window: on the phone every dialog is laid out for the screen instead (`phone_windows`).
     let native = ctx.native_pixels_per_point();
     let native_scale = native.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0);
     display_scale(pref, native) / native_scale

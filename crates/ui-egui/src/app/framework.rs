@@ -289,6 +289,30 @@ fn app_sizes() -> &'static Arc<AppSizes> {
     &SIZES_ONCE
 }
 
+/// Under this width a phone's sheet is too narrow for the panels' rows at the usual phone sizes.
+const NARROW_PHONE: f32 = 390.0;
+
+/// The phone layout's size overrides: the desktop's, with small controls' glyphs at a size that lets a panel made for
+/// the dock's column fit a phone's sheet, and a narrower dialog margin. On a screen narrower than [`NARROW_PHONE`] the
+/// small controls and the margin shrink again: at the usual sizes the Layers panel's Fill field runs off the sheet.
+/// The phone's own chrome is the medium size, which these leave alone.
+///
+/// **Every dialog is laid out for the phone here** (§6.35). A dialog is as wide as `size.dialog.least` at least and
+/// wraps its paragraphs at `size.dialog.wrap`, so at the desktop's values (about 450 pt) it opened wider than a phone's
+/// screen and was cut off or squeezed to fit. Both are set to what the screen holds, the fields and the colour plot a
+/// dialog is built from are narrowed with them (`size.length.*`, `size.plot.*`, which is the Color Picker's square),
+/// and the footer's buttons are given a finger's height (`size.dialog.button_height`) and a width several of them fit
+/// in a row at. Nothing is scaled: each dialog lays itself out at the width it is given, so its parts stay the size
+/// they are and all of them are on the screen. The layer thumbnails grow for the same reason: a finger has to land on
+/// a layer's picture to open it (`panels::layers_events`).
+fn phone_sizes(width: f32) -> &'static Arc<AppSizes> {
+    static PHONE: std::sync::LazyLock<Arc<AppSizes>> =
+        std::sync::LazyLock::new(|| Arc::new(AppSizes::parse_or_default(include_bytes!("sizes_phone.json"))));
+    static NARROW: std::sync::LazyLock<Arc<AppSizes>> =
+        std::sync::LazyLock::new(|| Arc::new(AppSizes::parse_or_default(include_bytes!("sizes_phone_narrow.json"))));
+    if width < NARROW_PHONE { &NARROW } else { &PHONE }
+}
+
 /// The root values PhotoCraft gives the runtime before the theme, mode, scale and direction: the
 /// contrast, size and sizes a theme's tokens resolve under.
 pub(crate) fn base_root() -> RootEnv {
@@ -395,6 +419,7 @@ impl Framework {
         theme: &AppTheme,
         gate: craft::ui::runtime::commands::CommandGate,
         latched: craft::keymap::Mods,
+        phone: bool,
     ) -> FrameInput {
         self.sections.sync(session);
         let lang = i18n::current().code();
@@ -412,6 +437,9 @@ impl Framework {
             .scale(Scale::new(crate::prefs_ui::interface_zoom(session.prefs().interface.ui_scale, ctx)))
             .direction(if rtl { Direction::Rtl } else { Direction::Ltr })
             .density(suite_size(session.prefs().interface.density));
+        if phone {
+            root.sizes = Arc::clone(phone_sizes(ctx.viewport_rect().width()));
+        }
         // Read each frame, so a preference change shows at once.
         root.canvas_pattern = session.prefs().interface.show_canvas_dots;
         // Framework tooltips do not consult the egui style delay used by legacy controls.
@@ -785,12 +813,13 @@ impl PhotocraftApp {
         let gate = crate::menus::command_gate(self);
         let latched = self.ui.shell.latched;
         crate::shortcut_dispatch::update_view_shortcut_target(self, ctx);
+        let phone = crate::phone::active(self, ctx);
         embed::before_input(ctx, |output: FrameOutput| {
             crate::shortcut_dispatch::record_chrome_toggles(ctx, &output.chrome_toggles);
             self.framework.fired.extend(output.fired);
             self.framework.delivered.extend(output.delivered);
             self.framework.refused |= output.refused;
-            self.framework.frame_input(&mut self.session, ctx, &self.ui.theme, gate, latched)
+            self.framework.frame_input(&mut self.session, ctx, &self.ui.theme, gate, latched, phone)
         });
     }
 
@@ -1032,6 +1061,34 @@ mod tests {
     fn the_size_overrides_parse() {
         if let Err(errors) = craft::theme::AppSizes::parse(super::SIZES) {
             panic!("sizes.json: {errors:?}");
+        }
+    }
+
+    /// The phone layout's own size overrides read without an error too, and they narrow every dialog to what a phone's
+    /// screen holds: a dialog's least width and its paragraph wrap are under the screen's width, the Color Picker's
+    /// square and the fields are narrowed with them, and the footer's buttons are a finger high. Nothing is scaled
+    /// down to fit — the dialogs lay themselves out at these widths (§6.35).
+    #[test]
+    fn the_phone_size_overrides_parse_and_lay_every_dialog_out_for_the_screen() {
+        let number = |sizes: &craft::theme::AppSizes, path: &str| match sizes.all.get(path) {
+            Some(craft::theme::SizeValue::Number(n)) => Some(*n),
+            _ => None,
+        };
+        for (name, bytes) in [
+            ("sizes_phone.json", include_bytes!("sizes_phone.json").as_slice()),
+            ("sizes_phone_narrow.json", include_bytes!("sizes_phone_narrow.json").as_slice()),
+        ] {
+            let sizes = match craft::theme::AppSizes::parse(bytes) {
+                Ok(sizes) => sizes,
+                Err(errors) => panic!("{name}: {errors:?}"),
+            };
+            let least = number(&sizes, "size.dialog.least").unwrap_or_else(|| panic!("{name}: no size.dialog.least"));
+            let wrap = number(&sizes, "size.dialog.wrap").unwrap_or_else(|| panic!("{name}: no size.dialog.wrap"));
+            assert!(least <= 300.0 && least >= 120.0, "{name}: a dialog's least width is {least}");
+            assert!(wrap <= least, "{name}: a dialog's paragraphs wrap at {wrap}, past its least width {least}");
+            assert_eq!(number(&sizes, "size.dialog.button_height"), Some(44.0), "{name}: the footer's buttons are a finger high");
+            assert!(number(&sizes, "size.plot.width").is_some_and(|plot| plot <= 200.0), "{name}: the Color Picker's square is narrowed");
+            assert!(number(&sizes, "size.length.field.md").is_some_and(|field| field <= 140.0), "{name}: a dialog's fields are narrowed");
         }
     }
 

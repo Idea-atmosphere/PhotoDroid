@@ -188,6 +188,59 @@ pub(crate) fn write(snapshot: &Snapshot, before: Option<&Snapshot>) {
     }
 }
 
+/// Every window, popup, menu and dialog on the screen, by its egui layer: a line when one appears, changes size or
+/// goes, with its place, its size, the screen's size and how far it sticks out of the screen. A report of a window
+/// that does not fit then carries the numbers.
+fn log_windows(ctx: &egui::Context, drawer: Option<egui::Rect>) {
+    let screen = ctx.content_rect();
+    let mut shown: std::collections::BTreeMap<String, [i32; 4]> = ctx.memory(|memory| {
+        memory
+            .areas()
+            .visible_layer_ids()
+            .into_iter()
+            .filter(|layer| layer.order != egui::Order::Background)
+            .filter_map(|layer| {
+                let rect = memory.area_rect(layer.id)?;
+                // A scrim, an anchor or a loupe's dot is no window.
+                (rect.width() >= 40.0 && rect.height() >= 40.0).then(|| {
+                    let name = format!("{:?} {}", layer.order, layer.id.short_debug_format());
+                    (name, [rect.min.x, rect.min.y, rect.width(), rect.height()].map(|v| v.round() as i32))
+                })
+            })
+            .collect()
+    });
+    // The panels drawer is a band of the screen, not a layer of its own.
+    if let Some(rect) = drawer {
+        shown.insert("the panels drawer".to_string(), [rect.min.x, rect.min.y, rect.width(), rect.height()].map(|v| v.round() as i32));
+    }
+    let id = egui::Id::unique("photocraft-log-windows");
+    let before = ctx.data(|d| d.get_temp::<std::collections::BTreeMap<String, [i32; 4]>>(id)).unwrap_or_default();
+    // Moving is no news: a window that follows a finger would fill the file.
+    let size = |map: &std::collections::BTreeMap<String, [i32; 4]>, name: &str| map.get(name).map(|[_, _, w, h]| [*w, *h]);
+    for (name, [x, y, w, h]) in &shown {
+        if size(&before, name) == Some([*w, *h]) {
+            continue;
+        }
+        let out = [
+            ("left", screen.left().round() as i32 - x),
+            ("top", screen.top().round() as i32 - y),
+            ("right", x + w - screen.right().round() as i32),
+            ("bottom", y + h - screen.bottom().round() as i32),
+        ];
+        let over: String = out.iter().filter(|(_, by)| *by > 0).map(|(side, by)| format!(", {by} past the {side}")).collect();
+        let what = if before.contains_key(name) { "is now" } else { "opens" };
+        let line = format!("ui: window {name} {what} {w}x{h} at {x},{y} on a {:.0}x{:.0} screen{over}", screen.width(), screen.height());
+        crate::diag_line(move || line);
+    }
+    for name in before.keys().filter(|name| !shown.contains_key(*name)) {
+        let line = format!("ui: window {name} is gone");
+        crate::diag_line(move || line);
+    }
+    if before != shown {
+        ctx.data_mut(|d| d.insert_temp(id, shown));
+    }
+}
+
 /// What the pass's input was: presses, drags, keys and the wheel, with where each one went and what it was over. Read
 /// before the chrome runs, so it records what the pass asked for and not what a widget made of it.
 pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
@@ -201,9 +254,37 @@ pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let strip = crate::phone::tool_strip_rect(ctx);
     let options = crate::phone::options_rect(ctx);
     let sheet = app.ui.phone.sheet;
+    // The popup or dialog over everything, and how the picture stands under it: each change is a line, so a picture
+    // that shakes or jumps under a finger is in the file with the frame it moved in.
+    // A popup is logged when it appears, changes size or goes, not each time it moves.
+    let popup = crate::phone::popup_over(ctx).map(|(rect, _)| rect);
+    let shown_popup = popup.map(|r| [r.width().round() as i32, r.height().round() as i32]);
+    let popup_id = egui::Id::unique("photocraft-log-popup");
+    if ctx.data(|d| d.get_temp::<Option<[i32; 2]>>(popup_id)).unwrap_or_default() != shown_popup {
+        ctx.data_mut(|d| d.insert_temp(popup_id, shown_popup));
+        match popup {
+            Some(r) => crate::diag_line(move || format!("ui: a popup at {:.0},{:.0} sized {:.0}x{:.0}", r.min.x, r.min.y, r.width(), r.height())),
+            None => crate::diag_line(|| "ui: the popup is gone".to_string()),
+        }
+    }
+    log_windows(ctx, (app.ui.phone.sheet == crate::phone::Sheet::Panels).then(|| crate::phone::sheet_panel_rect(ctx)).flatten());
+    if let Some(view) = app.session.active_index().and_then(|index| app.ui.views.get(index)) {
+        let now = (view.zoom, view.center);
+        let view_id = egui::Id::unique("photocraft-log-view");
+        // At most four lines a second while the view moves.
+        let time = ctx.input(|i| i.time);
+        let last = ctx.data(|d| d.get_temp::<((f32, [f32; 2]), f64)>(view_id));
+        if last.is_none_or(|(view, at)| view != now && time - at >= 0.25) {
+            ctx.data_mut(|d| d.insert_temp(view_id, (now, time)));
+            let (zoom, [x, y]) = now;
+            crate::diag_line(move || format!("ui: the view is at zoom {zoom:.3}, centre {x:.1},{y:.1}"));
+        }
+    }
     // What a point is over, in the phone's own words: the bands, a sheet, or the picture.
     let over = |at: egui::Pos2| -> &'static str {
-        if bar.is_some_and(|bar| bar.contains(at)) {
+        if popup.is_some_and(|popup| popup.contains(at)) {
+            "a popup"
+        } else if bar.is_some_and(|bar| bar.contains(at)) {
             "the top bar"
         } else if strip.is_some_and(|strip| strip.contains(at)) {
             "the tool strip"
@@ -265,7 +346,12 @@ pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
         let (x, y) = (travel.x, travel.y);
         crate::diag_line(move || format!("ui: a swipe of {x:.0},{y:.0} over {over_what} scrolls"));
     }
-    if let Some(what) = press_origin.map(over) {
+    // Once for each place the press comes over, not once a frame.
+    let held = press_origin.map(over);
+    let held_id = egui::Id::unique("photocraft-log-press-over");
+    let changed = ctx.data(|d| d.get_temp::<Option<&'static str>>(held_id)).unwrap_or_default() != held;
+    ctx.data_mut(|d| d.insert_temp(held_id, held));
+    if let Some(what) = held.filter(|_| changed) {
         crate::diag_line(move || format!("ui: the press is over {what}"));
     }
 }

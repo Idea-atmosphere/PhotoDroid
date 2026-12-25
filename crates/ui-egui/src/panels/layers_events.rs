@@ -212,6 +212,13 @@ fn map_event(app: &mut PhotocraftApp, ctx: &egui::Context, event: LayersEvent<La
                 SelectionChange::Set(ids) if ids.len() == 1 => ids.first().copied(),
                 _ => None,
             };
+            // On the phone the zone of the last tap decides what the next double tap does: a tap on a layer's picture
+            // (`part` is the thumbnail it hit) keeps that row from renaming in place, so the second tap opens the text
+            // or the smart object instead; a tap on the name leaves it renamable. The panel's own hit test says which
+            // it was, so nothing here measures the row (§6.35).
+            if crate::phone::active(app, ctx) {
+                app.phone_thumb_tap = select.part.and(single);
+            }
             if select.part == Some(LayerPart::FrameContent)
                 && select.mods == Mods::default()
                 && let Some(frame) = single.and_then(|id| layer(&id))
@@ -425,6 +432,16 @@ fn target_on_click(app: &mut PhotocraftApp, l: &Layer, was_active: bool, part: O
     }
 }
 
+/// Withdraws a rename the Layers rows started. The list's own id is the panel's scope's (`"layers-rows"` with the
+/// document it shows), so the app can ask it to drop a rename without knowing where the field is.
+fn cancel_row_rename(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    let list = ctx.data(|d| d.get_temp::<egui::Id>(super::layers::list_id()));
+    if let Some(list) = list {
+        craft::ui::contract::cancel_rename::<LayerRowKey<LayerId>>(ctx, list);
+    }
+    app.layers_rename = None;
+}
+
 /// A double click or Enter that isn't a rename.
 fn activate(
     app: &mut PhotocraftApp,
@@ -445,6 +462,7 @@ fn activate(
                 actions.push(("layer.new.layerFromBackground".into(), if at_once { json!({}) } else { Value::Null }));
                 return;
             }
+            let phone = crate::phone::active(app, ctx);
             let command = match on {
                 ActivateOn::Thumbnail(LayerPart::LayerMask | LayerPart::VectorMask) => {
                     let kind = if on == ActivateOn::Thumbnail(LayerPart::VectorMask) { MaskKind::Vector } else { MaskKind::Pixel };
@@ -471,8 +489,37 @@ fn activate(
                     LayerContent::Text(_) => "type.editText",
                     _ => "layer.layerStyle.blendingOptions",
                 },
+                // Anywhere else on the row — the name's band, the empty part of it — is Layer Style, as on the desktop.
+                // On the phone a type layer's or a smart object's row never answers with it: a double tap there is
+                // either the name's (a rename) or the layer's own (its picture, above), so Layer Style for those two is
+                // in the row's menu and in the drawer's footer.
+                _ if phone && matches!(l.content, LayerContent::Text(_) | LayerContent::Smart(_)) => {
+                    let kind = l.content.kind_name();
+                    crate::diag_line(move || format!("ui: the Layers drawer's activate on layer {} ({kind}) is left alone on the phone", id.0));
+                    return;
+                }
                 _ => "layer.layerStyle.blendingOptions",
             };
+            // A double tap on the layer itself — its picture — edits it, once, with no rename field in the way: the
+            // row was kept from renaming by the first tap on it (`phone_thumb_tap`), and any rename that started
+            // anyway is withdrawn here. The layer is selected first, so the command has its target, and the drawer
+            // closes, as both open on the picture it covers (§6.33, §6.35).
+            if phone && matches!(command, "type.editText" | "layer.smartObjects.editContents") {
+                app.phone_thumb_tap = None;
+                cancel_row_rename(app, ctx);
+                app.ui.phone.sheet = crate::phone::Sheet::Closed;
+                if active != Some(id) && app.run("layer.select", json!({"layer": id.0})).is_err() {
+                    return;
+                }
+                let params = if command == "type.editText" { json!({}) } else { json!({"layer": id.0}) };
+                let kind = l.content.kind_name();
+                crate::diag_line(move || format!("ui: a double tap on a {kind} layer's picture runs {command}"));
+                if let Err(e) = crate::menus::invoke(app, ctx, command, params) {
+                    app.ui.status = e;
+                    app.ui.status_error = true;
+                }
+                return;
+            }
             if crate::menus::is_enabled(app, command) {
                 // Null params: run like the menu item, dialog included.
                 actions.push((command.into(), Value::Null));

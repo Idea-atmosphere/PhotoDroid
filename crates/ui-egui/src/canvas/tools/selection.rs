@@ -37,6 +37,8 @@ pub(crate) struct SelectionTools {
     pub(crate) magnetic: MagneticLassoTool<PcEdges>,
     /// The Magic Wand.
     pub(crate) wand: WandState,
+    /// What the phone keeps of a lasso between lifts of the finger.
+    phone: PhoneOutline,
     /// The refusal message of the running pixel drag has been shown (it shows once per drag, at the first move).
     lock_prompted: bool,
     rectangle: RectangleState,
@@ -51,10 +53,46 @@ impl Default for SelectionTools {
             // PLAN: assumed `PcEdges: Default` (tools-w64).
             magnetic: MagneticLassoTool::new(PcEdges::default()),
             wand: WandState::default(),
+            phone: PhoneOutline::default(),
             lock_prompted: false,
             rectangle: RectangleState::default(),
         }
     }
+}
+
+/// The phone's lassos. A finger lifts many times while an outline is drawn, so there the Lasso's release selects
+/// nothing: each stroke is kept, and the outline becomes the selection when Finish is pressed. Undo takes back one
+/// lift at a time and Redo puts it back; for the Polygonal and Magnetic Lassos a lift adds one point, and Redo keeps a
+/// copy of the tool from before each Undo.
+#[derive(Default)]
+struct PhoneOutline {
+    /// The Lasso's strokes so far, in document points, and the ones Undo took back.
+    strokes: Vec<Vec<Point>>,
+    undone: Vec<Vec<Point>>,
+    /// Latched by the first stroke.
+    operation: SelectionOperation,
+    /// The document the strokes are drawn on.
+    document: u64,
+    polygon: Vec<PolygonLassoTool>,
+    magnetic: Vec<MagneticLassoTool<PcEdges>>,
+}
+
+impl PhoneOutline {
+    fn clear_lasso(&mut self) {
+        self.strokes.clear();
+        self.undone.clear();
+    }
+
+    /// A new press: what Undo took back cannot be put back any more.
+    fn forget_undone(&mut self) {
+        self.undone.clear();
+        self.polygon.clear();
+        self.magnetic.clear();
+    }
+}
+
+fn is_open(phase: SelectPhase) -> bool {
+    matches!(phase, SelectPhase::Outline { .. })
 }
 
 /// The Marquees' tool: a drawn rectangle or ellipse's corners snap to guides, the grid, the document's centre and the
@@ -97,12 +135,95 @@ impl SelectionTools {
 
     /// A Lasso, Polygonal Lasso or Magnetic Lasso outline is open.
     pub(crate) fn outline_open(&self) -> bool {
-        [self.lasso.phase(), self.polygon.phase(), self.magnetic.phase()].iter().any(|p| matches!(p, SelectPhase::Outline { .. }))
+        !self.phone.strokes.is_empty() || [self.lasso.phase(), self.polygon.phase(), self.magnetic.phase()].into_iter().any(is_open)
+    }
+
+    /// The phone's Undo while `tool`'s outline is drawn. Returns whether it took the step itself; the caller types
+    /// Backspace for a point of the Polygonal or Magnetic Lasso when [`has_points`](Self::has_points) says so.
+    pub(crate) fn undo_stroke(&mut self, tool: Tool) -> bool {
+        match tool {
+            Tool::Lasso => {
+                let stroke = self.phone.strokes.pop();
+                let taken = stroke.is_some();
+                self.phone.undone.extend(stroke);
+                taken
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the Polygonal or Magnetic Lasso has a point for Backspace to take back, keeping a copy of the tool for
+    /// Redo first.
+    pub(crate) fn keep_points(&mut self, tool: Tool) -> bool {
+        match tool {
+            Tool::PolygonLasso if is_open(self.polygon.phase()) => {
+                self.phone.polygon.push(self.polygon.clone());
+                true
+            }
+            Tool::MagneticLasso if is_open(self.magnetic.phase()) => {
+                self.phone.magnetic.push(self.magnetic.clone());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Where the stroke Undo last took back began.
+    pub(crate) fn undone_stroke_start(&self) -> Option<Point> {
+        self.phone.undone.last()?.first().copied()
+    }
+
+    /// Where the last stroke held ends.
+    pub(crate) fn stroke_end(&self) -> Option<Point> {
+        self.phone.strokes.last()?.last().copied()
+    }
+
+    /// Whether `tool` has a lift of the finger to put back.
+    pub(crate) fn can_redo_stroke(&self, tool: Tool) -> bool {
+        match tool {
+            Tool::Lasso => !self.phone.undone.is_empty(),
+            Tool::PolygonLasso => !self.phone.polygon.is_empty(),
+            Tool::MagneticLasso => !self.phone.magnetic.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// The phone's Redo of an outline. Returns whether there was a step to put back.
+    pub(crate) fn redo_stroke(&mut self, tool: Tool) -> bool {
+        match tool {
+            Tool::Lasso => {
+                let stroke = self.phone.undone.pop();
+                let put = stroke.is_some();
+                self.phone.strokes.extend(stroke);
+                put
+            }
+            Tool::PolygonLasso => self.phone.polygon.pop().map(|before| self.polygon = before).is_some(),
+            Tool::MagneticLasso => self.phone.magnetic.pop().map(|before| self.magnetic = before).is_some(),
+            _ => false,
+        }
+    }
+
+    /// Drops what the phone keeps for Redo of the point lassos (the outline was cancelled or finished).
+    pub(crate) fn forget_points(&mut self) {
+        self.phone.polygon.clear();
+        self.phone.magnetic.clear();
+    }
+
+    /// Whether the phone holds strokes of the Lasso, drawn or taken back.
+    pub(crate) fn holds_strokes(&self) -> bool {
+        !self.phone.strokes.is_empty()
+    }
+
+    /// Cancel: the Lasso's strokes go.
+    pub(crate) fn drop_strokes(&mut self) {
+        self.phone.clear_lasso();
     }
 
     /// A Polygonal or Magnetic Lasso outline being drawn hides the selection it replaces.
     pub(crate) fn replaces_selection(&self) -> bool {
-        self.polygon.replaces_selection() || self.magnetic.replaces_selection()
+        self.polygon.replaces_selection()
+            || self.magnetic.replaces_selection()
+            || (!self.phone.strokes.is_empty() && self.phone.operation == SelectionOperation::New)
     }
 
     /// Ends the open outline of every lasso that is not `tool`, without a command: an outline lasts while its own tool
@@ -110,12 +231,15 @@ impl SelectionTools {
     pub(crate) fn end_outlines_but(&mut self, tool: Tool) {
         if tool != Tool::Lasso {
             self.lasso.reset();
+            self.phone.clear_lasso();
         }
         if tool != Tool::PolygonLasso {
             self.polygon.reset();
+            self.phone.polygon.clear();
         }
         if tool != Tool::MagneticLasso {
             self.magnetic.reset();
+            self.phone.magnetic.clear();
         }
     }
 
@@ -524,6 +648,16 @@ pub(crate) fn tool<'a>(scope: &'a ToolScope<'a>, state: &'a mut SelectionTools, 
     } else {
         state.cancel_rectangle_scan();
     }
+    if state.phone.document != probe.document {
+        state.phone.clear_lasso();
+        state.phone.forget_undone();
+        state.phone.document = probe.document;
+    }
+    // A stroke that starts inside the selection the outline is about to replace draws; it does not drag it.
+    if tool == Tool::Lasso && !state.phone.strokes.is_empty() {
+        probe.selection = None;
+        probe.piece = None;
+    }
     state.marquee.kind(marquee_kind(tool)).operation(bar).constraint(constraint);
     state.lasso.operation(bar);
     state.polygon.operation(bar);
@@ -575,6 +709,9 @@ impl CanvasTool for SelectionPass<'_> {
                 PcSelection::of(app)
             });
         }
+        if pointer.button == PointerButton::Primary {
+            self.state.borrow_mut().phone.forget_undone();
+        }
         self.with(|t| t.press(pointer, cx))
     }
 
@@ -603,6 +740,15 @@ impl CanvasTool for SelectionPass<'_> {
     }
 
     fn paint(&self, draw: &Draw<'_>, cx: &ToolContext<'_>) {
+        if self.which == Which::Lasso
+            && let Some(space) = cx.space()
+        {
+            // The strokes already lifted, joined as Finish will join them.
+            let points: Vec<egui::Pos2> = self.state.borrow().phone.strokes.iter().flatten().map(|&at| space.view.to_screen(at)).collect();
+            if points.len() >= 2 {
+                cx.marching_ants(&points, false);
+            }
+        }
         self.with(|t| t.paint(draw, cx));
     }
 
@@ -779,8 +925,19 @@ pub(crate) fn drain(app: &mut PhotocraftApp, state: &mut SelectionTools, _respon
     for event in state.marquee.take_events() {
         apply(app, &mut state.lock_prompted, marquee, event);
     }
+    let phone = crate::phone::active(app, &app.ctx().clone());
     for event in state.lasso.take_events() {
-        apply(app, &mut state.lock_prompted, Tool::Lasso, event);
+        match event {
+            SelectEvent::Commit { shape: SelectionShape::Polygon(points), operation, .. } if phone => {
+                if state.phone.strokes.is_empty() {
+                    state.phone.operation = operation;
+                }
+                state.phone.strokes.push(points);
+            }
+            // A tap between strokes is no click away from the selection.
+            SelectEvent::Deselect if phone && !state.phone.strokes.is_empty() => {}
+            event => apply(app, &mut state.lock_prompted, Tool::Lasso, event),
+        }
     }
     for event in state.polygon.take_events() {
         apply(app, &mut state.lock_prompted, Tool::PolygonLasso, event);
@@ -794,6 +951,17 @@ pub(crate) fn drain(app: &mut PhotocraftApp, state: &mut SelectionTools, _respon
     }
     // PLAN: assumed `magnetic_lasso_ui::store(app: &mut PhotocraftApp, tool: &MagneticLassoTool<PcEdges>)` (tools-w64).
     magnetic_lasso_ui::store(app, &state.magnetic);
+}
+
+/// Finish on the phone: the Lasso's strokes, joined in the order they were drawn, become the selection.
+pub(crate) fn finish_strokes(app: &mut PhotocraftApp) {
+    let outline = &mut app.canvas_tools.selection.phone;
+    let points: Vec<Point> = std::mem::take(&mut outline.strokes).into_iter().flatten().collect();
+    let operation = outline.operation;
+    outline.undone.clear();
+    if points.len() >= 3 {
+        run_commit(app, Tool::Lasso, SelectionShape::Polygon(points), operation);
+    }
 }
 
 fn apply(app: &mut PhotocraftApp, prompted: &mut bool, tool: Tool, event: SelectEvent) {

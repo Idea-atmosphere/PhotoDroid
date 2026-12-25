@@ -51,6 +51,7 @@ pub(crate) use host::LayerHost;
 pub use layout::layout;
 pub(crate) use layout::{hit_layer, offset_at, shows_own_layout};
 pub use options_bar::options_bar;
+pub(crate) use task_bar::{choose_family, shown_family};
 pub(crate) use options_bar::styles_at;
 #[cfg(test)]
 pub(crate) use panel::toggle_opentype;

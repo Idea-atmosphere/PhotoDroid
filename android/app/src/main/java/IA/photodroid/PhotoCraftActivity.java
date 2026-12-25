@@ -72,7 +72,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *                                           gave no descriptor)
  *            "error" SEP name SEP message   (a picked file that couldn't be copied)
  *            "done"                         (the picker session is over)
- *            "fonts"                        (Download/PhotoDroid access was granted)
+ *            "fonts"                        (Download/PhotoDroid/Fonts is to be read again)
  *            "text" SEP "" SEP committedText (Unicode text from the system keyboard)
  *            "key" SEP name SEP state,repeat (an editing key from the IME)
  *            "kbd" SEP "" SEP status         (callback name only; never typed content)
@@ -83,6 +83,7 @@ public class PhotoCraftActivity extends NativeActivity {
     private static final int REQUEST_OPEN = 0x5043;
     private static final int REQUEST_USER_TREE = 0x5044;
     private static final int REQUEST_SAVE_AS = 0x5045;
+    private static final int REQUEST_IMPORT_FONT = 0x5046;
     private static final String EXPORT_FOLDER = UserFolders.root(Environment.DIRECTORY_DOWNLOADS);
     private static final String PROJECT_FOLDER = EXPORT_FOLDER + "/Projects";
     private static final String OUTPUT_FOLDER = EXPORT_FOLDER + "/Output";
@@ -531,6 +532,17 @@ public class PhotoCraftActivity extends NativeActivity {
                     return ok(save(argument, LOG_FOLDER));
                 case "sync_fonts":
                     return ok(syncFonts(argument));
+                case "import_font":
+                    launchFontImport();
+                    return ok("");
+                case "grant_fonts":
+                    runOnUiThread(this::requestUserFolderAccess);
+                    return ok("");
+                case "font_access":
+                    return ok(hasUserFolderAccess() ? "1" : "0");
+                case "rescan_fonts":
+                    events.add("fonts");
+                    return ok("");
                 case "delete_logs":
                     return ok(deleteLogs(argument));
                 case "url":
@@ -708,6 +720,13 @@ public class PhotoCraftActivity extends NativeActivity {
             onUserTreeResult(resultCode, data);
             return;
         }
+        if (requestCode == REQUEST_IMPORT_FONT) {
+            List<Uri> fonts = pickedUris(resultCode, data);
+            if (!fonts.isEmpty()) {
+                io.execute(() -> importFonts(fonts));
+            }
+            return;
+        }
         if (requestCode == REQUEST_SAVE_AS) {
             onSaveAsResult(resultCode, data);
             return;
@@ -715,6 +734,16 @@ public class PhotoCraftActivity extends NativeActivity {
         if (requestCode != REQUEST_OPEN) {
             return;
         }
+        List<Uri> picked = pickedUris(resultCode, data);
+        io.execute(() -> {
+            for (Uri uri : picked) {
+                importPicked(uri);
+            }
+            events.add("done");
+        });
+    }
+
+    private static List<Uri> pickedUris(int resultCode, Intent data) {
         List<Uri> picked = new ArrayList<>();
         if (resultCode == RESULT_OK && data != null) {
             if (data.getClipData() != null) {
@@ -725,12 +754,95 @@ public class PhotoCraftActivity extends NativeActivity {
                 picked.add(data.getData());
             }
         }
-        io.execute(() -> {
-            for (Uri uri : picked) {
-                importPicked(uri);
+        return picked;
+    }
+
+    // ---- Importing fonts into Download/PhotoDroid/Fonts ----
+
+    @SuppressWarnings("deprecation")
+    private void launchFontImport() {
+        runOnUiThread(() -> {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            // Providers disagree about a font's MIME type, so every file is offered and the name decides.
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(intent, REQUEST_IMPORT_FONT);
+            } catch (RuntimeException e) {
+                events.add(join("error", "", "No file picker is available: " + describe(e)));
             }
-            events.add("done");
         });
+    }
+
+    /** Copy each picked font into the public Fonts folder, replacing this app's earlier copy of the name. */
+    private void importFonts(List<Uri> fonts) {
+        ContentResolver resolver = getContentResolver();
+        boolean added = false;
+        for (Uri uri : fonts) {
+            String name = displayName(resolver, uri);
+            if (!isFontName(name)) {
+                events.add(join("error", name, "Not a font file (.ttf, .otf, .ttc or .otc)."));
+                continue;
+            }
+            File staged = new File(getCacheDir(), "font-import-" + copies.incrementAndGet());
+            try {
+                try (InputStream in = resolver.openInputStream(uri)) {
+                    if (in == null) {
+                        throw new IOException("the file could not be opened");
+                    }
+                    try (OutputStream out = new FileOutputStream(staged)) {
+                        copy(in, out);
+                    }
+                }
+                String previous = findOwned(resolver, FONT_FOLDER, name);
+                save(name + SEP + "application/octet-stream" + SEP + staged.getAbsolutePath() + SEP + previous, FONT_FOLDER);
+                added = true;
+            } catch (Exception e) {
+                events.add(join("error", name, describe(e)));
+            } finally {
+                if (!staged.delete()) {
+                    staged.deleteOnExit();
+                }
+            }
+        }
+        if (added) {
+            events.add("fonts");
+        }
+    }
+
+    /**
+     * Without access to the folder, the fonts this app put there are still its own to read: they are
+     * copied into the staging directory, so an imported font works before any access is given.
+     */
+    private int copyOwnFonts(File target) throws IOException {
+        ContentResolver resolver = getContentResolver();
+        int count = 0;
+        try (Cursor cursor = resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                new String[] {MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME},
+                MediaStore.Downloads.RELATIVE_PATH + " = ?",
+                new String[] {FONT_FOLDER + "/"},
+                null
+        )) {
+            while (cursor != null && cursor.moveToNext()) {
+                String name = cursor.getString(1);
+                if (!isFontName(name)) {
+                    continue;
+                }
+                Uri row = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                try (InputStream in = resolver.openInputStream(row)) {
+                    if (in == null) {
+                        continue;
+                    }
+                    try (OutputStream out = new FileOutputStream(new File(target, stagingName(name, "font")))) {
+                        copy(in, out);
+                    }
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     /**
@@ -805,7 +917,7 @@ public class PhotoCraftActivity extends NativeActivity {
         );
         ensureMarker(
                 FONT_FOLDER,
-                "Put .ttf, .otf, .ttc and .otc font files here, then restart PhotoDroid.\n"
+                "Put .ttf, .otf, .ttc and .otc font files here, then tap Reload Fonts in PhotoDroid.\n"
         );
         ensureMarker(
                 LOG_FOLDER,
@@ -880,14 +992,7 @@ public class PhotoCraftActivity extends NativeActivity {
      * a failed provider read cannot leave a half-refreshed directory.
      */
     private synchronized String syncFonts(String argument) throws IOException {
-        String saved = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_USER_TREE, "");
-        if (saved == null || saved.isEmpty()) {
-            throw new IOException("grant access to Download/PhotoDroid to load user fonts");
-        }
-        Uri tree = Uri.parse(saved);
-        if (!isPhotoDroidTree(tree)) {
-            throw new IOException("the saved folder is not Download/PhotoDroid");
-        }
+        boolean granted = hasUserFolderAccess();
         File target = new File(argument);
         File parent = target.getParentFile();
         if (parent == null) {
@@ -899,8 +1004,14 @@ public class PhotoCraftActivity extends NativeActivity {
             throw new IOException("could not create the font staging directory");
         }
         try {
-            String fonts = findChildDirectory(tree, DocumentsContract.getTreeDocumentId(tree), "Fonts");
-            int count = fonts == null ? 0 : copyFontChildren(tree, fonts, next, 0);
+            int count;
+            if (granted) {
+                Uri tree = Uri.parse(getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_USER_TREE, ""));
+                String fonts = findChildDirectory(tree, DocumentsContract.getTreeDocumentId(tree), "Fonts");
+                count = fonts == null ? 0 : copyFontChildren(tree, fonts, next, 0);
+            } else {
+                count = copyOwnFonts(next);
+            }
             deleteTree(target);
             if (!next.renameTo(target)) {
                 throw new IOException("could not finish the font staging directory");

@@ -744,6 +744,10 @@ pub(crate) fn backdrop_finger(app: &PhotocraftApp, ctx: &egui::Context) -> bool 
     }
     let room = crate::phone::body_rect(ctx);
     let down = ctx.input(|i| i.pointer.primary_down().then(|| i.pointer.press_origin()).flatten());
+    // A finger on a popup, a dialog or a floating bar over the picture's room is theirs: the view does not move.
+    if !app.framework.dialogs.stack().is_empty() || down.is_some_and(|at| ctx.layer_id_at(at).is_some_and(|layer| layer != app.last_canvas_layer)) {
+        return false;
+    }
     down.is_some_and(|at| room.is_some_and(|room| room.contains(at)) && !picture_rect(app).is_some_and(|pic| pic.contains(at)))
 }
 

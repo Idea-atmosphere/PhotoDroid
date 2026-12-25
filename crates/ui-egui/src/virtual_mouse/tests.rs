@@ -435,17 +435,26 @@ fn the_loupe_keeps_the_last_canvas_touch_after_lift_with_the_pointer_off() {
     let mut vm = VirtualMouse::default();
     vm.toggle_magnifier(canvas());
     let p = pos2(150.0, 500.0);
-    let input = egui::RawInput { screen_rect: Some(canvas()), events: vec![
-        touch(1, TouchPhase::Start, p), Event::PointerMoved(p),
-        Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
-    ], ..Default::default() };
+    let input = egui::RawInput {
+        screen_rect: Some(canvas()),
+        events: vec![
+            touch(1, TouchPhase::Start, p),
+            Event::PointerMoved(p),
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE },
+        ],
+        ..Default::default()
+    };
     let mut output = ctx.run_ui(input, |ui| assert_eq!(vm.active_loupe_point(ui.ctx(), canvas()), Some(p)));
     output.textures_delta.clear();
-    let input = egui::RawInput { screen_rect: Some(canvas()), events: vec![
-        touch(1, TouchPhase::End, p),
-        Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
-        Event::PointerGone,
-    ], ..Default::default() };
+    let input = egui::RawInput {
+        screen_rect: Some(canvas()),
+        events: vec![
+            touch(1, TouchPhase::End, p),
+            Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
+            Event::PointerGone,
+        ],
+        ..Default::default()
+    };
     let mut output = ctx.run_ui(input, |ui| assert_eq!(vm.active_loupe_point(ui.ctx(), canvas()), Some(p)));
     output.textures_delta.clear();
     vm.toggle_magnifier(canvas());
@@ -633,27 +642,17 @@ fn loupe_replays_live_tool_shapes_with_clipping_and_discards_old_frames() {
     });
     let loupe = loupe_rect(canvas(), canvas().top(), point);
     let expected = [loupe.center() + vec2(-25.0, -12.5), loupe.center() + vec2(25.0, 12.5)];
-    let replayed = output.shapes.iter().find_map(|item| match &item.shape {
-        egui::Shape::LineSegment { points, stroke } if stroke.color == Color32::RED && stroke.width > 2.0 => Some((points, item.clip_rect)),
-        _ => None,
-    }).expect("lasso line is redrawn inside the loupe");
+    let replayed = output
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            egui::Shape::LineSegment { points, stroke } if stroke.color == Color32::RED && stroke.width > 2.0 => Some((points, item.clip_rect)),
+            _ => None,
+        })
+        .expect("lasso line is redrawn inside the loupe");
     assert_eq!(*replayed.0, expected);
     assert_eq!(replayed.1, loupe, "replayed canvas must not draw outside the loupe");
     output.textures_delta.clear();
-}
-
-#[test]
-fn gpu_loupe_tracks_the_pointer_through_a_rotated_view() {
-    let params = crate::gpu_canvas::ViewParams {
-        doc: 1, doc_size: [100, 100], zoom: 2.0, center: [30.0, 40.0], rotation: std::f32::consts::FRAC_PI_2,
-        view_key: 7, display: 0, output: 0, hdr: None,
-    };
-    let canvas = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 400.0));
-    let lens = loupe_gpu_params(params, canvas, canvas.center() + vec2(20.0, 40.0));
-    assert!((lens.center[0] - 50.0).abs() < 0.001);
-    assert!((lens.center[1] - 30.0).abs() < 0.001);
-    assert_eq!(lens.zoom, params.zoom * MAGNIFY);
-    assert_ne!(lens.view_key, params.view_key);
 }
 
 #[test]
@@ -673,9 +672,11 @@ fn loupe_overlay_uses_the_current_canvas_pass() {
         finish_loupe_capture(&ctx, &painter, capture);
         vm.overlay(&ctx);
     });
-    assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+    assert!(
+        output.shapes.iter().any(|item| matches!(&item.shape,
         egui::Shape::LineSegment { stroke, .. } if stroke.color == Color32::RED && stroke.width == MAGNIFY)),
-        "overlay must display the new canvas shapes in the same pass");
+        "overlay must display the new canvas shapes in the same pass"
+    );
     output.textures_delta.clear();
 }
 
@@ -696,16 +697,17 @@ fn the_loupe_draws_the_new_canvas_pass_after_the_finger_lifts() {
         finish_loupe_capture(&ctx, &painter, capture);
         vm.overlay(&ctx);
     });
-    assert!(output.shapes.iter().any(|item| matches!(&item.shape,
+    assert!(
+        output.shapes.iter().any(|item| matches!(&item.shape,
         egui::Shape::LineSegment { stroke, .. } if stroke.color == Color32::RED && stroke.width == MAGNIFY)),
-        "the last location still renders the fresh, magnified canvas pass");
+        "the last location still renders the fresh, magnified canvas pass"
+    );
     output.textures_delta.clear();
 }
 
 #[test]
 fn loupe_draws_the_sampled_colour_and_opposite_halo() {
-    for (pixel, foreground, halo) in [([0.0, 0.0, 0.0, 1.0], Color32::WHITE, Color32::BLACK),
-                                      ([1.0, 1.0, 1.0, 1.0], Color32::BLACK, Color32::WHITE)] {
+    for (pixel, foreground, halo) in [([0.0, 0.0, 0.0, 1.0], Color32::WHITE, Color32::BLACK), ([1.0, 1.0, 1.0, 1.0], Color32::BLACK, Color32::WHITE)] {
         let ctx = egui::Context::default();
         let point = canvas().center();
         let input = egui::RawInput { screen_rect: Some(canvas()), ..Default::default() };
@@ -718,11 +720,41 @@ fn loupe_draws_the_sampled_colour_and_opposite_halo() {
             draw_loupe_frame(&ctx, &frame);
         });
         let loupe = loupe_rect(canvas(), canvas().top(), point);
-        let strokes: Vec<_> = output.shapes.iter().filter_map(|item| match &item.shape {
-            egui::Shape::Circle(c) if c.center == loupe.center() && c.radius == 5.0 => Some((c.stroke.width, c.stroke.color)),
-            _ => None,
-        }).collect();
+        let strokes: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|item| match &item.shape {
+                egui::Shape::Circle(c) if c.center == loupe.center() && c.radius == 5.0 => Some((c.stroke.width, c.stroke.color)),
+                _ => None,
+            })
+            .collect();
         assert_eq!(strokes, vec![(4.0, halo), (2.0, foreground)]);
         output.textures_delta.clear();
     }
+}
+
+
+#[test]
+fn the_loupe_draws_its_own_picture_under_the_tools_lines() {
+    let ctx = egui::Context::default();
+    let point = canvas().center();
+    let picture = egui::TextureId::User(7);
+    let mut output = ctx.run_ui(egui::RawInput { screen_rect: Some(canvas()), ..Default::default() }, |ui| {
+        let painter = ui.painter().clone();
+        let capture = begin_loupe_capture(&ctx, &painter, Some(point));
+        // A backdrop that covers the whole sample, then a tool's line.
+        painter.rect_filled(canvas(), 0.0, Color32::RED);
+        painter.line_segment([point - vec2(10.0, 5.0), point + vec2(10.0, 5.0)], Stroke::new(1.0, Color32::GREEN));
+        finish_loupe_capture(&ctx, &painter, capture);
+        set_loupe_picture(&ctx, Some(picture));
+        let frame = ctx.data(|d| d.get_temp::<std::sync::Arc<LoupeFrame>>(loupe_frame_id())).expect("fresh frame");
+        draw_loupe_frame(&ctx, &frame);
+    });
+    output.textures_delta.clear();
+    let loupe = loupe_rect(canvas(), canvas().top(), point);
+    let inside: Vec<&egui::Shape> = output.shapes.iter().filter(|item| item.clip_rect.intersect(loupe) == item.clip_rect).map(|item| &item.shape).collect();
+    let image = output.shapes.iter().position(|item| item.shape.texture_id() == picture);
+    let line = output.shapes.iter().position(|item| item.clip_rect.intersect(loupe) == item.clip_rect && matches!(item.shape, egui::Shape::LineSegment { .. }));
+    assert!(image.expect("the picture is drawn") < line.expect("the tool's line is drawn"));
+    assert!(!inside.iter().any(|s| matches!(s, egui::Shape::Rect(r) if r.fill == Color32::RED)), "the canvas's backdrop must not cover the picture");
 }

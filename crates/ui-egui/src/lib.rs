@@ -57,10 +57,13 @@ pub mod menus;
 mod modifier_keys;
 pub mod phone;
 mod phone_scroll;
+pub mod phone_extra;
+pub mod phone_windows;
 mod avatar;
 mod strip_scroll;
 pub mod virtual_input;
 pub mod virtual_mouse;
+mod pointer_trail;
 mod donate_button;
 pub mod monitor_status;
 pub mod notices;
@@ -666,6 +669,10 @@ pub struct PhotocraftApp {
     pub(crate) smart_filter_picks: crate::smart_ui::FilterPicks,
     /// Select › Find Layers: the Layers panel's Name filter takes the focus in its next pass.
     pub(crate) find_layers_focus: bool,
+    /// The layer whose picture the last tap in the phone's Layers drawer landed on. While it is set that row does not
+    /// rename in place, so the second tap of a double tap on a layer's picture opens it for editing instead
+    /// (`panels::layers_events`).
+    pub(crate) phone_thumb_tap: Option<photocraft_doc::LayerId>,
     /// Layer hovered on the canvas, highlighted in the Layers panel.
     pub(crate) canvas_hover_layer: Option<photocraft_doc::LayerId>,
     pub(crate) clone_preview: Option<crate::canvas::ClonePreviewCache>,

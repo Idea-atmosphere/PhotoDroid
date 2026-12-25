@@ -1372,15 +1372,28 @@ pub fn quick_export_png(app: &mut PhotocraftApp) -> Result<Value, String> {
         // Same Folder writes beside the document's file without asking, except when that would
         // replace the file itself (a document opened from photo.png): then the save dialog asks,
         // so replacing it is the user's choice (#6599).
-        if same && saved && !photocraft_engine::web_cmds::quick_export_target_is_own_file(&app.session) {
+        // A target with no folder (a document the phone's picker opened) can't be written beside.
+        let beside = photocraft_engine::web_cmds::quick_export_target(&app.session).is_some_and(|target| has_folder(&target));
+        if same && saved && beside && !photocraft_engine::web_cmds::quick_export_target_is_own_file(&app.session) {
             return quick_export(app, json!({}));
         }
         let st = app.session.active().ok_or("no document")?;
         let stem = st.doc.name.rsplit_once('.').map_or(st.doc.name.as_str(), |(a, _)| a);
         let (suggested, doc) = (format!("{stem}.{fmt}"), st.doc.id);
+        let quality = prefs.jpeg_quality;
         return app.pick_export(&suggested, move |app, path| {
             app.refocus(doc)?;
-            quick_export(app, json!({"path": path}))
+            if has_folder(&path) {
+                return quick_export(app, json!({"path": path}));
+            }
+            // Android's picker answers a file name alone, and the place behind it is one only the app's writer
+            // reaches: export through that writer, as Export As does.
+            let format = std::path::Path::new(&path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_else(|| "png".into());
+            let mut f = Map::new();
+            f.insert("format".into(), json!(if format == "jpeg" { "jpg".into() } else { format }));
+            f.insert("transparency".into(), json!(true));
+            f.insert("quality".into(), json!(quality.clamp(1, 100)));
+            export_to(app, &f, &path)
         });
     }
     let mut f = Map::new();
@@ -1388,6 +1401,11 @@ pub fn quick_export_png(app: &mut PhotocraftApp) -> Result<Value, String> {
     f.insert("transparency".into(), json!(true));
     f.insert("scale".into(), json!(100));
     pick_and_export(app, f)
+}
+
+/// Whether `path` names a folder as well as a file.
+fn has_folder(path: &str) -> bool {
+    std::path::Path::new(path).parent().is_some_and(|folder| !folder.as_os_str().is_empty())
 }
 
 /// Runs Quick Export with `p` (an explicit `path`, or none for the document's folder).

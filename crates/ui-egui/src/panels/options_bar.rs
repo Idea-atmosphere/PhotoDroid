@@ -109,8 +109,19 @@ pub fn options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 /// no bar line judges the members, and what clips them is the view's own edge. The row's scroll is unchanged: the same
 /// sideways wheels a finger's swipe folds into move it.
 pub fn phone_options_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-    options_bar_in(app, ui, true);
+    // The bar draws a scroll thumb along its bottom edge once a finger has been on it, and the thumb stays above the
+    // tool strip as one more thing to grab. A phone's row is swiped by the finger itself, so the edge is clipped away.
+    let clip = ui.clip_rect();
+    let mut edge = clip;
+    edge.max.y = edge.max.y.min(ui.max_rect().bottom() - PHONE_SCROLL_THUMB);
+    ui.set_clip_rect(edge);
+    // Small controls, so a tool's whole row stands inside the low bar.
+    with_env(ui, |set| set.size = Some(craft::theme::ControlSize::Sm), |ui| options_bar_in(app, ui, true));
+    ui.set_clip_rect(clip);
 }
+
+/// The thickness of the framework's overlay scroll bar (`size.handle.sm`).
+const PHONE_SCROLL_THUMB: f32 = 6.0;
 
 fn options_bar_in(app: &mut PhotocraftApp, ui: &mut egui::Ui, phone: bool) {
     let tool = app.ui.tool;

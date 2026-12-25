@@ -222,6 +222,20 @@ fn editor(app: &mut PhotocraftApp, ui: &mut egui::Ui, view: &craft::behavior::Ca
         }
         editor.show_at(ui, rect)
     };
+    // On a phone a tap on a bar or the floating task bar took the keys from the editor while its edit stayed open,
+    // and the letters typed next ran tool shortcuts ("g" picked the Gradient tool). With no other field, popup or
+    // dialog to hold them, they go back to the editor.
+    if crate::phone::active(app, ui.ctx())
+        && app.ui.phone.sheet == crate::phone::Sheet::Closed
+        && app.framework.dialogs.stack().is_empty()
+        && crate::phone::popup_over(ui.ctx()).is_none()
+        && !egui::Popup::is_any_open(ui.ctx())
+        && !ui.input(|i| i.pointer.any_down())
+        && !craft::ui::runtime::windows::WindowHost::of(ui.ctx()).typing()
+    {
+        super::editing::focus_editor(ui.ctx());
+        ui.ctx().request_repaint();
+    }
     super::editing::take_editor_focus(ui.ctx());
     if let Some(ed) = app.ui.text_edit.as_mut() {
         (ed.anchor, ed.caret) = (selection.anchor, selection.caret);

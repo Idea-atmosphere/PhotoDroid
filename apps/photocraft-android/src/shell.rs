@@ -53,7 +53,7 @@ pub fn run(app: AndroidApp) {
         Box::new(move |cc| {
             let link = Link::new(cc.egui_ctx.clone());
             let font_dir = dirs.fonts();
-            warm_user_fonts(font_dir.clone(), cc.egui_ctx.clone());
+            warm_user_fonts(font_dir.clone(), cc.egui_ctx.clone(), None);
             let font_ctx = cc.egui_ctx.clone();
             let svc = services::services(&dirs, &link);
             // No window decorations on Android: the activity owns the window and the app's own top bar is the only
@@ -155,37 +155,83 @@ pub fn run(app: AndroidApp) {
 /// Registers the user's Fonts directory without stalling startup. `warm_fonts` may still be
 /// scanning the operating system's fonts; taking the shared engine waits for that worker, then
 /// adds this directory and wakes the UI so its generation-keyed family list is rebuilt.
-fn warm_user_fonts(dir: PathBuf, ctx: egui::Context) {
-    let worker_dir = dir.clone();
+/// `announce` is the link the result is told on, for a reload the user asked for.
+fn warm_user_fonts(dir: PathBuf, ctx: egui::Context, announce: Option<Link>) {
     let worker = std::thread::Builder::new().name("photocraft-user-fonts".into()).spawn(move || {
-        let staged = worker_dir.to_string_lossy().into_owned();
+        let staged = dir.to_string_lossy().into_owned();
         let synced = platform::call("sync_fonts", &staged).and_then(|reply| protocol::parse_reply(&reply));
-        if let Err(e) = synced {
-            log::warn!("PhotoCraft could not read Download/PhotoDroid/Fonts: {e}");
-            return;
-        }
+        let copied = match synced {
+            Ok(count) => count,
+            Err(e) => {
+                log::warn!("PhotoCraft could not read Download/PhotoDroid/Fonts: {e}");
+                let why = e.clone();
+                diag::note(move || format!("fonts: Download/PhotoDroid/Fonts could not be read: {why}"));
+                if let Some(link) = &announce {
+                    link.notify(true, format!("Download/PhotoDroid/Fonts could not be read: {e}"));
+                }
+                return;
+            }
+        };
+        let mut files = Vec::new();
+        font_files(&dir, 0, &mut files);
         let engine = photocraft_text::shared();
         let mut engine = engine.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Every font file in the staged folder, under the family its own name table gives it: the folder is the
-        // activity's copy of Download/PhotoDroid/Fonts, so what the user dropped there is what the Text tool offers.
-        let mut count = 0;
-        if let Ok(entries) = std::fs::read_dir(&worker_dir) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if !path.is_file() {
+        // What an earlier read registered is not registered a second time: a name and its size tell them apart.
+        static LOADED: std::sync::Mutex<Vec<(PathBuf, usize)>> = std::sync::Mutex::new(Vec::new());
+        let mut loaded = LOADED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut families: Vec<String> = Vec::new();
+        for path in &files {
+            let shown = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let bytes = match std::fs::read(path) {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    diag::note(move || format!("fonts: {shown} could not be read: {e}"));
                     continue;
                 }
-                if let Ok(bytes) = std::fs::read(&path) {
-                    count += engine.fonts.register_font_data(bytes).len();
-                }
+            };
+            let key = (path.clone(), bytes.len());
+            if loaded.contains(&key) {
+                continue;
+            }
+            let size = bytes.len();
+            let names = engine.fonts.register_font_data(bytes);
+            let listed = names.join(", ");
+            diag::note(move || format!("fonts: {shown} ({size} bytes) registered as [{listed}]"));
+            if !names.is_empty() {
+                loaded.push(key);
+                families.extend(names);
             }
         }
+        drop(loaded);
         drop(engine);
-        log::info!("PhotoCraft loaded {count} font candidate(s) from Download/PhotoDroid/Fonts");
+        let found = files.len();
+        let added = families.len();
+        diag::note(move || format!("fonts: {copied} copied from Download/PhotoDroid/Fonts, {found} staged, {added} new families"));
+        if let Some(link) = &announce {
+            let text = if families.is_empty() {
+                format!("Download/PhotoDroid/Fonts: {found} font file(s), nothing new.")
+            } else {
+                format!("Fonts loaded: {}", families.join(", "))
+            };
+            link.notify(false, text);
+        }
         ctx.request_repaint();
     });
     if let Err(e) = worker {
         log::warn!("PhotoCraft could not start the user font scan for Download/PhotoDroid/Fonts: {e}");
+    }
+}
+
+/// Every file under `dir`: the folders a user made inside Fonts are read too.
+fn font_files(dir: &std::path::Path, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() && depth < 16 {
+            font_files(&path, depth + 1, out);
+        } else if path.is_file() {
+            out.push(path);
+        }
     }
 }
 
@@ -268,7 +314,7 @@ impl AndroidShell {
                 Some(protocol::Event::Done) => self.link.set_picking(false),
                 Some(protocol::Event::SaveAs { name, uri }) => self.link.resolve_save_as(name, uri),
                 Some(protocol::Event::FontsChanged) => {
-                    warm_user_fonts(self.font_dir.clone(), self.font_ctx.clone());
+                    warm_user_fonts(self.font_dir.clone(), self.font_ctx.clone(), Some(self.link.clone()));
                 }
                 Some(protocol::Event::Text(text)) => raw_input.events.push(egui::Event::Text(text)),
                 Some(protocol::Event::Key { name, pressed, repeat }) => {

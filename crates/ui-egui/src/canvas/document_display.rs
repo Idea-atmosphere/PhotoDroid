@@ -506,7 +506,9 @@ pub(crate) fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, view: &mut View, 
     // The host also echoes the canvas's view (for example when rulers inset its rect). Only an actual tool
     // edit takes precedence over the scroll bars or compass.
     let tool_view = response.view.filter(|next| Some(*next) != canvas_output.view);
-    if let Some(next) = tool_view.or(turned).or(canvas_output.view) {
+    // On a phone, a scroll over something that covers the picture leaves the picture where it is.
+    let held = queued.is_empty() && crate::phone::holds_view(app, ctx);
+    if let Some(next) = tool_view.or(turned).or(canvas_output.view).filter(|_| !held) {
         view.set_from(&next, ppp);
     }
     Shown { output: canvas_output, response, guides, overlay_context }

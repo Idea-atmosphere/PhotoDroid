@@ -1,4 +1,4 @@
-use craft::font_manager::picker::{FontFilters, FontPickerSettings, FontPreviewSize, FontScript};
+use craft::font_manager::picker::{FontFilters, FontPicker, FontPickerSettings, FontPreviewSize, FontScript};
 use craft::text::ui::character::FontPickerSource;
 use craft::ui::contract::Bind;
 use photocraft_engine::prefs::FontPreview;
@@ -184,6 +184,24 @@ pub(crate) fn font_state(app: &PhotocraftApp) -> FontSourceState {
 }
 
 impl FontSourceState {
+    /// The options bar's own family field over this state, for a surface the host draws itself (the phone's font
+    /// sheet).
+    pub(crate) fn picker<'a>(&'a mut self, family: Bind<'a, String>) -> FontPicker<'a> {
+        let words = tl!("Font");
+        // A phone is narrower than the desktop: the filter column beside the list puts its right edge off the
+        // screen, so the sheet's field has the search, the preview banner, the stars and each family's sample,
+        // without the filters (§6.33).
+        self.settings.preview = FontPreviewSize::Small;
+        self.before.preview = FontPreviewSize::Small;
+        let mut picker = FontPicker::new(words, family, photocraft_text::fonts::catalog())
+            .settings(Bind::bound(&mut self.settings))
+            .served(&self.served);
+        if let Some(text) = self.preview_text.as_deref() {
+            picker = picker.preview_text(text);
+        }
+        picker
+    }
+
     /// The picker's source over this state.
     pub(crate) fn source(&mut self) -> FontPickerSource<'_> {
         let catalog = photocraft_text::fonts::catalog();

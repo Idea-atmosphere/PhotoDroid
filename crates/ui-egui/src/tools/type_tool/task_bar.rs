@@ -16,7 +16,7 @@
 use craft::behavior::IconId;
 use craft::behavior::kurbo::Point;
 use craft::theme::Srgba;
-use craft::ui::buttons::{IconButton, ToggleButton};
+use craft::ui::buttons::{Button, IconButton, ToggleButton};
 use craft::ui::canvas_controls::{TaskBar, TaskBarCx};
 use craft::ui::choice::Swatch;
 use craft::ui::contract::{Bind, Entry, Props as _, Show as _};
@@ -106,6 +106,27 @@ pub fn show(app: &mut PhotocraftApp, ui: &mut egui::Ui, area: egui::Rect) -> boo
     true
 }
 
+/// The family the Type controls show: the selection's, else the tool's.
+pub(crate) fn shown_family(app: &PhotocraftApp) -> Option<String> {
+    super::options_bar::styles_at(app).map(|(c, _)| c.font_family)
+}
+
+/// Picks `family` for the tool and the selection, moving to a style the family has.
+pub(crate) fn choose_family(app: &mut PhotocraftApp, family: &str) {
+    use super::defaults::apply;
+    use super::fonts::{selected_style, styles};
+    let style = super::options_bar::styles_at(app).map_or_else(|| app.ui.tool_options.type_style.clone(), |(c, _)| selected_style(&c));
+    app.ui.tool_options.type_font = family.to_owned();
+    let available = styles(family);
+    if available.contains(&style) {
+        apply(app, json!({"font": family}), None);
+    } else {
+        let style = available.first().cloned().unwrap_or_else(|| "Regular".into());
+        app.ui.tool_options.type_style = style.clone();
+        apply(app, json!({"font": family, "fontStyle": style}), None);
+    }
+}
+
 fn label(text: &str) -> Label {
     Label::from(text.to_string())
 }
@@ -125,31 +146,30 @@ fn type_unit(app: &PhotocraftApp) -> (f32, &'static str) {
 /// font family, size, colour, three alignments, warp text, ⋯ menu.
 fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>) {
     use super::defaults::{apply, shown_scale};
-    use super::fonts::{families, selected_style, styles};
+    use super::fonts::families;
     use super::options_bar::styles_at;
 
     // Current styles — font, size, colour.
     let char_style = styles_at(app).map(|(c, _)| c);
-    let shown = char_style.as_ref().map(|c| (c.font_family.clone(), selected_style(c), c.size_pt * shown_scale(app), c.color));
+    let shown = char_style.as_ref().map(|c| (c.font_family.clone(), c.size_pt * shown_scale(app), c.color));
     let o = app.ui.tool_options.clone();
-    let (mut fam, mut style, size) = match &shown {
-        Some((f, s, z, _)) => (f.clone(), if s.is_empty() { "Regular".into() } else { s.clone() }, *z),
-        None => (o.type_font.clone(), o.type_style.clone(), o.type_size),
+    let (mut fam, size) = match &shown {
+        Some((f, z, _)) => (f.clone(), *z),
+        None => (o.type_font.clone(), o.type_size),
     };
 
-    // 1. Font family dropdown
-    let font_families = families();
-    let entries: Vec<Entry<String>> = font_families.iter().map(|f| Entry::new(f.clone(), f.clone())).collect();
-    let pick = Select::new(label(tl!("Font")), Bind::bound(&mut fam), &entries).show(ui);
-    if pick.events.committed().is_some() {
-        app.ui.tool_options.type_font = fam.clone();
-        let st = styles(&fam);
-        if !st.contains(&style) {
-            style = st.first().cloned().unwrap_or_else(|| "Regular".into());
-            app.ui.tool_options.type_style = style.clone();
-            apply(app, json!({"font": fam, "fontStyle": style}), None);
-        } else {
-            apply(app, json!({"font": fam}), None);
+    // 1. Font family dropdown; a phone opens its large font sheet instead of the small popup.
+    if crate::phone::active(app, ui.ctx()) {
+        if Button::new(label(&fam)).show(ui).clicked() {
+            let ctx = ui.ctx().clone();
+            crate::phone_extra::open_fonts(app, &ctx);
+        }
+    } else {
+        let font_families = families();
+        let entries: Vec<Entry<String>> = font_families.iter().map(|f| Entry::new(f.clone(), f.clone())).collect();
+        let pick = Select::new(label(tl!("Font")), Bind::bound(&mut fam), &entries).show(ui);
+        if pick.events.committed().is_some() {
+            choose_family(app, &fam);
         }
     }
 
@@ -171,7 +191,7 @@ fn contents(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut TaskBarCx<'_>) 
     // 3. Text colour swatch
     let c = shown
         .as_ref()
-        .map(|s| s.3)
+        .map(|s| s.2)
         .map(|c| {
             let v = c.to_rgb();
             [v[0], v[1], v[2], 1.0]

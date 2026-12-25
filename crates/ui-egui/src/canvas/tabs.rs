@@ -51,13 +51,16 @@ pub(super) fn strip(app: &mut PhotocraftApp, ui: &mut egui::Ui, cx: &mut BodyCx<
 /// The tab strip: a tab per docked document, in document order, then one per file still opening. The tab of the
 /// document the main canvas shows is selected, or the opening file whose progress is shown.
 pub(super) fn tabs(app: &PhotocraftApp, ui: &mut egui::Ui) -> DocumentTabsOutput<DocTab> {
+    // A phone's strip is narrow: its tabs carry the name alone, so that several of them stand side by side.
+    let phone = crate::phone::active(app, ui.ctx());
     let docs = app.session.documents();
     let mut tabs: Vec<DocumentTab<DocTab>> = docked_document_indices(app)
         .into_iter()
         .filter_map(|i| {
             let st = docs.get(i)?;
             let zoom = app.ui.views.get(i).map_or(100.0, |v| v.zoom * 100.0);
-            Some(DocumentTab::new(DocTab::Doc(st.doc.id), tab_title_at(app, i, zoom)).modified(st.is_dirty()))
+            let title = if phone { st.doc.name.clone() } else { tab_title_at(app, i, zoom) };
+            Some(DocumentTab::new(DocTab::Doc(st.doc.id), title).modified(st.is_dirty()))
         })
         .collect();
     tabs.extend(
@@ -66,8 +69,10 @@ pub(super) fn tabs(app: &PhotocraftApp, ui: &mut egui::Ui) -> DocumentTabsOutput
             .map(|(job, name, fraction)| DocumentTab::new(DocTab::Opening(job), name).progress(fraction).close_label(tl!("Cancel opening"))),
     );
     let selected = app.jobs.focus.map(DocTab::Opening).or_else(|| main_canvas_document(app).and_then(|i| docs.get(i)).map(|st| DocTab::Doc(st.doc.id)));
+    // A phone has no room for floating windows, and a swipe along its strip must not tear a document off.
+    let windows = !phone;
     let mut strip =
-        DocumentTabs::new(tl!("Documents"), &tabs).reorderable(true).tear_off(true).large(app.session.prefs().workspace.large_tabs).takes_files(true);
+        DocumentTabs::new(tl!("Documents"), &tabs).reorderable(windows).tear_off(windows).large(app.session.prefs().workspace.large_tabs).takes_files(true);
     if let Some(tab) = selected {
         strip = strip.selected(tab);
     }

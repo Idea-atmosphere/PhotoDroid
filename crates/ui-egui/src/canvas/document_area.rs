@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use craft::behavior::PressPhase;
 use craft::behavior::dock::Arrangement;
 use craft::ui::bars::{Bar, BarKind};
-use craft::ui::canvas::{SplitAt, SplitViews};
+use craft::ui::canvas::{SplitAt, SplitViews, ToolHost};
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _};
 use craft::ui::display::{Elide, Text};
 use craft::ui::docking::Arranged;
@@ -16,6 +16,7 @@ use craft::ui::tabs::{Tab, TabPartEvent};
 use egui::Rect;
 
 use super::document_display::CanvasHost;
+use super::loupe_picture;
 use super::start_screen::start_screen;
 use super::tabs::{self, document_index, main_canvas_document};
 use super::textures::retain_gpu_documents;
@@ -205,12 +206,10 @@ fn documents(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // band of a tab's height at the top of the area, where the strip would be.
     let area = ui.max_rect();
     app.dock_drop_rect = Some(Rect::from_min_size(area.min, egui::vec2(area.width(), DOCK_BAND.min(area.height()))));
-    // Files opening in the background (#210) have tabs before they have documents. The phone shows no tab strip at
-    // all (§6.22): its own document row switches documents, and the desktop's strip over a phone's canvas is the
-    // chrome the phone does not keep.
+    // Files opening in the background (#210) have tabs before they have documents. The phone shows the strip too
+    // (§6.27): the open documents stand at the top of the picture.
     let opening = !app.jobs.opens.is_empty();
-    let has_tabs =
-        !crate::phone::active(app, ui.ctx()) && (opening || app.ui.document_windows.docked.iter().any(|group| !group.documents.is_empty()));
+    let has_tabs = opening || app.ui.document_windows.docked.iter().any(|group| !group.documents.is_empty());
     // The tabs region and the document run one after the other inside `show`, each with the app to itself.
     let out = {
         let shared = RefCell::new(&mut *app);
@@ -268,6 +267,15 @@ fn document(app: &mut PhotocraftApp, ui: &mut egui::Ui, rect: Rect) {
     // output reports the press, the app activates (as `SplitViews` reports `activated`).
     let (_, output) = canvas_view(app, ui, CanvasHost::main(idx), rect, view, primary);
     crate::virtual_mouse::finish_loupe_capture(ui.ctx(), ui.painter(), loupe);
+    match loupe {
+        Some((_, point)) => {
+            if let Some(space) = ToolHost::shown_space(ui.ctx(), CanvasHost::main(idx).canvas_id()) {
+                let sample = Rect::from_center_size(point, egui::Vec2::splat(crate::virtual_mouse::LOUPE / crate::virtual_mouse::MAGNIFY));
+                loupe_picture::update(app, ui.ctx(), idx, space.view, sample);
+            }
+        }
+        None => loupe_picture::clear(ui.ctx()),
+    }
     if idx != active && matches!(output.press.phase, PressPhase::Down { .. }) {
         app.session.set_active(idx);
     }

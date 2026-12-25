@@ -101,6 +101,15 @@ struct LayersFacts<'a> {
     missing: craft::ui::contract::Revision,
     foreign_drag: bool,
     picked: Option<crate::smart_ui::FilterDrag>,
+    /// The layer whose picture the last tap in the phone's drawer landed on.
+    #[memo_props(hash = "a plain model id")]
+    thumb_tap: Option<LayerId>,
+}
+
+/// The layer whose picture the last tap in the phone's Layers drawer landed on, while the phone layout is on: off it
+/// every row renames in place.
+pub(crate) fn thumb_tap(app: &PhotocraftApp) -> Option<LayerId> {
+    app.phone_thumb_tap.filter(|_| crate::phone::active(app, app.ctx()))
 }
 
 /// The id the Layers panel's model is derived under.
@@ -133,6 +142,7 @@ pub(crate) fn model(
         missing: app.session.missing_links_revision(),
         foreign_drag,
         picked,
+        thumb_tap: thumb_tap(app),
     };
     craft::ui::runtime::derived::derived(app.ctx(), model_id(), &facts, || Some(Tracked::new(PhotoLayers::new(app, st, filter, foreign_drag, picked))))
 }
@@ -200,6 +210,8 @@ pub(crate) struct PhotoLayers {
     foreign_drag: bool,
     /// The Smart Filter row selected on its own, as stored ([`crate::smart_ui::selected`]).
     picked: Option<crate::smart_ui::FilterDrag>,
+    /// The layer whose picture the last tap in the phone's drawer landed on; that row does not rename in place.
+    thumb_tap: Option<LayerId>,
 }
 
 impl PhotoLayers {
@@ -234,6 +246,7 @@ impl PhotoLayers {
             missing,
             foreign_drag,
             picked,
+            thumb_tap: thumb_tap(app),
         }
     }
 
@@ -355,7 +368,10 @@ impl LayerTree for PhotoLayers {
         locks.all = l.locks.all;
         info.locks = locks;
         info.background = doc.is_background(l.id);
-        info.renamable = !info.background;
+        // Every name renames in place, on the phone too — but not the row whose picture the finger last tapped there:
+        // the second tap of that double tap is the layer's own gesture (it opens the text or the smart object), and a
+        // rename field taking the first double tap is what made it need four taps (§6.35).
+        info.renamable = !info.background && self.thumb_tap != Some(l.id);
         info.clipped = l.clipped;
         info.linked = l.link_group.is_some();
         info.blend_key = l.blend.key().to_string();

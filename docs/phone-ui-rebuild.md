@@ -895,3 +895,199 @@ What the rebuild taught the code:
   `any_pressed()` or any touch's move without asking *whose* will move or close under a resting thumb.
 - A dialog's fit says where its size comes from; `OverlayFit::Resizable` is the one that holds what the user left, and
   `first_place` says where a sheet comes up. The margin rule of §6.18 survives as the opening size, not as the fit.
+
+## 6.24 — 2026-12-22 — One panel at a time in the dock sheet
+
+The dock sheet stacked every panel of a group in one `Stack::fill()`, which split the height between them: four or five
+desktop panels in a phone's sheet left lists with no height, footers over fields and rows cut through. §6.23's fix
+(draw only in the real run, stand the measuring run on the last real height) stopped the double claim, but the height
+it kept was one id shared by all eight groups.
+
+- **One panel is shown**, picked from a second row of 44 pt tabs under the group's tabs. `PhoneLayout::sub_panels`
+  keeps each group's pick. Sideways, the group tabs take two columns and the panel tabs a third, so the panel has the
+  sheet's whole height. No height is cached between passes.
+- **The panel's controls are small** (`ControlSize::Sm`, `app/sizes_phone.json`, and `sizes_phone_narrow.json` under
+  390 pt); the phone's own chrome stays at 44 pt.
+- **Words too long for a phone are cut down** in the sheet alone (`sheet_words`): a preset footer's count is its number,
+  and the Layer Comps' switch columns, which have icons, take no headings.
+- **Brush Settings is stacked** on a phone: the section in a select, its controls over the whole width, then the other
+  switches, the stroke and the buttons. The framework's panel puts the section list beside the controls, and has no
+  stacked form.
+- The tests open every panel on three screens with a document that has layers and history, and fail on a box cut off,
+  crushed or over another, or a list without its rows. The earlier tests passed while the sheet was unusable.
+
+## 6.25 — 2026-12-22 — A drawer for the panels, and a tool strip that says what it holds
+
+From a hands-on run of §6.24's build.
+
+- **The panels sheet is a bottom drawer**, no longer a framework dialog. It slides up over the options row and the
+  strip, is pulled by its head to half, 0.8 or all of the room under the top bar, and closes when pulled low, on a tap
+  above it, on its close button or on Back. The height is kept in `PhoneLayout::sheet_height`. The menus stay a dialog.
+- **The tool variants never appeared**: the list was drawn only on the pass of the click that asked for it. It is now
+  kept until a tool is picked or the screen is pressed elsewhere. Its rows are 44 pt, icon and name, and its rect is in
+  `PhoneLayout::flyout` so that the virtual mouse does not read a press on it as one on the picture.
+- **Tool names were command ids** (`toolSelect.lasso`): they were looked up in the engine's commands, which do not
+  hold the interface's tool commands. They come from `ToolCommand::defs` now.
+- **The tool in use** is outlined in the accent; the fill alone was too faint. A corner mark says a square holds more.
+- **The options row's scroll thumb is clipped away.** The row is still swiped by the finger. The framework's `Bar`
+  always asks for an overlay bar, so the app clips the bar's thickness off the row's bottom edge.
+- A widget that opens something on a click has to keep that state itself, and a test has to run further passes before
+  it looks. A label shared by two controls (the options row's tool icon and the strip's square) has to be picked by
+  place, or a test taps the wrong one and proves nothing.
+## 6.26 — 2026-12-23 — A touch stays with what is on top, panels anywhere, undo and right click on the picture
+
+- **Pop-ups passed touches through.** The drawer's `Area` allocated nothing, so `layer_id_at` found the picture under
+  it; it now covers what it draws. The virtual mouse asked only whether a touch was inside the canvas, so a menu, or
+  its own right-click button, over the picture was taken as the picture. It now takes touches on the bare background
+  layer only.
+- **The panels can be a window.** The pin in the drawer's head takes them off the foot; the head then drags them
+  anywhere, with the picture and the bars working around them (`PhoneLayout::float`).
+- **A bar on the picture** (pointer on, or a selection tool): undo, redo; finish and cancel while a lasso's outline is
+  open; with the pointer, the right click and the precise mode. Undo takes the outline's last point back, here and in
+  the top bar, by typing Backspace (`PhoneLayout::keys`); redo waits, as an outline has none.
+- **The test harness does not run `raw_input_hook`.** A test of the pointer, the scroll fold or typed keys has to call
+  it (`hooked_step`), or it passes without the code it is about.
+
+## 6.27 — 2026-12-22 — Loupe, scrolling, a drawer that stays put, lasso lift by lift, document tabs
+
+From a hands-on run of §6.26's build.
+
+- **The loupe's picture was covered.** A GPU canvas paints through a callback, and the loupe drew every captured shape
+  over that callback's picture. The shapes captured before the callback are now drawn under it (`LoupeFrame::beneath`).
+- **A scroll on a panel also scrolled the picture.** A finger's drag becomes a wheel, and the canvas takes the wheel
+  under it whatever egui area lies over it. The canvas now keeps its view while a scroll is over the drawer, the
+  floating panels, the variants or a menu (`phone::holds_view`).
+- **The drawer stays where it is let go**; no stops. A pull or a flick low enough still closes it.
+- **The picture behind the drawer is not dimmed** unless the drawer's new button asks (`PhoneLayout::dim`).
+- **Holding a tool's square opens its variants**, in use or not. The strip times the hold itself: egui's long press
+  takes 0.8 s and gives up on a thumb that drifts. The hold must not count as a pick from the list, which closes it.
+- **The open documents are tabbed at the top** (this replaces §6.22's "no tab strip"). On a phone a tab carries the
+  name alone and cannot be torn off or reordered.
+- **A lasso is drawn lift by lift.** The Lasso keeps each stroke until Finish; Undo and Redo take back and put back one
+  lift. The Polygonal and Magnetic Lassos gain Redo from copies of the tool. The desktop's lassos are as before.
+- **The canvas's menu scrolls under a finger.**
+- **Testing**: many `ui-egui` library tests outside the phone's (cursor badges, tab commands, and others) fail on a
+  runner without the desktop's setup, on the base commit as well; compare with the base before blaming a change.
+
+## 6.28 — 2026-12-23 — A CPU loupe, sliders and colour fields under a finger, one scroll axis
+
+From a hands-on run of §6.27's build.
+
+- **The loupe no longer uses the GPU.** It composites the document pixels under it on the CPU (`canvas::loupe_picture`,
+  on a worker when the view is zoomed far out) and draws the tool's overlays over them. It no longer repeats the GPU
+  canvas's draw, which did not work on the tester's phone.
+- **Sliders and colour fields keep their drags.** The scroll bridge turned a drag on them into a wheel: the drag was cut
+  short, and the control took the wheel with its vertical direction reversed. The chrome and the dialogs are now recorded
+  (`phone_scroll::record_controls`), and a drag that begins on a value control is not bridged. A swipe that starts on a
+  large colour field therefore does not scroll the panel.
+- **A scroll keeps one axis.** Where a region scrolls both ways, the drag's first direction holds until the finger lifts.
+  The tester reported the app shaking while scrolling; sideways wobble is the likely cause, not reproduced.
+
+## 6.29 — 2026-12-23 — Undo takes the pointer back
+
+- **Undo returns the virtual pointer** to where it was when the undone change was made (the start of a stroke, the place of
+  a click), and **Redo** to where that change ended (`pointer_trail`). The place is kept in document points, by history
+  step. A step the pointer did not make (a menu command) leaves the pointer where it is. A Lasso stroke taken back returns
+  the pointer to the stroke's start; a point of the Polygonal or Magnetic Lasso does not move it.
+- **The scroll shake is not in the log.** A log of this build (`d7bf99112`) shows one axis per gesture and no frame-to-frame
+  reversal in the finger's deltas. The log records no scroll position, so it cannot show the panel itself shaking.
+
+## 6.31 A low options row, the picker's buttons, the menu's commands, icons, fonts, the shake
+
+From the phone's screenshots and logs (2026-12-24):
+
+- **Options row.** The bar is 44 pt (the tool strip below keeps 56, `size.bar.options_narrow`) and its controls are
+  drawn small (`ControlSize::Sm`).
+- **Color Picker.** The framework's two-column picker never stacks, so OK and Cancel were off the screen. The phone
+  draws its own pair, with the old and new colour, at the dialog's foot (`phone_extra::color_buttons`).
+- **Menu.** The sheet ran rows through the engine's registry, which does not know the interface's commands (Open,
+  Quick Export, Export As: "unknown command"). Rows now go through `menus::invoke`, as the menu bar's do.
+- **Icons.** 92 SVGs in `assets/icons/` were not registered, the floating type bar's alignment buttons among them.
+- **Fonts.** A large font sheet replaces the small popups, and the menu's first page has a Fonts row. Import Font
+  copies the picked files into `Download/PhotoDroid/Fonts`; fonts in folders inside it are read too.
+- **Shake.** A finger dragged in a popup also panned the picture, and the swipe regions under a popup stayed armed.
+  A popup or a dialog now takes the swipe alone.
+- **Log.** Popups, the view's zoom and centre, menu taps and font loading are written to the diagnostic log.
+
+## 6.32 Floating bars are not popups; typing stays in the text
+
+From the log of the first 6.31 build:
+
+- The overlay stack's `top` also names the canvas's floating bars (they can take the keys). 6.31 counted them as
+  popups, so while one showed only it could be swiped and the font field opened the small popup. `phone::popup_over`
+  now counts popups and dialogs only, and a popup no longer removes the bars' own swipe regions.
+- A tap on a bar took the keys from the type editor while the edit stayed open, and the next letters ran tool
+  shortcuts ("g" picked the Gradient tool). The editor now takes the keys back when nothing else holds them.
+- The log filled its 8000 lines in three minutes: the press and popup lines are written on change only, the view's
+  at most four times a second.
+
+## 6.33 — 2026-12-24 — Swipes, Quick Export, the font field, a layer's menu, window sizes
+
+From the logs of `d97aa69`.
+
+- **Swipes stuck.** The bridge sent the travel that crossed the slop as the wheel's `Start`, and egui takes no travel
+  from a `Start`. A quick flick crosses in one step, so most of it was lost. The gesture now opens empty and the travel
+  is its first `Move`. There is still no momentum after the lift.
+- **Quick Export as PNG failed** with "the folder . is not writable": the phone's picker answers a file name, which the
+  engine wrote as a relative path. A name alone now goes through the app's writer.
+- **The font sheet holds PhotoCraft's own family field** (search, preview banner, favourites, samples) in place
+  of the plain list of buttons.
+- **Layers:** a ⋮ button under the panel opens the selected layer's right-click menu. A double tap that edits text or
+  opens a smart object closes the drawer, and the double-tap time is 0.45 s on the phone.
+- **The log** has a line for each window, popup and dialog that opens, changes size or goes, with how far it sticks out
+  of the screen.
+
+Not tested on a device.
+
+The sheet's font list has no filter column or filter chips: at the phone's 411 points both put the list past the
+screen (column: 405 wide from x = 20; chips: taller than the room on either side of the field). The filters chosen
+on the desktop are kept as they are.
+
+## 6.34 — 2026-12-22 — Dialogs on the screen, a double tap that edits, the menu button in the footer
+
+From the log of `009aa42`.
+
+- **Dialogs** wider than the phone (Layer Style 457, Export As 569, Color Picker 600 points on 407) stuck out. While
+  such a dialog is open the whole interface is scaled down until it fits, and a dialog or popup past an edge is moved
+  back in.
+- **A double tap on a type layer's row** edits its text wherever it lands, and on a smart object's row opens it: the
+  name covers most of the row, so it no longer renames these two in place. Rename and Layer Style are in the ⋮ menu.
+- **More taps on the same spot** after that double tap reached the picture under the closed drawer and started new
+  text layers. They are dropped for 0.6 s after the last one.
+- **The ⋮ button** is at the start of the Layers panel's footer instead of a row of its own.
+
+## 6.35 — 2026-12-22 — Dialogs laid out for the screen, a double tap per zone
+
+From the phone's screenshots and logs of `a04a40f2`. The user's verdict on §6.34: «خیلی خراب شد که» — it got very
+broken. Four things were wrong, and each is answered here.
+
+- **The interface was scaled down to fit a dialog.** The screen reported itself growing (407x836 → 580x1192) and the
+  scale ran away, 0.87 → 0.67. Nothing is scaled any more: the zoom factor is the preference's alone
+  (`prefs_ui::interface_zoom`). Rejected and removed: `fit_windows`, `fit_factor`, `window_moved`.
+- **Every window should open fully, with its parts easy to see.** That is now the phone's own theme sizes, not a
+  shrink. `app/sizes_phone.json` and `sizes_phone_narrow.json` set a dialog's least width (`size.dialog.least`, 280
+  and 260) and the width its paragraphs wrap at (`size.dialog.wrap`), which is what made Layer Style open 457 points
+  wide on a 407-point screen; the fields (`size.length.*`) and the Color Picker's square (`size.plot.width`) narrow
+  with them, so the picker's swatches, fields and buttons come onto the screen; and the footer's buttons are given a
+  finger's height (`size.dialog.button_height` 44) and a width several of them share a row at
+  (`size.dialog.button`). Every craft dialog is built from those sizes, so each one lays itself out for the screen.
+  What still hangs out is moved wholly back in by `phone_windows::keep_on_screen`, and the phone's own two sheets —
+  the menu sheet and the font sheet — are placed at the whole room they are given instead of a box in its middle (the
+  log had the menu sheet 21 points past the right edge and the font popup 27).
+- **The Color Picker could not be answered at all**: its OK and Cancel stand in a column the screen has no room for.
+  The phone's own row is now drawn whenever a picker is the top dialog — opaque, 52 points high, at the screen's
+  foot, with the colour it opened with beside the one picked now.
+- **A double tap needed four taps, and a smart object's opened Layer Style.** The rename field took the first double
+  tap wherever it landed, because the whole row renames in place, and what was left over was a double click that
+  activated the row — Layer Style. Now the two zones of a row do two different things, which is what was asked for:
+  - **on the layer itself** — its picture — the double tap edits it: a type layer's text (`type.editText`), a smart
+    object's contents (`layer.smartObjects.editContents`). The first tap on a picture is remembered
+    (`PhotocraftApp::phone_thumb_tap`, from the panel's own hit test in `LayersEvent::Select::part`), and that row is
+    not renamable while it holds, so the second tap cannot be taken by a rename field. The layer is selected first, so
+    the command has its target, and the drawer closes.
+  - **on its name** the double tap renames it in place, as before.
+  - A double tap elsewhere on a type layer's or a smart object's row no longer opens Layer Style on the phone: it is in
+    the row's ⋮ menu and in the panel's footer. Rejected and removed: "the whole row edits" (§6.34), the dropped taps
+    after a double tap (`quiet`, `QUIET`, `drop_extra_taps`) and `phone_rename`.
+
+Not tested on a device.

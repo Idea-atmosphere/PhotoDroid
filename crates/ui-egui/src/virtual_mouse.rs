@@ -29,7 +29,7 @@
 //! moves replace the first finger's pointer events (which egui makes where the finger is), so the canvas gets what a
 //! mouse would send. The events are queued into the frame's input (`raw_input_hook`).
 
-use egui::{Color32, Event, Id, LayerId, Modifiers, Order, Pos2, PointerButton, Rect, Stroke, TouchId, TouchPhase, Vec2, pos2, vec2};
+use egui::{Color32, Event, Id, LayerId, Modifiers, Order, PointerButton, Pos2, Rect, Stroke, TouchId, TouchPhase, Vec2, pos2, vec2};
 
 use crate::icons;
 use crate::theme::Tokens;
@@ -146,6 +146,10 @@ pub struct VirtualMouse {
     /// Whether egui's primary press started on the canvas (`Some(true)`) or on the screen (`Some(false)`); `None` while
     /// no press is down.
     press: Option<bool>,
+    /// Where this mouse's primary button went down since [`VirtualMouse::take_press`] last asked.
+    pressed_at: Option<Pos2>,
+    /// What the history's steps did with the pointer, for Undo and Redo (§6.29).
+    pub(crate) trail: crate::pointer_trail::Trail,
 }
 
 impl VirtualMouse {
@@ -189,6 +193,23 @@ impl VirtualMouse {
     /// Whether the button is down now.
     pub fn held(&self) -> bool {
         self.down
+    }
+
+    /// The screen point the primary button last went down at, once.
+    pub(crate) fn take_press(&mut self) -> Option<Pos2> {
+        self.pressed_at.take()
+    }
+
+    /// The pointer, while it is on.
+    pub(crate) fn pointer(&self) -> Option<Pos2> {
+        if self.on { self.pos } else { None }
+    }
+
+    /// Puts the pointer at `p` (kept on `canvas`) at once, with no glide and no press: Undo's and Redo's way back.
+    pub(crate) fn move_to(&mut self, p: Pos2, canvas: Rect) {
+        if self.on && canvas.is_positive() {
+            self.return_to(Some(within(p, canvas)));
+        }
     }
 
     /// Where the pointer is shown: while it is on and no dialog or menu covers the screen.
@@ -341,7 +362,12 @@ impl VirtualMouse {
         {
             injected.insert(0, Event::PointerMoved(p));
         }
-        let clicked = injected.iter().any(|e| matches!(e, Event::PointerButton { pressed: true, .. }));
+        let pressed_at = injected.iter().find_map(|e| match e {
+            Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => Some(*pos),
+            _ => None,
+        });
+        self.pressed_at = pressed_at.or(self.pressed_at);
+        let clicked = pressed_at.is_some() || injected.iter().any(|e| matches!(e, Event::PointerButton { pressed: true, .. }));
         out.extend(injected);
         Processed { events: out, clicked }
     }
@@ -571,7 +597,8 @@ impl VirtualMouse {
     /// the drag lock is on, with a padlock beside it while the lock is on), and the loupe when the magnifier is on and a
     /// finger is working. The dot is painted last, so that the arrow's tip does not cover it.
     pub fn overlay(&self, ctx: &egui::Context) {
-        if self.magnifier && !self.covered
+        if self.magnifier
+            && !self.covered
             && let Some(frame) = ctx.data(|d| d.get_temp::<std::sync::Arc<LoupeFrame>>(loupe_frame_id()))
             && frame.pass == ctx.cumulative_pass_nr()
             && self.loupe_point(ctx) == Some(frame.point)
@@ -639,32 +666,43 @@ fn loupe_rect(screen: Rect, top: f32, p: Pos2) -> Rect {
     Rect::from_min_size(pos2((screen.right() - LOUPE_MARGIN - LOUPE).max(screen.left()), y), vec2(LOUPE, LOUPE))
 }
 
-/// One frame's canvas commands, clipped to the sample. Never reuse a previous frame.
+/// One frame's tool overlays, clipped to the sample. Never reuse a previous frame.
 #[derive(Clone)]
 struct LoupeFrame {
     pass: u64,
     point: Pos2,
     sample: Rect,
     shapes: Vec<egui::epaint::ClippedShape>,
-    gpu: Option<(Rect, crate::gpu_canvas::ViewParams)>,
 }
 
-fn loupe_frame_id() -> Id { Id::unique("virtual-mouse-loupe-frame") }
-fn loupe_gpu_id() -> Id { Id::unique("virtual-mouse-loupe-gpu") }
-fn loupe_capture_id() -> Id { Id::unique("virtual-mouse-loupe-capture") }
+fn loupe_frame_id() -> Id {
+    Id::unique("virtual-mouse-loupe-frame")
+}
+fn loupe_picture_id() -> Id {
+    Id::unique("virtual-mouse-loupe-picture")
+}
+
+/// The document's pixels under the loupe, composited on the CPU (`canvas::loupe_picture`).
+pub(crate) fn set_loupe_picture(ctx: &egui::Context, picture: Option<egui::TextureId>) {
+    ctx.data_mut(|d| {
+        d.remove::<egui::TextureId>(loupe_picture_id());
+        if let Some(picture) = picture {
+            d.insert_temp(loupe_picture_id(), picture);
+        }
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn loupe_picture(ctx: &egui::Context) -> Option<egui::TextureId> {
+    ctx.data(|d| d.get_temp::<egui::TextureId>(loupe_picture_id()))
+}
 
 /// Start tracking this canvas layer only when a finger actually needs the loupe.
 pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, point: Option<Pos2>) -> Option<(usize, Pos2)> {
     ctx.data_mut(|d| {
         d.remove::<std::sync::Arc<LoupeFrame>>(loupe_frame_id());
-        d.remove::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id());
-        match point {
-            Some(p) => {
-                d.insert_temp(loupe_capture_id(), (0usize, p));
-            }
-            None => {
-                d.remove::<(usize, Pos2)>(loupe_capture_id());
-            }
+        if point.is_none() {
+            d.remove::<egui::TextureId>(loupe_picture_id());
         }
     });
     point.map(|p| {
@@ -673,79 +711,75 @@ pub(crate) fn begin_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, 
     })
 }
 
-/// The GPU canvas uses a custom callback which cannot be scaled like ordinary egui shapes.
-pub(crate) fn record_loupe_gpu(ctx: &egui::Context, rect: Rect, params: crate::gpu_canvas::ViewParams) {
-    ctx.data_mut(|d| d.insert_temp(loupe_gpu_id(), (rect, params)));
-}
-
-/// Records the document's GPU draw while the loupe is watching the canvas, so the loupe can paint that same view
-/// again at its own scale. A pass with the magnifier off records nothing.
-pub(crate) fn record_loupe_gpu_for_paint(painter: &egui::Painter, rect: Rect, params: crate::gpu_canvas::ViewParams) {
-    let ctx = painter.ctx();
-    // `begin_loupe_capture` records a point only while the loupe is on, so the record is the whole signal.
-    if ctx.data(|d| d.get_temp::<(usize, Pos2)>(loupe_capture_id())).is_some() {
-        record_loupe_gpu(ctx, rect, params);
+/// Custom GPU callbacks have their own coordinate system and cannot be replayed by egui's shape transform.
+fn has_callback(shape: &egui::Shape) -> bool {
+    match shape {
+        egui::Shape::Callback(_) => true,
+        egui::Shape::Vec(shapes) => shapes.iter().any(has_callback),
+        _ => false,
     }
 }
 
-/// Custom GPU callbacks have their own coordinate system and cannot be replayed by egui's
-/// shape transform. The document callback is recorded separately; drop any nested callbacks too.
-fn without_callbacks(shape: egui::Shape) -> Option<egui::Shape> {
+/// What may be drawn over the loupe's own picture without hiding it: a tool's lines and marks. Callbacks never; a
+/// filled rectangle or mesh that covers the whole sample is the canvas's backdrop or picture, not an overlay. Without
+/// a GPU draw to tell the canvas's picture from what lies over it (`lines_only`), only lines are kept.
+fn overlay_shape(shape: egui::Shape, sample: Rect, lines_only: bool) -> Option<egui::Shape> {
     match shape {
-        egui::Shape::Callback(_) => None,
+        egui::Shape::Callback(_) | egui::Shape::Noop => None,
         egui::Shape::Vec(shapes) => {
-            let shapes: Vec<_> = shapes.into_iter().filter_map(without_callbacks).collect();
+            let shapes: Vec<_> = shapes.into_iter().filter_map(|s| overlay_shape(s, sample, lines_only)).collect();
             (!shapes.is_empty()).then_some(egui::Shape::Vec(shapes))
         }
+        egui::Shape::Rect(ref r) if (lines_only && r.fill != Color32::TRANSPARENT) || (r.fill.a() > 0 && r.rect.contains_rect(sample)) => None,
+        egui::Shape::Mesh(ref m) if lines_only || m.calc_bounds().contains_rect(sample) => None,
         other => Some(other),
     }
 }
 
-/// Copy only visible canvas commands painted during this pass, not the app's floating UI.
+/// Copy only the overlays painted on the canvas during this pass, not its picture or the app's floating UI.
 pub(crate) fn finish_loupe_capture(ctx: &egui::Context, painter: &egui::Painter, capture: Option<(usize, Pos2)>) {
     let Some((start, point)) = capture else { return };
     let sample = Rect::from_center_size(point, vec2(LOUPE / MAGNIFY, LOUPE / MAGNIFY));
     let shapes = ctx.graphics(|g| {
-        g.get(painter.layer_id()).map(|list| list.all_entries().skip(start)
-            .filter(|clipped| clipped.clip_rect.intersects(sample)
-                && (clipped.transform_after_tessellation * clipped.shape.visual_bounding_rect()).intersects(sample))
-            .filter_map(|clipped| without_callbacks(clipped.shape.clone()).map(|shape| egui::epaint::ClippedShape { shape, ..clipped.clone() }))
-            .collect()).unwrap_or_default()
+        let Some(list) = g.get(painter.layer_id()) else { return Vec::new() };
+        // The GPU picture is a callback among the canvas's shapes: the overlays are what comes after it.
+        let picture = list.all_entries().skip(start).position(|clipped| has_callback(&clipped.shape));
+        list.all_entries()
+            .skip(start)
+            .skip(picture.map_or(0, |at| at + 1))
+            .filter(|clipped| clipped.clip_rect.intersects(sample) && (clipped.transform_after_tessellation * clipped.shape.visual_bounding_rect()).intersects(sample))
+            .filter_map(|clipped| overlay_shape(clipped.shape.clone(), sample, picture.is_none()).map(|shape| egui::epaint::ClippedShape { shape, ..clipped.clone() }))
+            .collect()
     });
-    let gpu = ctx.data(|d| d.get_temp::<(Rect, crate::gpu_canvas::ViewParams)>(loupe_gpu_id()));
     let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(loupe_frame_id(), std::sync::Arc::new(LoupeFrame { pass, point, sample, shapes, gpu })));
+    ctx.data_mut(|d| d.insert_temp(loupe_frame_id(), std::sync::Arc::new(LoupeFrame { pass, point, sample, shapes })));
 }
 
 #[cfg(test)]
 #[allow(dead_code)] // the loupe's shape replay is asserted by the tests that read it
 pub(crate) fn captured_loupe_shapes(ctx: &egui::Context) -> Vec<egui::epaint::ClippedShape> {
-    ctx.data(|d| d.get_temp::<std::sync::Arc<LoupeFrame>>(loupe_frame_id()))
-        .map_or_else(Vec::new, |frame| frame.shapes.clone())
+    ctx.data(|d| d.get_temp::<std::sync::Arc<LoupeFrame>>(loupe_frame_id())).map_or_else(Vec::new, |frame| frame.shapes.clone())
 }
 
-fn loupe_gpu_params(mut params: crate::gpu_canvas::ViewParams, canvas: Rect, point: Pos2) -> crate::gpu_canvas::ViewParams {
-    let offset = (point - canvas.center()) / params.zoom;
-    let (sin, cos) = params.rotation.sin_cos();
-    params.center[0] += offset.x * cos + offset.y * sin;
-    params.center[1] += -offset.x * sin + offset.y * cos;
-    params.zoom *= MAGNIFY;
-    params.view_key = Id::unique(("virtual-mouse-loupe", params.view_key)).value();
-    params
-}
-
-/// Replay the same canvas and tool overlays at loupe scale, keeping their original clips.
+/// The loupe: a checkerboard, the document's pixels under the point, and the tool's overlays at loupe scale.
 fn draw_loupe_frame(ctx: &egui::Context, frame: &LoupeFrame) {
     let screen = ctx.viewport_rect();
     let top = crate::phone::top_bar_rect(ctx).map_or(screen.top(), |r| r.bottom());
     let loupe = loupe_rect(screen, top, frame.point);
     let painter = ctx.layer_painter(LayerId::new(Order::Debug, Id::unique("virtual-mouse-loupe")));
     painter.rect_filled(loupe, 8.0, Color32::WHITE);
-    if let Some((canvas, params)) = frame.gpu {
-        let clipped = painter.with_clip_rect(loupe);
-        crate::gpu_canvas::GpuCanvas::paint(&clipped, loupe, loupe_gpu_params(params, canvas, frame.point));
-    }
     let transform = egui::emath::TSTransform::new(loupe.min.to_vec2() - frame.sample.min.to_vec2() * MAGNIFY, MAGNIFY);
+    // Under transparent parts of the document.
+    let square = LOUPE / 16.0;
+    for row in 0..16 {
+        for column in (row % 2..16).step_by(2) {
+            let min = loupe.min + vec2(column as f32 * square, row as f32 * square);
+            painter.rect_filled(Rect::from_min_size(min, vec2(square, square)), 0.0, Color32::from_gray(204));
+        }
+    }
+    if let Some(picture) = ctx.data(|d| d.get_temp::<egui::TextureId>(loupe_picture_id())) {
+        painter.image(picture, loupe, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    }
     for clipped in &frame.shapes {
         let clip = transform * clipped.clip_rect.intersect(frame.sample);
         let mut shape = clipped.shape.clone();
@@ -763,7 +797,9 @@ fn draw_loupe_frame(ctx: &egui::Context, frame: &LoupeFrame) {
     painter.circle_stroke(loupe.center(), 5.0, Stroke::new(2.0, foreground));
 }
 
-fn loupe_marker_pixel_id() -> Id { Id::unique("virtual-mouse-loupe-marker-pixel") }
+fn loupe_marker_pixel_id() -> Id {
+    Id::unique("virtual-mouse-loupe-marker-pixel")
+}
 
 /// Current composite pixel, if the background worker has sampled this exact document position.
 pub(crate) fn set_loupe_marker_pixel(ctx: &egui::Context, pixel: Option<[f32; 4]>) {

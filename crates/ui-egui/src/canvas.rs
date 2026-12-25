@@ -37,6 +37,7 @@ mod eyedropper_tool;
 pub(crate) mod filter_preview;
 pub mod gpu_canvas;
 mod gpu_picture;
+mod loupe_picture;
 pub mod guide_select;
 pub mod layer_pick_ui;
 pub mod move_ui;

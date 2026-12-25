@@ -375,6 +375,15 @@ pub(crate) fn take(app: &mut PhotocraftApp, _ctx: &egui::Context) {
     }
 }
 
+/// The phone's OK button (`phone_extra`): closes picker `id` and commits the colour it shows, as its own OK does.
+pub(crate) fn confirm(app: &mut PhotocraftApp, ctx: &egui::Context, id: DialogId) {
+    let picked = app.framework.dialogs.get_by_id::<ColorPickerDialog>(id).and_then(ColorPickerDialog::current);
+    app.framework.dialogs.cancel_by_id(ctx, id);
+    // The cancel's answer is drained, so the next picker for this target does not read it.
+    let _ = app.framework.dialogs.take_by_id::<ColorPickerDialog>(id);
+    close(app, id, picked);
+}
+
 /// Picker `id` is closed: stops its preview and dropper, and commits `picked` (OK) to its target.
 fn close(app: &mut PhotocraftApp, id: DialogId, picked: Option<PickedColor>) {
     live_preview::end(app, id);

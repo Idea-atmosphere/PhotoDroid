@@ -26,17 +26,18 @@ use crate::canvas::tool_feedback::mode_name;
 
 /// The edge finder over the pixels being traced: a snapshot of the document, rebuilt when the
 /// engine says it is no longer current.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct PcEdges {
-    source: Option<EdgeSource>,
+    /// Shared, so that a copy of the tool (the phone's Redo keeps one) costs no second snapshot.
+    source: Option<std::sync::Arc<std::sync::Mutex<EdgeSource>>>,
 }
 
 impl PcEdges {
     /// Rebuilds the snapshot when the document, the layer or its revision changed
     /// (`EdgeSource::is_current`, the engine's own signal).
     pub(crate) fn sync(&mut self, session: &Session) {
-        if !self.source.as_ref().is_some_and(|s| s.is_current(session)) {
-            self.source = EdgeSource::new(session);
+        if !self.source.as_ref().is_some_and(|s| s.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_current(session)) {
+            self.source = EdgeSource::new(session).map(|source| std::sync::Arc::new(std::sync::Mutex::new(source)));
         }
     }
 }
@@ -48,12 +49,13 @@ fn settings(search: EdgeSearch) -> Settings {
 
 impl EdgeTracer for PcEdges {
     fn snap(&mut self, at: Point, search: EdgeSearch) -> Option<Point> {
-        let p = self.source.as_mut()?.snap([at.x, at.y], settings(search))?;
+        let p = self.source.as_ref()?.lock().unwrap_or_else(std::sync::PoisonError::into_inner).snap([at.x, at.y], settings(search))?;
         Some(Point::new(p[0], p[1]))
     }
 
     fn trace(&mut self, from: Point, to: Point, guide: &[Point], search: EdgeSearch) -> Vec<Point> {
-        let Some(source) = self.source.as_mut() else { return Vec::new() };
+        let Some(source) = self.source.as_ref() else { return Vec::new() };
+        let mut source = source.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let guide: Vec<[f64; 2]> = guide.iter().map(|p| [p.x, p.y]).collect();
         source.trace([from.x, from.y], [to.x, to.y], &guide, settings(search)).into_iter().map(|p| Point::new(p[0], p[1])).collect()
     }

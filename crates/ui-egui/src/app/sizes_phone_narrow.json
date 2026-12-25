@@ -1,0 +1,39 @@
+{
+  "all": {
+    "size.dock.column": 290,
+    "size.bar.title": 48,
+    "size.bar.options": 44,
+    "size.bar.options_narrow": 56,
+    "size.bar.tab": 48,
+    "size.control.md": 44,
+    "size.control.sm": 28,
+    "size.icon.md": 32,
+    "size.icon.sm": 20,
+    "size.icon.glyph_md": 32,
+    "size.icon.glyph_sm": 20,
+    "size.icon.lg": 32,
+    "size.hit.target": 32,
+    "size.dialog.least": 260,
+    "size.dialog.wrap": 256,
+    "size.dialog.button": 64,
+    "size.dialog.button_height": 44,
+    "size.dialog.side_button": 64,
+    "size.plot.width": 152,
+    "size.plot.height": 152,
+    "size.length.field.sm": 88,
+    "size.length.field.md": 116,
+    "size.length.track": 100,
+    "size.popup_min": 160,
+    "size.thumb.sm": 28,
+    "size.thumb.md": 36,
+    "size.thumb.lg": 44
+  },
+  "compact": {
+    "space.pad.dialog": 8,
+    "typography.label.size": 12,
+    "typography.mono.size": 12
+  },
+  "comfortable": {
+    "space.pad.dialog": 8
+  }
+}

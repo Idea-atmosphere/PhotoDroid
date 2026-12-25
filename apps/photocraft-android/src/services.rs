@@ -422,6 +422,7 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
             locked(&saver).save(path, bytes)
         })),
         queue_diagnostic_log,
+        font_folder: Some(Box::new(font_folder)),
         set_debug_log: Some(Box::new(move |enabled: bool| {
             generation.fetch_add(1, Ordering::SeqCst);
             let saver = locked(&saver_for_debug);
@@ -482,6 +483,18 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
 fn export_document(doc: &Document, path: &str, settings: &ExportSettings) -> Result<(Vec<u8>, Vec<String>), String> {
     let opts = settings.io_options();
     crate::crash_guard::guard("Export", || photocraft_io::export(doc, path, &opts).map(|r| (r.bytes, r.warnings)).map_err(|e| e.to_string()))
+}
+
+/// The activity's font folder actions (see `Services::font_folder`).
+fn font_folder(action: &str) -> Result<String, String> {
+    let command = match action {
+        "import" => "import_font",
+        "grant" => "grant_fonts",
+        "access" => "font_access",
+        "rescan" => "rescan_fonts",
+        other => return Err(format!("unknown font folder action: {other}")),
+    };
+    platform::call(command, "").and_then(|reply| protocol::parse_reply(&reply))
 }
 
 /// Open a web link in the browser (or the app that handles it).
