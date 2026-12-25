@@ -163,17 +163,11 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 ui.separator();
             }
             // PhotoCraft's own family field: a search box over its list, with the preview banner, the favourite
-            // stars, the filters and every family set in its own face.
+            // stars and every family set in its own face. Standard (finger-sized) controls, not the small ones: the
+            // field carries no filter column, so nothing needs the narrow size.
             let mut family = current.clone();
-            // The small controls: the list beside its filter column is then as narrow as a phone's screen.
-            craft::ui::runtime::env::with_env(
-                ui,
-                |overrides| overrides.size = Some(craft::theme::ControlSize::Sm),
-                |ui| {
-                    let out = fonts.picker(Bind::bound(&mut family)).sizing(Sizing::FillWidth).show(ui);
-                    picked = out.picked;
-                },
-            );
+            let out = fonts.picker(Bind::bound(&mut family)).sizing(Sizing::FillWidth).show(ui);
+            picked = out.picked;
         });
     crate::tools::type_tool::finish_font_state(app, fonts);
     if let Some(action) = action {

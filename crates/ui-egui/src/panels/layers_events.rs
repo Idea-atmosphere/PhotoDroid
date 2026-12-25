@@ -611,6 +611,19 @@ fn activate(
                 }
                 _ => "layer.layerStyle.blendingOptions",
             };
+            if !(phone && matches!(command, "type.editText" | "layer.smartObjects.editContents")) {
+                // What the fallthrough will run, and why: the kind is what decides it. A second tap that opens Layer
+                // Style for a layer the user believed was a smart object is indistinguishable from a dead button
+                // without this line.
+                let kind = l.content.kind_name();
+                let framed = if l.frame.is_some() { ", in a frame" } else { "" };
+                let said = format!(
+                    "ui: a double tap on layer {} ({kind}{framed}) on {} runs {command}",
+                    id.0,
+                    activate_on_words(&on)
+                );
+                crate::diag_line(move || said);
+            }
             // A double tap on the layer itself — its picture — edits it, once, with no rename field in the way: the
             // row was kept from renaming by the first tap on it (`phone_thumb_tap`), and any rename that started
             // anyway is withdrawn here. The layer is selected first, so the command has its target, and the drawer

@@ -188,11 +188,9 @@ impl FontSourceState {
     /// sheet).
     pub(crate) fn picker<'a>(&'a mut self, family: Bind<'a, String>) -> FontPicker<'a> {
         let words = tl!("Font");
-        // A phone is narrower than the desktop: the filter column beside the list puts its right edge off the
-        // screen, so the sheet's field has the search, the preview banner, the stars and each family's sample,
-        // without the filters (§6.33).
-        self.settings.preview = FontPreviewSize::Small;
-        self.before.preview = FontPreviewSize::Small;
+        // The sheet's field has the search, the preview banner, the stars and each family's sample. The preview size
+        // is the preference's (`Type › Font Preview`, Medium by default), not pinned to the smallest: rows of 44 pt
+        // controls with a 40 pt sample are what a finger is for.
         let mut picker = FontPicker::new(words, family, photocraft_text::fonts::catalog())
             .settings(Bind::bound(&mut self.settings))
             .served(&self.served);
