@@ -296,11 +296,13 @@ jobs:
             exit "$status"
           fi
 
-      # The profile already strips (`strip = "symbols"` in Cargo.toml); `llvm-strip --strip-unneeded`
-      # takes off what the compiler's own strip leaves, and keeps the dynamic symbols the activity
-      # needs (`android_main`, `ANativeActivity_onCreate`) — the "Check the APK's contents" step
-      # below verifies both are still exported. The sizes are printed, and kept as a notice, so a
-      # change to the profile or to the dependency graph shows up as a number instead of a guess.
+      # The profile strips (`strip = "symbols"` in Cargo.toml), and measured in CI that alone does
+      # the whole job: `llvm-strip --strip-unneeded` then removed 0 bytes (run 51761560248). The
+      # strip is kept as a belt to the profile's braces — it costs a second and holds if the
+      # profile's `strip` is ever dropped — and the sizes around it are what make a change to the
+      # profile or to the dependency graph show up as a number instead of a guess. A cdylib keeps
+      # its dynamic symbols, so `android_main` and `ANativeActivity_onCreate` survive both strips;
+      # "Check the APK's contents" below verifies they are still exported.
       - name: Put the library in the APK
         shell: bash
         run: |
@@ -413,10 +415,10 @@ jobs:
             echo "entries (stored / deflated):"
             unzip -v "$APK" 2>/dev/null | awk 'NF >= 8 && $1 ~ /^[0-9]+$/ { printf "%12s %12s  %s\n", $3, $1, $8 }' | sort -rn | head -n 20
             echo
-            echo "the largest symbols in the library (top 30 by size):"
+            echo "the library's sections (a per-crate breakdown needs a build without \`strip\`):"
             SO="android/app/src/main/jniLibs/arm64-v8a/libphotocraft_android.so"
-            NM="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-            "$NM" --size-sort --defined-only -S "$SO" 2>/dev/null | tail -n 30 || true
+            SIZE="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-size"
+            "$SIZE" -A "$SO" 2>/dev/null | head -n 30 || true
           } > "$out" 2>&1 || true
           cat "$out"
           bash .github/scripts/notice-file.sh "APK size" "$out"

@@ -175,9 +175,13 @@ craft-imaging = ["default", "screen-testing", "ui"]
 # the profile set no `strip`), it was linked without LTO, and every codec, the PDF and SVG stacks
 # and the whole desktop engine are compiled into one cdylib.
 #
-# - `opt-level = "s"` and `lto = "thin"` trade a little build time for a much smaller library.
-#   Thin LTO, not fat: a hosted runner has 4 cores and 16 GB, and the fat link of a graph this
-#   large does not fit either. `codegen-units = 4` is the same compromise.
+# Measured on CI (run 51761560248): the library went from 356,682,336 bytes (340 MiB) to
+# 147,005,616 (140 MiB), and the APK a user downloads from ~359 MB to 63,703,022 (61 MiB).
+#
+# - `opt-level = "s"` and `lto = "thin"` trade build time for a much smaller library. Thin LTO, not
+#   fat: a hosted runner has 4 cores and 16 GB, and the fat link of a graph this large does not fit
+#   either. `codegen-units = 1` because one codegen unit lets the optimizer see each crate whole;
+#   `[profile.release]` above already links the desktop builds the same way on the same runners.
 # - `strip = "symbols"` drops the symbol table the phone never reads. A cdylib keeps its dynamic
 #   symbols (`android_main`, `ANativeActivity_onCreate`) — `.github/scripts/inspect-apk.sh` checks
 #   both are still exported after the strip in the workflow.
@@ -186,14 +190,15 @@ craft-imaging = ["default", "screen-testing", "ui"]
 #   the calling crate and takes that crate's level, so this protects the kernels that are not
 #   generic, not every path through them. If a brush or an edit feels slower on a device than it
 #   did, raise the level here first.
-# - For the smallest possible library, `opt-level = "z"` and `codegen-units = 1` are the next
-#   steps; both cost more build time, and "z" can be slower than "s" as well as smaller. Measure
-#   with the sizes the workflow prints before taking either.
+# - What is left, if the download still matters more than anything else: `opt-level = "z"`, and the
+#   per-package levels `[profile.wasm-release]` below already works out for the same crates (the
+#   document and format stacks, the codecs and the UI, all at "z"). "z" can be slower as well as
+#   smaller, so measure the sizes the workflow prints and try the app on a device first.
 [profile.android]
 inherits = "release"
 opt-level = "s"
 lto = "thin"
-codegen-units = 4
+codegen-units = 1
 strip = "symbols"
 
 # The pixel path, at full optimisation: `photocraft-raster` composites, `photocraft-color` converts,
