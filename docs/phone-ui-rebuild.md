@@ -1073,7 +1073,13 @@ broken. Four things were wrong, and each is answered here.
   (`size.dialog.button`). Every craft dialog is built from those sizes, so each one lays itself out for the screen.
   What still hangs out is moved wholly back in by `phone_windows::keep_on_screen` (the log had the menu sheet 21
   points past the right edge and the font popup 27: both were at the desktop dialog width, which is what the phone's
-  own `size.dialog.least` and `size.dialog.wrap` answer).
+  own `size.dialog.least` and `size.dialog.wrap` answer). A dialog wider than its screen is not made to fit: it is laid
+  out narrower instead, and nothing in it is shrunk.
+
+Measured by the phone layout check on the upright screen, 411x891 points, with the phone's own sizes in force: the
+Layer Style dialog is drawn at `[[41,45]-[369.8,846.9]]` — 328.8 points wide, which is four fifths of the screen,
+centred, wholly on it, with OK and Cancel 120 points wide and 44 high and the effect list 194 wide beside them. The
+menu sheet is 304 points wide and 761 tall over a 727-point room. Nothing is scaled: the zoom factor stays 1.0.
 - **The Color Picker could not be answered at all**: its OK and Cancel stand in a column the screen has no room for.
   The phone's own row is now drawn whenever a picker is the top dialog — opaque, 52 points high, at the screen's
   foot, with the colour it opened with beside the one picked now.
