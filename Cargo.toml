@@ -175,8 +175,10 @@ craft-imaging = ["default", "screen-testing", "ui"]
 # the profile set no `strip`), it was linked without LTO, and every codec, the PDF and SVG stacks
 # and the whole desktop engine are compiled into one cdylib.
 #
-# Measured on CI (run 51761560248): the library went from 356,682,336 bytes (340 MiB) to
-# 147,005,616 (140 MiB), and the APK a user downloads from ~359 MB to 63,703,022 (61 MiB).
+# Measured on CI. The library went from 356,682,336 bytes (340 MiB) to 137,449,920 (131 MiB), and
+# the APK a user downloads from ~359 MB to about 61 MB — runs 51761560248 and 51764832959, which
+# were 147,005,616 and 63,703,022 with four codegen units. The build is byte-stable apart from the
+# commit sha the shell embeds, so a later run differs by a few bytes.
 #
 # - `opt-level = "s"` and `lto = "thin"` trade build time for a much smaller library. Thin LTO, not
 #   fat: a hosted runner has 4 cores and 16 GB, and the fat link of a graph this large does not fit
@@ -190,10 +192,14 @@ craft-imaging = ["default", "screen-testing", "ui"]
 #   the calling crate and takes that crate's level, so this protects the kernels that are not
 #   generic, not every path through them. If a brush or an edit feels slower on a device than it
 #   did, raise the level here first.
-# - What is left, if the download still matters more than anything else: `opt-level = "z"`, and the
-#   per-package levels `[profile.wasm-release]` below already works out for the same crates (the
-#   document and format stacks, the codecs and the UI, all at "z"). "z" can be slower as well as
-#   smaller, so measure the sizes the workflow prints and try the app on a device first.
+# - What the library's 131 MiB is made of (`llvm-size -A`, printed by the workflow): 86 MB of it is
+#   `.text`, and **26 MB is unwinding tables** — `.eh_frame` 15 MB, `.gcc_except_table` 9 MB,
+#   `.eh_frame_hdr` 2 MB. `panic = "abort"` would take nearly all of that off, but it also ends the
+#   process where a panic now unwinds into the shell's crash guard, so it is a behaviour change and
+#   a decision, not a size tweak. `opt-level = "z"` is the other one left, with the per-package
+#   levels `[profile.wasm-release]` below already works out for the same crates (the document and
+#   format stacks, the codecs and the UI, all at "z"). Either can be slower as well as smaller, so
+#   measure the sizes the workflow prints and try the app on a device first.
 [profile.android]
 inherits = "release"
 opt-level = "s"

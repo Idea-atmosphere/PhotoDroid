@@ -213,9 +213,10 @@ also produces such a file, so it is not proof of a crash.
 - Screen readers (TalkBack) aren't supported: AccessKit is off on Android, because eframe doesn't
   allow it with the NativeActivity backend.
 - The APK contains arm64-v8a code only, so it runs on arm64 devices (and arm64 emulator images).
-  It is about 64 MB to download (63,703,022 bytes in CI run 51761560248), of which the compressed
-  native library is 61 MB; installed, it takes about 143 MB, because the installer extracts
-  `libphotocraft_android.so` (147 MB) out of the APK. The workflow prints both sizes on every run.
+  It is about 59 MB to download (61,002,198 bytes in CI run 51764832959), of which the compressed
+  native library is 56 MB; installed, it takes about 134 MB, because the installer extracts
+  `libphotocraft_android.so` (137 MB) out of the APK. The workflow prints both sizes on every run.
+  It was about 359 MB before the `android` profile in `Cargo.toml` was tuned for size.
 - The virtual keyboard and virtual mouse still need broader device testing: the Persian letters depend on a
   system Arabic font being present (`/system/fonts`), and the keys are not shaped, so a letter shows in
   its isolated form. Their layout (the ISIRI 2901 positions and the Shift symbols) is from memory of the
