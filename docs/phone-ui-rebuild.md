@@ -1071,9 +1071,9 @@ broken. Four things were wrong, and each is answered here.
   with them, so the picker's swatches, fields and buttons come onto the screen; and the footer's buttons are given a
   finger's height (`size.dialog.button_height` 44) and a width several of them share a row at
   (`size.dialog.button`). Every craft dialog is built from those sizes, so each one lays itself out for the screen.
-  What still hangs out is moved wholly back in by `phone_windows::keep_on_screen`, and the phone's own two sheets —
-  the menu sheet and the font sheet — are placed at the whole room they are given instead of a box in its middle (the
-  log had the menu sheet 21 points past the right edge and the font popup 27).
+  What still hangs out is moved wholly back in by `phone_windows::keep_on_screen` (the log had the menu sheet 21
+  points past the right edge and the font popup 27: both were at the desktop dialog width, which is what the phone's
+  own `size.dialog.least` and `size.dialog.wrap` answer).
 - **The Color Picker could not be answered at all**: its OK and Cancel stand in a column the screen has no room for.
   The phone's own row is now drawn whenever a picker is the top dialog — opaque, 52 points high, at the screen's
   foot, with the colour it opened with beside the one picked now.

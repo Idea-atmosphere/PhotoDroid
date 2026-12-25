@@ -17,6 +17,7 @@ use craft::behavior::IconId;
 use craft::ui::menu::{Menu, MenuItem, menu_rows};
 use photocraft_doc::LayerId;
 use craft::ui::buttons::Button;
+use craft::ui::contract::overlay::OverlayFit;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::color_ui::ui::ColorPickerDialog;
 use craft::ui::dialog::{ButtonPlace, Dialog};
@@ -137,10 +138,13 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut action: Option<&'static str> = None;
     let mut picked: Option<String> = None;
     let room = ui.max_rect();
-    // The font sheet opens over the whole picture too, for the same reason as the menu sheet (§6.35).
+    let share = craft::ui::contract::overlay::ViewportShare::new(
+        ((room.width() - 16.0) / room.width().max(1.0)).clamp(0.1, 1.0),
+        ((room.height() - 16.0) / room.height().max(1.0)).clamp(0.1, 1.0),
+    );
     let out = Dialog::new(t("Fonts").to_owned())
         .opened(Bind::bound(&mut open))
-        .overlay(crate::phone_windows::full_screen(room))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {

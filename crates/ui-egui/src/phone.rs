@@ -42,6 +42,7 @@
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
+use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
@@ -1314,6 +1315,17 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
+/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, on both axes — the old
+/// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
+/// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
+/// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
+fn margin_share(ui: &egui::Ui) -> ViewportShare {
+    let room = ui.max_rect();
+    let room_w = room.width().max(1.0);
+    let room_h = room.height().max(1.0);
+    ViewportShare::new(((room_w - 48.0) / room_w).clamp(0.1, 1.0), ((room_h - 48.0) / room_h).clamp(0.1, 1.0))
+}
+
 /// The share of its room the drawer opens at before a finger has left it anywhere else.
 const DRAWER_USUAL: f32 = 0.8;
 /// Dragged lower than this share, the drawer closes.
@@ -1669,12 +1681,12 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
-    // The menu sheet opens over the whole picture, at the size of the room it is given: a list of menus in a small
-    // box in the middle of the screen is what left it past the screen's edge (§6.18, §6.35).
-    let room = ui.max_rect();
+    // The same margin rule's cap as the dock sheet's (§6.18). What the sheet is laid out at inside it is the phone's
+    // own dialog width (`app/sizes_phone.json`), which is what keeps it wholly on the screen (§6.35).
+    let share = margin_share(ui);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .overlay(crate::phone_windows::full_screen(room))
+        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
         .show(ui, {

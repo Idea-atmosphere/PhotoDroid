@@ -889,6 +889,14 @@ pub(crate) mod testing {
         crate::app::framework::base_root()
     }
 
+    /// [`root_with_sizes`] as the phone's own frame builds it: the size overrides are the phone layout's, the ones a
+    /// dialog is laid out for the screen under (`app/sizes_phone.json`, §6.35).
+    pub(crate) fn root_with_phone_sizes() -> craft::ui::runtime::env::RootEnv {
+        let mut root = crate::app::framework::base_root();
+        root.sizes = std::sync::Arc::new(craft::theme::AppSizes::parse(include_bytes!("app/sizes_phone.json").as_slice()).unwrap_or_default());
+        root
+    }
+
     /// The modifiers each viewport's input has held so far.
     #[derive(Default)]
     struct AnnouncedModifiers(std::collections::HashMap<egui::ViewportId, egui::Modifiers>);

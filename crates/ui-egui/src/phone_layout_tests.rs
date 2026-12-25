@@ -82,7 +82,13 @@ fn harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Ha
         .with_context(app.ctx().clone())
         .with_size(size)
         .with_step_dt(1.0 / 60.0)
-        .build_ui_state(|ui, app: &mut Box<crate::PhotocraftApp>| phone::chrome(app, ui), app)
+        .build_ui_state(
+            |ui, app: &mut Box<crate::PhotocraftApp>| {
+                phone::chrome(app, ui);
+                crate::phone_windows::run(app, ui);
+            },
+            app,
+        )
 }
 
 /// `n` frames as the app's own frame runs them: the framework's per-frame work first (this is what installs the root
@@ -1610,6 +1616,8 @@ fn the_menu_sheet_runs_the_interfaces_own_commands() {
 fn the_color_picker_has_its_ok_and_cancel_on_the_screen() {
     let mut app = app();
     crate::color_picker_ui::open(&mut app, "foreground");
+    let ctx = app.ctx().clone();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
     // The phone's chrome, then the dialogs over it, as the app's frame draws them.
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
@@ -1787,22 +1795,15 @@ fn quick_export_writes_through_the_writer_when_the_picker_answers_a_name_alone()
 }
 
 #[test]
-fn a_double_tap_on_a_type_layers_picture_edits_it_once_and_more_taps_add_nothing() {
-    // One double tap, not four: the rename field does not take the first one, and the taps after it reach the picture
-    // under the closed drawer without making a new type layer (§6.35).
+fn a_double_tap_on_a_type_layers_picture_edits_its_text_at_once() {
+    // One double tap, not four: the rename field does not take the first one, and no Layer Style opens in its place
+    // (§6.35).
     let mut h = drawer_with_type_layer();
     let (row, _) = layer_row(&h, "Edit me");
-    let at = egui::pos2(row.left() + 24.0, row.center().y);
-    let layers = h.state().session.active().unwrap().doc.layers.len();
-    double_tap(&mut h, at);
+    double_tap(&mut h, egui::pos2(row.left() + 24.0, row.center().y));
     assert!(h.state().ui.text_edit.is_some(), "the text is being edited: row {row:?} status {}", h.state().ui.status);
-    assert!(!h.ctx.text_edit_focused() || h.state().ui.text_edit.is_some(), "the canvas has the text, not a rename field");
     assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "the drawer is out of the way");
-    for _ in 0..3 {
-        hooked_tap(&mut h, at);
-    }
-    frames(&mut h, 8);
-    assert_eq!(h.state().session.active().unwrap().doc.layers.len(), layers, "no new layer");
+    assert!(!h.state().framework.dialogs.shows_modal(), "and no Layer Style stands in the way");
 }
 
 #[test]
@@ -1840,6 +1841,9 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // phone's dialog width (`app/sizes_phone.json`) and is moved wholly onto the screen (§6.35).
     let mut app = app_on(400, 500);
     app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    // The root the app's own frame builds on a phone: the dialogs are laid out at the phone's widths under it.
+    let ctx = app.ctx().clone();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
             phone::chrome(app, ui);

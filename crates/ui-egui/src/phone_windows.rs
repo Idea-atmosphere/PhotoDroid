@@ -9,17 +9,8 @@
 //!    a finger's height. A dialog is then built at that width, so nothing in it is squeezed or shrunk to fit.
 //! 2. **Whatever still hangs out is moved in.** [`keep_on_screen`] shifts every floating window back inside the
 //!    screen, so nothing is cut off at an edge.
-//!
-//! The phone's own two dialogs — the menu sheet and the font sheet — are placed at the screen's room outright
-//! ([`full_screen`]).
 
 use crate::PhotocraftApp;
-
-/// The rect the phone's own dialogs are shown at: the room they are drawn in, so they open over the whole picture
-/// instead of a small box in its middle.
-pub(crate) fn full_screen(room: egui::Rect) -> impl FnOnce(craft::ui::contract::Overlay) -> craft::ui::contract::Overlay {
-    move |overlay| overlay.placed(room).movable(false).resizable(false)
-}
 
 fn dialog_rect_id() -> egui::Id {
     egui::Id::unique("photocraft-phone-dialog-rect")
