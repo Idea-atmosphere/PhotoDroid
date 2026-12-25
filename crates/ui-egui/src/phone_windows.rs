@@ -156,8 +156,12 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             d.remove::<egui::Rect>(dialog_rect_id());
         }
         match sheet {
-            Some((layer, _, _)) => d.insert_temp(dialog_layer_id(), layer),
-            None => d.remove::<egui::LayerId>(dialog_layer_id()),
+            Some((layer, _, _)) => {
+                d.insert_temp(dialog_layer_id(), layer);
+            }
+            None => {
+                d.remove::<egui::LayerId>(dialog_layer_id());
+            }
         }
     });
     // What became of the window in the middle of the screen, once per window rather than every frame: whether it
@@ -183,8 +187,12 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         };
         crate::diag_line(move || said);
         ctx.data_mut(|d| match now {
-            Some(value) => d.insert_temp(sheet_note_id(), value),
-            None => d.remove::<(egui::Id, egui::Rect, f32)>(sheet_note_id()),
+            Some(value) => {
+                d.insert_temp(sheet_note_id(), value);
+            }
+            None => {
+                d.remove::<(egui::Id, egui::Rect, f32)>(sheet_note_id());
+            }
         });
     }
 }
