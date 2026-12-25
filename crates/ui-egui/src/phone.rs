@@ -43,7 +43,7 @@ use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
 use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
-use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::{SlotKey, WindowKey, Word, WordRows, Words, WordsOverride};
@@ -816,10 +816,26 @@ fn settings_popup(app: &mut PhotocraftApp, ui: &mut egui::Ui, side: f32) {
     let response = bar_button_response(ui, "settings", side, false, true, t("Phone settings"));
     let ctx = ui.ctx().clone();
     egui::Popup::menu(&response).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        ui.set_min_width(190.0);
-        let mut system_keyboard = !app.virtual_input.system_keyboard_disabled();
-        if ui.checkbox(&mut system_keyboard, t("System keyboard")).changed() {
-            app.virtual_input.set_system_keyboard_disabled(!system_keyboard);
+        ui.set_min_width(220.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let system_keyboard = !app.virtual_input.system_keyboard_disabled();
+        let label = t("System keyboard");
+        let (row, toggle) = ui.allocate_exact_size(egui::vec2(ui.available_width().max(204.0), FINGER), egui::Sense::click());
+        let tokens = crate::theme::Tokens::get(ui.ctx());
+        if system_keyboard {
+            ui.painter().rect_filled(row, tokens.radius, tokens.accent_soft);
+        } else if toggle.hovered() {
+            ui.painter().rect_filled(row, tokens.radius, tokens.hover);
+        }
+        let box_rect = egui::Rect::from_center_size(egui::pos2(row.left() + 20.0, row.center().y), egui::Vec2::splat(20.0));
+        ui.painter().rect_stroke(box_rect, 4.0, egui::Stroke::new(1.5, if system_keyboard { tokens.accent } else { tokens.text_faint }), egui::StrokeKind::Inside);
+        if system_keyboard {
+            ui.painter().rect_filled(box_rect.shrink(4.0), 2.0, tokens.accent);
+        }
+        ui.painter().text(egui::pos2(row.left() + 40.0, row.center().y), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(14.0), if system_keyboard { tokens.accent_text } else { ui.visuals().text_color() });
+        toggle.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::CheckBox, true, system_keyboard, label));
+        if toggle.clicked() {
+            app.virtual_input.set_system_keyboard_disabled(system_keyboard);
             ctx.request_repaint();
         }
         ui.separator();
@@ -1153,7 +1169,7 @@ fn tool_strip(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     if st.dragging {
         set_flyout(ui.ctx(), None);
     }
-    if docked(app) {
+    if docked(app) || !app.framework.dialogs.stack().is_empty() {
         set_flyout(ui.ctx(), None);
     }
     app.ui.phone.flyout = flyout_tools(ui.ctx()).map(|open| strip_flyout(app, ui.ctx(), &open, &mut pick));
@@ -1191,9 +1207,9 @@ fn set_flyout(ctx: &egui::Context, open: Option<Flyout>) {
 /// row the tool's icon and name with the one in use lit. It stays until a tool is picked or the screen is pressed
 /// elsewhere.
 fn strip_flyout(app: &PhotocraftApp, ctx: &egui::Context, open: &Flyout, picked: &mut Option<Tool>) -> egui::Rect {
-    const ROW: f32 = 220.0;
     let room = ctx.content_rect();
-    let left = open.at.left().clamp(room.left() + 4.0, (room.right() - ROW - 20.0).max(room.left() + 4.0));
+    let row_w = 220.0_f32.min((room.width() - 24.0).max(160.0));
+    let left = open.at.left().clamp(room.left() + 4.0, (room.right() - row_w - 20.0).max(room.left() + 4.0));
     let shown = egui::Area::new(flyout_id().with("area"))
         .order(egui::Order::Foreground)
         .fixed_pos(egui::pos2(left, open.at.top() - 6.0))
@@ -1204,7 +1220,7 @@ fn strip_flyout(app: &PhotocraftApp, ctx: &egui::Context, open: &Flyout, picked:
                 // A long slot on a short screen scrolls rather than running off it.
                 egui::ScrollArea::vertical().max_height((open.at.top() - room.top() - 30.0).max(FINGER * 2.0)).show(ui, |ui| {
                     for tool in &open.tools {
-                        if flyout_row(ui, ROW, *tool, *tool == app.ui.tool) {
+                        if flyout_row(ui, row_w, *tool, *tool == app.ui.tool) {
                             *picked = Some(*tool);
                         }
                     }
@@ -1218,10 +1234,10 @@ fn strip_flyout(app: &PhotocraftApp, ctx: &egui::Context, open: &Flyout, picked:
         && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !open.at.expand(4.0).contains(p) && !popup.contains(p));
     if picked.is_some() {
         crate::diag_line(|| "ui: the tool flyout picked a tool over the strip".to_owned());
-    } else if elsewhere {
+    } else if elsewhere || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         crate::diag_line(|| "ui: the tool flyout closed on a press away".to_owned());
     }
-    if picked.is_some() || elsewhere {
+    if picked.is_some() || elsewhere || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         set_flyout(ctx, None);
     }
     popup
@@ -1234,6 +1250,8 @@ fn flyout_row(ui: &mut egui::Ui, width: f32, tool: Tool, on: bool) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, FINGER), egui::Sense::click());
     if on {
         ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.accent_soft);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.hover);
     }
     let ink = if on { tokens.accent_text } else { ui.visuals().text_color() };
     let mark = egui::Rect::from_center_size(egui::pos2(rect.left() + FINGER / 2.0, rect.center().y), egui::Vec2::splat(FINGER / 2.0));
@@ -1646,7 +1664,7 @@ fn sheet_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
                 // stand at the end (§6.34).
                 let room = ui.available_rect_before_wrap();
                 ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| panels::region_versions::show_panel(app, ui, id));
-                let foot = egui::Rect::from_min_max(egui::pos2(room.left() + 4.0, room.bottom() - LAYER_MENU_ROW), egui::pos2(room.left() + 44.0, room.bottom()));
+                let foot = egui::Rect::from_min_max(egui::pos2(room.left() + 4.0, room.bottom() - LAYER_MENU_ROW), egui::pos2(room.left() + 4.0 + FINGER, room.bottom()));
                 ui.scope_builder(egui::UiBuilder::new().max_rect(foot), |ui| crate::phone_extra::layer_menu_button(app, ui));
             },
         );
@@ -1654,7 +1672,7 @@ fn sheet_panel(app: &mut PhotocraftApp, ui: &mut egui::Ui, id: &str) {
 }
 
 /// The height of the Layers panel's footer, where its menu button stands.
-const LAYER_MENU_ROW: f32 = 40.0;
+const LAYER_MENU_ROW: f32 = FINGER;
 
 /// The words of a panel in the sheet, in the interface language, with the ones too long for a phone's row cut down:
 /// a preset footer's count is its number alone, and the Layer Comps' switch columns, which their icons name, go
@@ -1726,7 +1744,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .opened(Bind::bound(&mut open))
         .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
         .button_place(ButtonPlace::Foot)
-        .buttons([FooterButton::new(t("Back").to_owned(), DialogRole::Cancel)])
+        .buttons([FooterButton::new(if path.is_empty() { t("Close") } else { t("Back") }.to_owned(), DialogRole::Cancel)])
         .show(ui, {
             let ask = Rc::clone(&ask);
             move |ui, _cx| {
@@ -1739,7 +1757,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 if path.is_empty() {
                     for title in titles.as_deref().unwrap_or(&no_titles) {
                         // English text is the fallback: the layout above already translated what it could.
-                        if Button::new(t(title).to_owned()).show(ui).clicked() {
+                        if Button::new(t(title).to_owned()).sizing(Sizing::FillWidth).show(ui).clicked() {
                             ask.go = Some(vec![title.clone()]);
                         }
                     }
@@ -1747,15 +1765,15 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
                     // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
                     ui.separator();
-                    if Button::new(t("Fonts").to_owned()).show(ui).clicked() {
+                    if Button::new(t("Fonts").to_owned()).sizing(Sizing::FillWidth).show(ui).clicked() {
                         ask.fonts = true;
                     }
                     ui.separator();
                     let on = photocraft_doc::diag::enabled();
-                    if Button::new(diagnostic_row(on)).selected(on).show(ui).clicked() {
+                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
                         ask.debug = Some(!on);
                     }
-                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).show(ui).clicked() {
+                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
                         ask.save_log = true;
                     }
                 } else {
@@ -1767,14 +1785,14 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             Node::Item(item) => {
                                 let checked = item.kind != ItemKind::Plain && item.kind.checked() == Some(true);
                                 let label = t(&item.label).to_owned();
-                                let shown = Button::new(label).enabled(item.enabled).selected(checked).chord(ButtonChord::Trailing).show(ui);
+                                let shown = Button::new(label).enabled(item.enabled).selected(checked).chord(ButtonChord::Trailing).sizing(Sizing::FillWidth).show(ui);
                                 if shown.clicked() {
                                     ask.picked = Some((item.command.id.clone(), item.command.params.clone()));
                                 }
                             }
                             Node::Submenu { label, enabled, .. } => {
                                 let shown = t(label).to_owned();
-                                if Button::new(shown).enabled(*enabled).show(ui).clicked() {
+                                if Button::new(shown).enabled(*enabled).sizing(Sizing::FillWidth).show(ui).clicked() {
                                     let mut next = path.clone();
                                     next.push(label.clone());
                                     ask.go = Some(next);
@@ -1820,8 +1838,12 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         crate::diag_line(move || format!("ui: menu item {picked} tapped"));
         menu_run(app, ui.ctx(), &id, params);
     } else if out.output.closed.is_some() {
-        app.ui.phone.sheet = Sheet::Closed;
-        app.ui.phone.menu_path.clear();
+        if !app.ui.phone.menu_path.is_empty() {
+            app.ui.phone.menu_path.pop();
+        } else {
+            app.ui.phone.sheet = Sheet::Closed;
+            app.ui.phone.menu_path.clear();
+        }
     }
 }
 

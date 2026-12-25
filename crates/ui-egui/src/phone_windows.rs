@@ -101,14 +101,22 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             // so it opens like a drawer rather than floating small in the middle, and its rows and buttons are at a
             // size a finger can see. Only ever grown, never shrunk, and no more than `SHEET_MAX_SCALE`.
             let (w, h) = (own.width().max(1.0), own.height().max(1.0));
+            // If a dialog fits in `room`, center it there and grow it as a sheet. If it is taller or wider than
+            // `room`, place it within the screen (minus margin) so its OK/Cancel footer stays above the dock.
+            let fits_room = w <= room.width() + 0.5 && h <= room.height() + 0.5;
+            let target_room = if fits_room {
+                room
+            } else if w <= bounds.width() + 0.5 && h <= bounds.height() + 0.5 {
+                bounds
+            } else {
+                screen
+            };
             let fit = (room.width() / w).min(room.height() / h);
-            let scale = fit.clamp(1.0, SHEET_MAX_SCALE);
+            let scale = if fits_room { fit.clamp(1.0, SHEET_MAX_SCALE) } else { 1.0 };
             let size = egui::vec2(w * scale, h * scale);
-            let mut min = room.center() - size * 0.5;
-            // …and wholly inside that room, whatever the rounding did. `room` is inside `screen`, so a sheet is
-            // always on the screen as well.
-            min.x = min.x.clamp(room.left(), (room.right() - size.x).max(room.left()));
-            min.y = min.y.clamp(room.top(), (room.bottom() - size.y).max(room.top()));
+            let mut min = target_room.center() - size * 0.5;
+            min.x = min.x.clamp(target_room.left(), (target_room.right() - size.x).max(target_room.left()));
+            min.y = min.y.clamp(target_room.top(), (target_room.bottom() - size.y).max(target_room.top()));
             let target = egui::emath::TSTransform { scaling: scale, translation: min.to_vec2() - own.min.to_vec2() * scale };
             let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);
             if (current.translation - target.translation).length_sq() > 0.25 || (current.scaling - target.scaling).abs() > 0.001 {
@@ -128,11 +136,11 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         // The margin is only for a window small enough to keep it. One that is as big as the screen itself cannot
         // stand 8 pt inside it: aligned to the margin's start it would hang 8 pt off the far edge, which is the
         // overhang this whole function exists to prevent. Such a one is moved against the screen's own edges.
-        let fits_margin = own.width() <= bounds.width() + 0.5 && own.height() <= bounds.height() + 0.5;
-        let within = if fits_margin { bounds } else { screen };
+        let (wx0, wx1) = if own.width() <= bounds.width() + 0.5 { (bounds.left(), bounds.right()) } else { (screen.left(), screen.right()) };
+        let (wy0, wy1) = if own.height() <= bounds.height() + 0.5 { (bounds.top(), bounds.bottom()) } else { (screen.top(), screen.bottom()) };
         let offset = egui::vec2(
-            shift(own.left(), own.right(), within.left(), within.right()),
-            shift(own.top(), own.bottom(), within.top(), within.bottom()),
+            shift(own.left(), own.right(), wx0, wx1),
+            shift(own.top(), own.bottom(), wy0, wy1),
         );
         let target = egui::emath::TSTransform::from_translation(offset);
         let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);

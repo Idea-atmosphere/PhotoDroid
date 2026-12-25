@@ -146,18 +146,20 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
             // As wide as the sheet's room, so every name has a long row to be tapped on.
-            ui.set_min_width((room.width() - 64.0).clamp(160.0, (room.width() - 48.0).max(160.0)));
+            ui.set_min_width((room.width() - 32.0).clamp(240.0, (room.width() - 24.0).max(240.0)));
             if has_folder {
-                if Button::new(t("Import Font…").to_owned()).show(ui).clicked() {
-                    action = Some("import");
-                }
-                if !access && Button::new(t("Allow the Fonts Folder…").to_owned()).show(ui).clicked() {
-                    action = Some("grant");
-                }
-                if Button::new(t("Reload Fonts").to_owned()).show(ui).clicked() {
-                    action = Some("rescan");
-                }
-                ui.label("Download/PhotoDroid/Fonts");
+                ui.horizontal_wrapped(|ui| {
+                    if Button::new(t("Import Font…").to_owned()).show(ui).clicked() {
+                        action = Some("import");
+                    }
+                    if !access && Button::new(t("Allow the Fonts Folder…").to_owned()).show(ui).clicked() {
+                        action = Some("grant");
+                    }
+                    if Button::new(t("Reload Fonts").to_owned()).show(ui).clicked() {
+                        action = Some("rescan");
+                    }
+                });
+                ui.weak("Download/PhotoDroid/Fonts");
                 ui.separator();
             }
             // PhotoCraft's own family field: a search box over its list, with the preview banner, the favourite
@@ -256,7 +258,8 @@ pub(crate) fn color_buttons(app: &mut PhotocraftApp, ctx: &egui::Context) {
             painter.rect_filled(row.expand(6.0), 8.0, visuals.window_fill);
             painter.rect_stroke(row.expand(6.0), 8.0, visuals.window_stroke, egui::StrokeKind::Inside);
             // The colour it opened with beside the one picked now.
-            let swatch = egui::Rect::from_min_size(row.min, egui::vec2(80.0, row.height()));
+            let swatch_w = (row.width() * 0.24).clamp(52.0, 80.0);
+            let swatch = egui::Rect::from_min_size(row.min, egui::vec2(swatch_w, row.height()));
             let paint = |rect: egui::Rect, color: Option<craft::theme::Srgba>| {
                 if let Some(color) = color {
                     let [r, g, b] = color.to_rgb_array().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
@@ -267,7 +270,7 @@ pub(crate) fn color_buttons(app: &mut PhotocraftApp, ctx: &egui::Context) {
             paint(left, old);
             paint(right, new);
             painter.rect_stroke(swatch, 0.0, visuals.widgets.noninteractive.fg_stroke, egui::StrokeKind::Inside);
-            let width = ((row.width() - swatch.width() - 24.0) / 2.0).max(72.0);
+            let width = ((row.width() - swatch.width() - 24.0) / 2.0).max(60.0);
             let ok_rect = egui::Rect::from_min_size(egui::pos2(row.right() - width, row.top()), egui::vec2(width, row.height()));
             let cancel_rect = ok_rect.translate(egui::vec2(-width - 8.0, 0.0));
             let button = |ui: &mut egui::Ui, rect: egui::Rect, text: &str, strong: bool| {
