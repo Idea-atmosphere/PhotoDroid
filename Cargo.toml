@@ -168,12 +168,45 @@ craft-imaging = ["default", "screen-testing", "ui"]
 # Dependencies carry no debug info: their frames in a backtrace lose file:line, and the target dir
 # and link times shrink. The test profile inherits both settings.
 # The Android build (`cargo build -p photocraft-android --profile android`, see
-# .github/workflows/android.yml). Release optimisation without the fat link step, so CI builds in
-# reasonable time on a hosted runner. Switch to `release` for a size- or speed-tuned library.
+# .github/workflows/android.yml).
+#
+# This profile is tuned for **size**, because the APK is what a user downloads. The library it
+# builds was ~340 MB inside a ~342 MB APK: it carried a full symbol table (nothing stripped it and
+# the profile set no `strip`), it was linked without LTO, and every codec, the PDF and SVG stacks
+# and the whole desktop engine are compiled into one cdylib.
+#
+# - `opt-level = "s"` and `lto = "thin"` trade a little build time for a much smaller library.
+#   Thin LTO, not fat: a hosted runner has 4 cores and 16 GB, and the fat link of a graph this
+#   large does not fit either. `codegen-units = 4` is the same compromise.
+# - `strip = "symbols"` drops the symbol table the phone never reads. A cdylib keeps its dynamic
+#   symbols (`android_main`, `ANativeActivity_onCreate`) — `.github/scripts/inspect-apk.sh` checks
+#   both are still exported after the strip in the workflow.
+# - The pixel kernels stay at full speed: `opt-level = 3` for the crates that composite, convert
+#   and paint. Note Cargo's own caveat ("Overrides and generics"): generic code is instantiated in
+#   the calling crate and takes that crate's level, so this protects the kernels that are not
+#   generic, not every path through them. If a brush or an edit feels slower on a device than it
+#   did, raise the level here first.
+# - For the smallest possible library, `opt-level = "z"` and `codegen-units = 1` are the next
+#   steps; both cost more build time, and "z" can be slower than "s" as well as smaller. Measure
+#   with the sizes the workflow prints before taking either.
 [profile.android]
 inherits = "release"
-lto = false
-codegen-units = 16
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+
+# The pixel path, at full optimisation: `photocraft-raster` composites, `photocraft-color` converts,
+# `photocraft-paint` lays down strokes. Named specs, not `"*"`, because a `"*"` override applies
+# only to non-workspace members and these three are workspace members.
+[profile.android.package.photocraft-raster]
+opt-level = 3
+
+[profile.android.package.photocraft-color]
+opt-level = 3
+
+[profile.android.package.photocraft-paint]
+opt-level = 3
 
 [profile.dev.package."*"]
 opt-level = 2

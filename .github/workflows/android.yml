@@ -296,11 +296,29 @@ jobs:
             exit "$status"
           fi
 
+      # The profile already strips (`strip = "symbols"` in Cargo.toml); `llvm-strip --strip-unneeded`
+      # takes off what the compiler's own strip leaves, and keeps the dynamic symbols the activity
+      # needs (`android_main`, `ANativeActivity_onCreate`) — the "Check the APK's contents" step
+      # below verifies both are still exported. The sizes are printed, and kept as a notice, so a
+      # change to the profile or to the dependency graph shows up as a number instead of a guess.
       - name: Put the library in the APK
         shell: bash
         run: |
+          NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
+          STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          SO="target/aarch64-linux-android/android/libphotocraft_android.so"
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          cp target/aarch64-linux-android/android/libphotocraft_android.so android/app/src/main/jniLibs/arm64-v8a/
+          cp "$SO" android/app/src/main/jniLibs/arm64-v8a/
+          PACKED="android/app/src/main/jniLibs/arm64-v8a/libphotocraft_android.so"
+          before=$(stat -c%s "$PACKED")
+          "$STRIP" --strip-unneeded "$PACKED"
+          after=$(stat -c%s "$PACKED")
+          {
+            echo "libphotocraft_android.so before strip: $before bytes ($((before / 1024 / 1024)) MiB)"
+            echo "libphotocraft_android.so after strip:  $after bytes ($((after / 1024 / 1024)) MiB)"
+            echo "strip removed: $(( (before - after) / 1024 / 1024 )) MiB"
+          } | tee "$RUNNER_TEMP/so-size.txt"
+          bash .github/scripts/notice-file.sh "native library size" "$RUNNER_TEMP/so-size.txt"
 
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
@@ -376,6 +394,32 @@ jobs:
             echo "dex strings:"; unzip -p "$APK" classes.dex 2>/dev/null | strings -n 6 | head -n 25
           } > "$out" 2>&1 || true
           bash .github/scripts/notice-file.sh "build tree" "$out"
+
+      # What the user actually downloads, and where it goes. `unzip -v` shows each entry's stored
+      # and deflated size, which is what says whether the .so is compressed in the APK
+      # (`useLegacyPackaging` in android/app/build.gradle) or stored as it is on disk. The largest
+      # defined symbols name the crates the library's size is made of, so a dependency that grows
+      # shows up here rather than as an unexplained number next month.
+      - name: Measure the APK
+        if: always() && steps.build_apk.outputs.apk_path != ''
+        env:
+          APK: ${{ steps.build_apk.outputs.apk_path }}
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/apk-size.txt"
+          {
+            echo "APK file: $(stat -c%s "$APK") bytes ($(( $(stat -c%s "$APK") / 1024 / 1024 )) MiB)"
+            echo
+            echo "entries (stored / deflated):"
+            unzip -v "$APK" 2>/dev/null | awk 'NF >= 8 && $1 ~ /^[0-9]+$/ { printf "%12s %12s  %s\n", $3, $1, $8 }' | sort -rn | head -n 20
+            echo
+            echo "the largest symbols in the library (top 30 by size):"
+            SO="android/app/src/main/jniLibs/arm64-v8a/libphotocraft_android.so"
+            NM="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+            "$NM" --size-sort --defined-only -S "$SO" 2>/dev/null | tail -n 30 || true
+          } > "$out" 2>&1 || true
+          cat "$out"
+          bash .github/scripts/notice-file.sh "APK size" "$out"
 
       - name: Upload the APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

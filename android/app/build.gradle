@@ -60,6 +60,19 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // The native library is stored deflated in the APK rather than uncompressed and page-aligned.
+    // With minSdk 29 AGP defaults to storing it as it is on disk, which made the APK the same size
+    // as the .so — and that is the number a user waits on when downloading. Compressed, the file is
+    // substantially smaller; the installer extracts the library to /data, so the space the app takes
+    // once installed is about the same either way, and the first install writes it once. Remove this
+    // block to go back to loading the library straight out of the APK (larger download, marginally
+    // faster first launch, no extracted copy on the device).
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         debug {
             if (canSignRelease) {
