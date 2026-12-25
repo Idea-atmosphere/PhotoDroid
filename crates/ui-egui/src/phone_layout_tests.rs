@@ -1886,37 +1886,32 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             panic!("no dialog: opened {opened:?}, status {}, top {top:?}, layers {layers:?}, zoom {}", h.state().ui.status, h.ctx.zoom_factor())
         });
     let screen = h.ctx.content_rect();
-    // Where it is actually drawn, after the phone moved it: the largest floating layer the pass showed.
-    let shown = h.ctx.memory(|m| {
-        m.areas()
-            .visible_layer_ids()
-            .into_iter()
-            .filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip))
-            .filter_map(|l| {
-                let own = m.area_rect(l.id)?;
-                Some(m.to_global.get(&l).map_or(own, |by| *by * own))
-            })
-            .max_by(|a, b| a.area().total_cmp(&b.area()))
-    });
-    let layers: Vec<String> = h.ctx.memory(|m| {
-        m.areas().visible_layer_ids().into_iter().map(|l| format!("{:?} {:?} moved {:?}", l.order, m.area_rect(l.id), m.to_global.get(&l))).collect()
-    });
-    assert!(modal, "Layer Style is a dialog: {rect:?} on {screen:?}");
-    let shown = shown.unwrap_or_else(|| panic!("no floating layer: {layers:?}"));
-    // What the dialog is built from, as the access kit names it: the list of effects on the leading side and the page
-    // beside it. A failure says which of them is too wide for the screen.
-    let parts: Vec<String> = {
+    let parts: Vec<(String, egui::Rect)> = {
         use egui_kittest::kittest::{NodeT, Queryable};
         ["Layer Style", "Effects", "Styles", "Blending Options", "OK", "Cancel", "Preview", "New Style", "Blend Mode", "Opacity"]
             .into_iter()
-            .filter_map(|label| h.query_all_by_label(label).next().map(|node| format!("{label} {:?}", node.rect())))
+            .filter_map(|label| h.query_all_by_label(label).next().map(|node| (label.to_string(), node.rect())))
             .collect()
     };
+    let said = |parts: &[(String, egui::Rect)]| parts.iter().map(|(name, rect)| format!("{name} {rect:?}")).collect::<Vec<_>>();
+    assert!(modal, "Layer Style is a dialog: {rect:?} on {screen:?}");
+    // What the person sees is the dialog's own surface, which the access kit names by its title — not the egui area
+    // it stands in, which is wider than the dialog and invisible. It is drawn where the phone moved it.
+    let own = parts.iter().find(|(name, _)| name == "Layer Style").map(|(_, rect)| *rect);
+    let own = own.unwrap_or_else(|| panic!("the Layer Style dialog is in the access kit: {:?}", said(&parts)));
     assert!(
-        shown.left() >= screen.left() - 1.0 && shown.right() <= screen.right() + 1.0 && shown.top() >= screen.top() - 1.0,
-        "the whole of Layer Style {shown:?} stands on the screen {screen:?}, {} too wide: parts {parts:?}; {layers:?}",
-        shown.right() - screen.right()
+        own.left() >= screen.left() - 1.0 && own.right() <= screen.right() + 1.0 && own.top() >= screen.top() - 1.0,
+        "the whole of Layer Style {own:?} stands on the screen {screen:?}, {} past it: {:?}",
+        own.right() - screen.right(),
+        said(&parts)
     );
+    // Its parts are the size the theme gives them, not shrunk to make it fit: OK and Cancel stand a finger high.
+    for name in ["OK", "Cancel"] {
+        let button = parts.iter().find(|(label, _)| label == name).map(|(_, rect)| *rect);
+        let button = button.unwrap_or_else(|| panic!("the dialog has {name}: {:?}", said(&parts)));
+        assert!(button.height() >= TOUCH - 1.0, "{name} is {:.1} pt tall, less than a finger: {button:?}", button.height());
+        assert!(screen.expand(1.0).contains_rect(button), "and {name} {button:?} stands on the screen {screen:?}");
+    }
     assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "and nothing was scaled to fit it: {}", h.ctx.zoom_factor());
 }
 
