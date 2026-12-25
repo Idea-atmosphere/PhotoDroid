@@ -69,9 +69,14 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             else if max - min <= to - from { (to - max).min(0.0).max(from - min) }
             else { from - min }
         };
+        // The margin is only for a window small enough to keep it. One that is as big as the screen itself cannot
+        // stand 8 pt inside it: aligned to the margin's start it would hang 8 pt off the far edge, which is the
+        // overhang this whole function exists to prevent. Such a one is moved against the screen's own edges.
+        let fits_margin = own.width() <= bounds.width() + 0.5 && own.height() <= bounds.height() + 0.5;
+        let within = if fits_margin { bounds } else { screen };
         let offset = egui::vec2(
-            shift(own.left(), own.right(), bounds.left(), bounds.right()),
-            shift(own.top(), own.bottom(), bounds.top(), bounds.bottom()),
+            shift(own.left(), own.right(), within.left(), within.right()),
+            shift(own.top(), own.bottom(), within.top(), within.bottom()),
         );
         let target = egui::emath::TSTransform::from_translation(offset);
         let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);

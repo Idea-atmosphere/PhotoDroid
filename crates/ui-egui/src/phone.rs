@@ -1696,7 +1696,11 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The same margin rule's cap as the dock sheet's (§6.18). What the sheet is laid out at inside it is the phone's
     // own dialog width (`app/sizes_phone.json`), which is what keeps it wholly on the screen (§6.35).
     let share = margin_share(ui);
-    let menu_max_h = (ui.max_rect().height() - 160.0).max(180.0);
+    // The room the sheet stands in, less a little: the body scrolls only when it genuinely does not fit. Taken as
+    // the room less 160 pt — the sheet's title, footer and padding counted a second time, since the dialog takes
+    // those out of the room itself — the cap bit into a menu that fits, and the Debug row, which is how a phone
+    // turns the diagnostic log on, went below the fold where nothing could tap it (§6.35).
+    let menu_max_h = (ui.max_rect().height() - 24.0).max(180.0);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
         .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
