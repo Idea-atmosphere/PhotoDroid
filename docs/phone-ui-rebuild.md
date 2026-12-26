@@ -1218,6 +1218,10 @@ build pass, and the phone-layout geometry job fails only on the known accepted r
 footer's rows; not chased). 58 tests pass in that job, including the new regression test.
 
 Commit `56969e8`'s first revision of §6.38 described a "rename open for this layer" guard as live; it was not, and
-this revision of the section is the corrected account. The change that removes the dead guard follows in the next commit.
+this revision of the section is the corrected account. Commit `33bf1d5` removes the dead guard: a second tap on a
+Text layer or a smart object always reaches its edit command; the rename field protects itself by taking its own taps.
+
+CI 51939803460 (commit `33bf1d5`): all four other jobs green; the phone-layout geometry job fails only on the known
+accepted red (58 passed, 1 failed — the same `the_layers_menu_button_stands_at_the_start_of_the_panels_footer`).
 
 Not tested on a device.
