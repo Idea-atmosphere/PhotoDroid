@@ -1812,6 +1812,29 @@ fn a_double_tap_on_a_type_layers_picture_edits_its_text_at_once() {
 }
 
 #[test]
+fn a_double_tap_on_a_type_layers_thumbnail_while_the_canvas_editor_is_open_still_edits() {
+    // The reported bug: the canvas text editor holds the focus, and the drawer's second tap was taken to mean "the
+    // row's rename field is open" because any text field anywhere was the test. It never was the rename field; the
+    // second tap must edit the layer, and close the drawer.
+    let mut app = app_on(400, 500);
+    app.ui.tool = crate::state::Tool::Move;
+    app.run("type.create", json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    let ctx = app.ctx().clone();
+    crate::menus::invoke(&mut app, &ctx, "type.editText", json!({})).unwrap();
+    assert!(app.ui.text_edit.is_some(), "the text editor is open on the canvas: {}", app.ui.status);
+    let mut h = harness(app, UPRIGHT);
+    frames(&mut h, 4);
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    assert!(h.state().ui.text_edit.is_some(), "opening the drawer leaves the canvas editor open: {}", h.state().ui.status);
+    let (row, _) = layer_row(&h, "Edit me");
+    double_tap(&mut h, egui::pos2(row.left() + 24.0, row.center().y));
+    assert!(h.state().ui.text_edit.is_some(), "the double tap edits the layer: {}", h.state().ui.status);
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Closed, "the drawer is out of the way");
+    assert!(!h.state().framework.dialogs.shows_modal(), "and no Layer Style stands in the way");
+}
+
+#[test]
 fn a_double_tap_on_a_type_layers_name_renames_and_its_picture_edits() {
     // The same row, the two zones, one after the other: renaming leaves the layer's text alone and editing it leaves
     // the name alone.

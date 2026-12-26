@@ -301,9 +301,20 @@ fn map_event(app: &mut PhotocraftApp, ctx: &egui::Context, event: LayersEvent<La
             // On the phone the zone of the last tap decides what the next double tap does: a tap on a layer's picture
             // (`part` is the thumbnail it hit) keeps that row from renaming in place, so the second tap opens the text
             // or the smart object instead; a tap on the name leaves it renamable. The panel's own hit test says which
-            // it was, so nothing here measures the row (§6.35).
+            // it was, so nothing here measures the row (§6.35). The decision is written to the log every time: a row
+            // that would not edit on a double tap is answered by these lines, not by a guess.
             if crate::phone::active(app, ctx) {
                 app.phone_thumb_tap = select.part.and(single);
+                let zone = match (select.part, single) {
+                    (Some(part), _) => part_words(part).to_owned(),
+                    (None, Some(_)) => "the name band (no thumbnail)".to_owned(),
+                    (None, None) => "nothing in particular (multi-row or a clear)".to_owned(),
+                };
+                let said = match app.phone_thumb_tap {
+                    Some(id) => format!("ui: a tap on layer {} landed on {zone} — the row will not rename in place; the next double tap edits it", id.0),
+                    None => format!("ui: a tap on {zone} — the row (re)opens renaming on a second tap"),
+                };
+                crate::diag_line(move || said);
             }
             if select.part == Some(LayerPart::FrameContent)
                 && select.mods == Mods::default()
@@ -519,11 +530,16 @@ fn target_on_click(app: &mut PhotocraftApp, l: &Layer, was_active: bool, part: O
 }
 
 /// Withdraws a rename the Layers rows started. The list's own id is the panel's scope's (`"layers-rows"` with the
-/// document it shows), so the app can ask it to drop a rename without knowing where the field is.
+/// document it shows), so the app can ask it to drop a rename without knowing where the field is. The withdrawal is
+/// written to the log: it is how a double tap that meant "open the layer" and not "rename it" is told apart in one.
 fn cancel_row_rename(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let list = ctx.data(|d| d.get_temp::<egui::Id>(super::layers::list_id()));
     if let Some(list) = list {
+        let said = format!("ui: a rename is withdrawn for layer {} (a double tap asked for the layer itself)", app.layers_rename.map_or_else(|| "an open row's".to_owned(), |id| id.0.to_string()));
+        crate::diag_line(move || said);
         craft::ui::contract::cancel_rename::<LayerRowKey<LayerId>>(ctx, list);
+    } else {
+        crate::diag_line(|| "ui: a rename withdrawal found no rows list to speak to".to_string());
     }
     app.layers_rename = None;
 }
@@ -549,11 +565,25 @@ fn activate(
                 return;
             }
             let phone = crate::phone::active(app, ctx);
-            // Whether the row's rename field is open right now. The panel opens it on a second tap on the *name*,
-            // so a text field with the focus in it means this second tap was a rename and must be left to it. The
-            // field is the test and not the geometry, so this cannot disagree with what is on the screen
-            // (`phone_layout_tests`: "a double tap on a layer's name opens its rename field").
-            let renaming = ctx.text_edit_focused();
+            // Whether this row's rename field is open right now, as the app knows it: `app.layers_rename` holds the row
+            // whose rename the *app* asked for (the row menu's Rename, the rename shortcut), and only the one it asked
+            // for. The panel-opened rename (a second tap on the name) never reaches the app, which is fine: the panel
+            // takes that double click over the row and no `Activate` is reported for it. A focused text field is no
+            // sign of a rename at all — the canvas text editor, the options bar and every other field hold the focus on
+            // their own, and treating any of them as a rename swallowed every second tap aimed at editing the layer
+            // ("double tapping a layer does nothing"). The test is the state, not the geometry, so it cannot disagree
+            // with what is on the screen (`phone_layout_tests`: "a double tap on a layer's name opens its rename
+            // field").
+            let renaming = app.layers_rename == Some(id);
+            if phone {
+                let said = format!(
+                    "ui: a second tap on layer {} ({}) on {} — rename open for this layer: {renaming} (tap kept for the rename: {renaming})",
+                    id.0,
+                    l.content.kind_name(),
+                    activate_on_words(&on)
+                );
+                crate::diag_line(move || said);
+            }
             let command = match on {
                 ActivateOn::Thumbnail(LayerPart::LayerMask | LayerPart::VectorMask) => {
                     let kind = if on == ActivateOn::Thumbnail(LayerPart::VectorMask) { MaskKind::Vector } else { MaskKind::Pixel };
@@ -658,32 +688,46 @@ fn activate(
             // Text layer or a smart object opens that layer for editing. This is the "double tapping a smart object
             // opens Layer Style instead of letting me edit the text" that was reported. The desktop is unchanged,
             // and Layer Style for those two stays in the row's menu and the drawer's footer.
-            if crate::phone::active(app, ctx) && !ctx.text_edit_focused() {
-                let opens = match doc.layer(id).map(|l| &l.content) {
-                    Some(LayerContent::Text(_)) => Some("type.editText"),
-                    Some(LayerContent::Smart(_)) => Some("layer.smartObjects.editContents"),
-                    _ => None,
-                };
-                if let Some(command) = opens {
-                    let kind_name = doc.layer(id).map_or("a layer", |l| l.content.kind_name());
+            // The same app-side test as the row's: a second tap on the sub-row while *this layer's* rename is open is
+            // the rename's business, not an edit. A focused text field anywhere else (the canvas editor, a search box)
+            // no longer keeps the tap from opening the layer.
+            let fx_renaming = app.layers_rename == Some(id);
+            let fx_opens = match doc.layer(id).map(|l| &l.content) {
+                Some(LayerContent::Text(_)) => Some("type.editText"),
+                Some(LayerContent::Smart(_)) => Some("layer.smartObjects.editContents"),
+                _ => None,
+            };
+            if crate::phone::active(app, ctx) && fx_opens.is_some() {
+                // The phone never falls through to Layer Style for a Text layer or a smart object: the sub-row is the
+                // layer's own row as far as a finger is concerned. A second tap while this layer's rename is open is
+                // the rename's business and is swallowed, with a line saying so.
+                if fx_renaming {
                     let said = format!(
-                        "ui: a second tap on an fx sub-row (index {index:?}) of layer {} ({kind_name}) on the phone runs {command} — the layer opens, not Layer Style",
+                        "ui: a second tap on an fx sub-row (index {index:?}) of layer {} on the phone is swallowed: this layer's rename is open",
                         id.0
                     );
                     crate::diag_line(move || said);
-                    app.phone_thumb_tap = None;
-                    cancel_row_rename(app, ctx);
-                    app.ui.phone.sheet = crate::phone::Sheet::Closed;
-                    if active != Some(id) && app.run("layer.select", json!({"layer": id.0})).is_err() {
-                        return;
-                    }
-                    let params = if command == "type.editText" { json!({}) } else { json!({"layer": id.0}) };
-                    if let Err(e) = crate::menus::invoke(app, ctx, command, params) {
-                        app.ui.status = e;
-                        app.ui.status_error = true;
-                    }
                     return;
                 }
+                let command = fx_opens.unwrap_or("type.editText");
+                let kind_name = doc.layer(id).map_or("a layer", |l| l.content.kind_name());
+                let said = format!(
+                    "ui: a second tap on an fx sub-row (index {index:?}) of layer {} ({kind_name}) on the phone runs {command} — the layer opens, not Layer Style",
+                    id.0
+                );
+                crate::diag_line(move || said);
+                app.phone_thumb_tap = None;
+                cancel_row_rename(app, ctx);
+                app.ui.phone.sheet = crate::phone::Sheet::Closed;
+                if active != Some(id) && app.run("layer.select", json!({"layer": id.0})).is_err() {
+                    return;
+                }
+                let params = if command == "type.editText" { json!({}) } else { json!({"layer": id.0}) };
+                if let Err(e) = crate::menus::invoke(app, ctx, command, params) {
+                    app.ui.status = e;
+                    app.ui.status_error = true;
+                }
+                return;
             }
             let said = format!("ui: a double click on an fx sub-row (index {index:?}) of layer {} opens Layer Style", id.0);
             crate::diag_line(move || said);
@@ -837,7 +881,10 @@ fn menu_pick(app: &mut PhotocraftApp, ctx: &egui::Context, row: &Option<LayerRow
     let layer = row.as_ref().map(|r| *r.layer());
     if command == layers_tree::RENAME {
         if let Some(id) = layer {
+            crate::diag_line(move || format!("ui: the row menu asks for the rename field of layer {}", id.0));
             app.layers_rename = Some(id);
+        } else {
+            crate::diag_line(|| "ui: the row menu asked to rename, with no row to rename".to_string());
         }
         return;
     }

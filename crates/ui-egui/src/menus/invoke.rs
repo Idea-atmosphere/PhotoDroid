@@ -373,6 +373,7 @@ fn invoke_file_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, 
             let st = app.session.active().ok_or("no document")?;
             let id = params.get("layer").and_then(Value::as_u64).or(st.active_layer.map(|l| l.0)).ok_or("no active layer")?;
             st.doc.layer(photocraft_doc::LayerId(id)).ok_or("no such layer")?;
+            crate::diag_line(move || format!("ui: the Rename Layer command asks for the rename field of layer {id}"));
             app.layers_rename = Some(photocraft_doc::LayerId(id));
             Ok(Value::Null)
         }

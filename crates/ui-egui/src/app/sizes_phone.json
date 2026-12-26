@@ -13,6 +13,7 @@
     "size.dialog.wrap": 248,
     "size.dock.column": 290,
     "size.hit.target": 32,
+    "size.hit.slop": 10.0,
     "size.icon.glyph_md": 32,
     "size.icon.glyph_sm": 20,
     "size.icon.lg": 32,

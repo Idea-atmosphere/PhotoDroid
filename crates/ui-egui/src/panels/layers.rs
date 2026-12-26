@@ -85,10 +85,16 @@ pub(super) fn layers(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         panel = panel.focus_filter_name();
     }
     if let Some(id) = app.layers_rename {
+        // The app asked the panel for this row's rename field (the row menu's Rename, the rename shortcut). Written to
+        // the log, so the chain from the request to the field opening and back to the app (`requests_taken`) is one story.
+        crate::diag_line(move || format!("ui: the rename field is asked of the rows list for layer {}", id.0));
         panel = panel.start_rename(id);
     }
     let out = panel.show(ui);
     if out.requests_taken {
+        if let Some(id) = app.layers_rename {
+            crate::diag_line(move || format!("ui: the rows list took the rename request for layer {}", id.0));
+        }
         crate::layer_reveal::take(app);
         app.find_layers_focus = false;
         app.layers_rename = None;

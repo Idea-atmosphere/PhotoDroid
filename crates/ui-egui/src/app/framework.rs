@@ -1089,6 +1089,7 @@ mod tests {
             assert_eq!(number(&sizes, "size.dialog.button_height"), Some(44.0), "{name}: the footer's buttons are a finger high");
             assert!(number(&sizes, "size.plot.width").is_some_and(|plot| plot <= 200.0), "{name}: the Color Picker's square is narrowed");
             assert!(number(&sizes, "size.length.field.md").is_some_and(|field| field <= 140.0), "{name}: a dialog's fields are narrowed");
+            assert_eq!(number(&sizes, "size.hit.slop"), Some(10.0), "{name}: the rows answer a finger's taps (slop 3 is the desktop's)");
         }
     }
 
