@@ -1167,4 +1167,12 @@ From the phone's log and picture after §6.36 (`photocraft-log-12.txt`, build `1
 - The `phone_layout_tests` font sheet test now asserts the rows of the new list: at least one family row across
   the screen, fully on it.
 
+CI 51843797931 (commit `4fe2eff`): the UI crate type-checks, the interface tests and the APK build pass, and the
+phone-layout geometry job fails only on the known accepted red
+`the_layers_menu_button_stands_at_the_start_of_the_panels_footer` (menu's centre 6.0 pt above the footer's rows,
+asserted with `< 6.0`; the same red accepted before this change — not chased). The rewritten font sheet test
+(`the_font_sheet_shows_the_families_as_full_width_rows_on_the_screen`) passes, so the rows stand across the phone
+in the harness. The star is the one star glyph the app registers (`star-filled`), shown in the selected look when
+the family is a favourite.
+
 Not tested on a device.
