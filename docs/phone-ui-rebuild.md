@@ -1176,3 +1176,37 @@ in the harness. The star is the one star glyph the app registers (`star-filled`)
 the family is a favourite.
 
 Not tested on a device.
+
+## 6.38 — 2026-12-26 — A second tap edits even while a field elsewhere holds the focus
+
+From the phone's log (`photocraft-log-12.txt`, build after §6.37): a double tap on a Text layer or a smart object
+did nothing at all — "double tapping a layer does not go to editing" — because §6.36's test was `ctx.text_edit_focused()`,
+true whenever **any** egui text field held the focus, and the canvas text editor is open on the layers that were being
+double tapped. The tap was swallowed silently.
+
+- **The test is now the app-side state, not the focus.** `app.layers_rename == Some(id)` is the one sign that this
+  row's rename is open — the rename the app asked for (the row menu's Rename, the rename shortcut), tracked from
+  `layers.rs` (asked → taken) through to the field closing. A panel-opened rename (a second tap on the name) never
+  reaches the app: the panel takes that double click over the row and no `Activate` is reported for it, so it cannot
+  swallow the tap either. A focused text field anywhere else — the canvas editor, the options bar, a search box —
+  no longer keeps a second tap from editing the layer. The same test guards the `fx` sub-row branch.
+- **The finger's slop on the rows.** The phone size files set `size.hit.slop` to 10 pt (the desktop's 3); the UI
+  crate's framework test asserts it in both files.
+- **The log tells the double tap's whole story, with no private detail.** Every branch now writes a line: which zone
+  the tap landed on (`the thumbnail …` / `the name band …` / `nothing in particular`), whether the next double tap
+  will edit or rename, the rename asked (row menu, shortcut, the app's own request), the rename taken by the rows
+  list, the rename withdrawn by a double tap that meant "open the layer", and the tap swallowed because this layer's
+  rename is open. No line carries the rename's text or the layer's content.
+- One regression test, `a_double_tap_on_a_type_layers_thumbnail_while_the_canvas_editor_is_open_still_edits`: opens the
+  canvas editor, opens the layers drawer, double taps the row's thumbnail, and asserts the editor is still the surface
+  the tap went to (the drawer closed, no modal).
+
+Rejected and removed: the `ctx.text_edit_focused()` test (§6.36's own wording), and the dead `fx_renaming` guard it
+implied. The §6.37 docs' "all green but the known accepted red" carries forward unchanged by this change.
+
+CI 51937593346 (commit `4753b31`): the UI crate type-checks, the Android engine tests, the host tests and the APK
+build pass, and the phone-layout geometry job fails only on the known accepted red
+`the_layers_menu_button_stands_at_the_start_of_the_panels_footer` (same red, same menu centre 6.0 pt above the
+footer's rows; not chased). 58 tests pass in that job, including the new regression test.
+
+Not tested on a device.
