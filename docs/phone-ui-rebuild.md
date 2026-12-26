@@ -1184,29 +1184,40 @@ did nothing at all — "double tapping a layer does not go to editing" — becau
 true whenever **any** egui text field held the focus, and the canvas text editor is open on the layers that were being
 double tapped. The tap was swallowed silently.
 
-- **The test is now the app-side state, not the focus.** `app.layers_rename == Some(id)` is the one sign that this
-  row's rename is open — the rename the app asked for (the row menu's Rename, the rename shortcut), tracked from
-  `layers.rs` (asked → taken) through to the field closing. A panel-opened rename (a second tap on the name) never
-  reaches the app: the panel takes that double click over the row and no `Activate` is reported for it, so it cannot
-  swallow the tap either. A focused text field anywhere else — the canvas editor, the options bar, a search box —
-  no longer keeps a second tap from editing the layer. The same test guards the `fx` sub-row branch.
+- **The focus test is gone.** A focused text field is no sign of a rename: the canvas text editor, the options bar and
+  every other field hold the focus on their own. A second tap on a Text layer or a smart object now always reaches
+  its edit command — nothing in the app second-guesses it. What still protects a rename from a second tap is the
+  field itself: the panel reports no `Activate` for a double click that landed in the open rename field, and no
+  `Activate` for a double click on the layer's name at all while renaming (it is a rename gesture, handled inside
+  the rows list).
+- **No app-side "rename open" test is faked.** `app.layers_rename` holds the row whose rename the *app* asked for
+  (the row menu's Rename, the rename shortcut), but it is cleared the pass the rows list takes the request
+  (`requests_taken`), and the panel keeps its own rename state private — there is no event for the field opening or
+  closing, and no public handle on it. An earlier revision of this change tested `app.layers_rename == Some(id)` at
+  the second tap; it could never be true there, so the guard was dead code and the log lines describing it were
+  false. Removed; the only line the branch keeps is the plain `ui: a second tap on layer … on …` with the zone.
 - **The finger's slop on the rows.** The phone size files set `size.hit.slop` to 10 pt (the desktop's 3); the UI
   crate's framework test asserts it in both files.
-- **The log tells the double tap's whole story, with no private detail.** Every branch now writes a line: which zone
-  the tap landed on (`the thumbnail …` / `the name band …` / `nothing in particular`), whether the next double tap
-  will edit or rename, the rename asked (row menu, shortcut, the app's own request), the rename taken by the rows
-  list, the rename withdrawn by a double tap that meant "open the layer", and the tap swallowed because this layer's
-  rename is open. No line carries the rename's text or the layer's content.
+- **The log tells the double tap's story, with no private detail.** Lines: which zone the tap landed on
+  (`the thumbnail …` / `the name band …` / `nothing in particular`), whether the next double tap edits or renames,
+  the rename asked (row menu, shortcut, the app's own request), the rename taken by the rows list, the rename
+  withdrawn by a double tap that meant "open the layer". No line carries the rename's text or the layer's content.
 - One regression test, `a_double_tap_on_a_type_layers_thumbnail_while_the_canvas_editor_is_open_still_edits`: opens the
-  canvas editor, opens the layers drawer, double taps the row's thumbnail, and asserts the editor is still the surface
-  the tap went to (the drawer closed, no modal).
+  canvas editor, opens the layers drawer, double taps the row's thumbnail, and asserts the tap went to the layer
+  (the drawer closed, no modal).
 
-Rejected and removed: the `ctx.text_edit_focused()` test (§6.36's own wording), and the dead `fx_renaming` guard it
-implied. The §6.37 docs' "all green but the known accepted red" carries forward unchanged by this change.
+Rejected and removed: the `ctx.text_edit_focused()` test (§6.36's own wording), and the impossible app-side
+"rename open" guard it was briefly replaced with. One known hole is left open, honestly: a double tap on the
+*thumbnail* while the rename field is open edits the layer (the app cannot see the field; the field is the only
+protection, and it covers the name, not the thumbnail). If that is wrong on a device, the fix belongs in the rows
+list — e.g. an event for the rename ending — not in a guess in the app.
 
 CI 51937593346 (commit `4753b31`): the UI crate type-checks, the Android engine tests, the host tests and the APK
 build pass, and the phone-layout geometry job fails only on the known accepted red
 `the_layers_menu_button_stands_at_the_start_of_the_panels_footer` (same red, same menu centre 6.0 pt above the
 footer's rows; not chased). 58 tests pass in that job, including the new regression test.
+
+Commit `56969e8`'s first revision of §6.38 described a "rename open for this layer" guard as live; it was not, and
+this revision of the section is the corrected account. The change that removes the dead guard follows in the next commit.
 
 Not tested on a device.

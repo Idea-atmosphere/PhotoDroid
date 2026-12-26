@@ -565,19 +565,17 @@ fn activate(
                 return;
             }
             let phone = crate::phone::active(app, ctx);
-            // Whether this row's rename field is open right now, as the app knows it: `app.layers_rename` holds the row
-            // whose rename the *app* asked for (the row menu's Rename, the rename shortcut), and only the one it asked
-            // for. The panel-opened rename (a second tap on the name) never reaches the app, which is fine: the panel
-            // takes that double click over the row and no `Activate` is reported for it. A focused text field is no
-            // sign of a rename at all — the canvas text editor, the options bar and every other field hold the focus on
-            // their own, and treating any of them as a rename swallowed every second tap aimed at editing the layer
-            // ("double tapping a layer does nothing"). The test is the state, not the geometry, so it cannot disagree
-            // with what is on the screen (`phone_layout_tests`: "a double tap on a layer's name opens its rename
-            // field").
-            let renaming = app.layers_rename == Some(id);
+            // There is no app-side state that says a row's rename field is open: `app.layers_rename` is cleared the
+            // pass the rows list takes the request (`requests_taken`), and the panel keeps its own rename state
+            // private with no event for it opening or closing. What does hold the tap for a rename is the field
+            // itself — the panel reports no `Activate` for a double click that landed in the open field — and that
+            // is the protection this branch relies on. A focused text field is no sign of a rename at all: the
+            // canvas text editor, the options bar and every other field hold the focus on their own, and treating
+            // any of them as a rename swallowed every second tap aimed at editing the layer ("double tapping a
+            // layer does nothing").
             if phone {
                 let said = format!(
-                    "ui: a second tap on layer {} ({}) on {} — rename open for this layer: {renaming} (tap kept for the rename: {renaming})",
+                    "ui: a second tap on layer {} ({}) on {}",
                     id.0,
                     l.content.kind_name(),
                     activate_on_words(&on)
@@ -614,22 +612,13 @@ fn activate(
                 // it. On the desktop that is Layer Style, unchanged. **On the phone it opens the layer for editing**,
                 // for a Text layer and a smart object: a finger cannot aim at the picture alone, and until this was
                 // changed a second tap on the name's band did nothing at all — which is what "double tapping a layer
-                // does not go to editing, I have to tap again and again" was. The one second tap left to the name
-                // is the one that opened the rename field, and the field itself is the test of that (above). Layer
-                // Style for those two stays in the row's menu and in the drawer's footer.
+                // does not go to editing, I have to tap again and again" was. A second tap that means the rename is
+                // the field's to take (the panel reports no `Activate` for it); every other second tap opens the
+                // layer. Layer Style for those two stays in the row's menu and in the drawer's footer.
                 _ if phone && matches!(l.content, LayerContent::Text(_) | LayerContent::Smart(_)) => {
                     let kind = l.content.kind_name();
-                    if renaming {
-                        let said = format!(
-                            "ui: a second tap on layer {} ({kind}) on {} is left alone on the phone: the rename field is open, so it is a rename",
-                            id.0,
-                            activate_on_words(&on)
-                        );
-                        crate::diag_line(move || said);
-                        return;
-                    }
                     let said = format!(
-                        "ui: a second tap on layer {} ({kind}) on {} opens it for editing (phone layout in use, no rename field open)",
+                        "ui: a second tap on layer {} ({kind}) on {} opens it for editing (phone layout in use)",
                         id.0,
                         activate_on_words(&on)
                     );
@@ -688,27 +677,17 @@ fn activate(
             // Text layer or a smart object opens that layer for editing. This is the "double tapping a smart object
             // opens Layer Style instead of letting me edit the text" that was reported. The desktop is unchanged,
             // and Layer Style for those two stays in the row's menu and the drawer's footer.
-            // The same app-side test as the row's: a second tap on the sub-row while *this layer's* rename is open is
-            // the rename's business, not an edit. A focused text field anywhere else (the canvas editor, a search box)
-            // no longer keeps the tap from opening the layer.
-            let fx_renaming = app.layers_rename == Some(id);
+            // The layer's own row as far as a finger is concerned: on the phone a second tap on an `fx` sub-row of
+            // a Text layer or a smart object opens the layer for editing, never Layer Style. There is no app-side
+            // state that says a rename is open (see the row's branch above); the rename field takes its own taps,
+            // and anything else that reaches here is the layer's to answer.
             let fx_opens = match doc.layer(id).map(|l| &l.content) {
                 Some(LayerContent::Text(_)) => Some("type.editText"),
                 Some(LayerContent::Smart(_)) => Some("layer.smartObjects.editContents"),
                 _ => None,
             };
             if crate::phone::active(app, ctx) && fx_opens.is_some() {
-                // The phone never falls through to Layer Style for a Text layer or a smart object: the sub-row is the
-                // layer's own row as far as a finger is concerned. A second tap while this layer's rename is open is
-                // the rename's business and is swallowed, with a line saying so.
-                if fx_renaming {
-                    let said = format!(
-                        "ui: a second tap on an fx sub-row (index {index:?}) of layer {} on the phone is swallowed: this layer's rename is open",
-                        id.0
-                    );
-                    crate::diag_line(move || said);
-                    return;
-                }
+                // The phone never falls through to Layer Style for a Text layer or a smart object.
                 let command = fx_opens.unwrap_or("type.editText");
                 let kind_name = doc.layer(id).map_or("a layer", |l| l.content.kind_name());
                 let said = format!(
