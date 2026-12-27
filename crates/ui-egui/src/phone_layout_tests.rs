@@ -1794,6 +1794,17 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let top = phone::popup_over(&h.ctx);
     let dialog = crate::phone_windows::dialog_rect(&h.ctx);
     let body = phone::body_rect(&h.ctx);
+    let fields: Vec<egui::Rect> = h.query_all_by_role(egui::accesskit::Role::ComboBox).map(|n| n.rect()).collect();
+    let font_controls: Vec<egui::Rect> = h.query_all_by_label("Font").map(|n| n.rect()).collect();
+    let entries: Vec<String> = craft::ui::runtime::overlay::top(&h.ctx)
+        .map(|id| {
+            craft::ui::runtime::overlay::family(&h.ctx, id)
+                .iter()
+                .filter_map(|id| craft::ui::runtime::overlay::entry(&h.ctx, *id))
+                .map(|entry| format!("{:?} parent={:?} anchor={:?} rect={:?}", entry.id, entry.parent, entry.anchor, entry.rect))
+                .collect()
+        })
+        .unwrap_or_default();
     let layers: Vec<String> = h.ctx.memory(|memory| {
         memory
             .areas()
@@ -1813,7 +1824,7 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     for row in rows {
         assert!(
             screen.expand(1.0).contains_rect(row),
-            "the picker row {row:?} stands on the screen {screen:?}; top {top:?}; dialog {dialog:?}; body {body:?}; layers {layers:?}"
+            "the picker row {row:?} stands on the screen {screen:?}; top {top:?}; dialog {dialog:?}; body {body:?}; fields {fields:?}; font controls {font_controls:?}; entries {entries:?}; layers {layers:?}"
         );
     }
 }

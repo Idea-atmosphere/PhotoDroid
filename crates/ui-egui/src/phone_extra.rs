@@ -43,7 +43,11 @@ pub(crate) fn layer_menu_button(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut command: Option<(LayerId, bool, String)> = None;
     let mut color: Option<&'static str> = None;
     ui.vertical_centered(|ui| {
-        let button = IconButton::new(IconId::new("ellipsis")).label(t("Layer Menu").to_owned()).enabled(active.is_some()).show(ui);
+        let button = IconButton::new(IconId::new("ellipsis"))
+            .label(t("Layer Menu").to_owned())
+            .enabled(active.is_some())
+            .sizing(Sizing::Fill)
+            .show(ui);
         ui.ctx().data_mut(|d| d.insert_temp(layer_menu_rect_id(), button.rect));
         if button.clicked() {
             crate::diag_line(|| "ui: the layer menu button is tapped".to_string());
@@ -140,7 +144,7 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut action: Option<&'static str> = None;
     let mut family = current.clone();
     let mut picker_output: Option<craft::font_manager::picker::FontPickerOutput> = None;
-    let room = ui.max_rect();
+    let room = ui.max_rect().intersect(ctx.content_rect());
     let share = phone::margin_share(ui);
     let out = Dialog::new(t("Fonts").to_owned())
         .opened(Bind::bound(&mut open))
@@ -148,10 +152,11 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
-            // Give the field the sheet's room. The dropdown's anchor-width minimum then lets its list use that room
-            // instead of being confined to the framework's half-screen default, while the field itself stays inside
-            // the phone's sheet.
-            let field_width = (room.width() - 32.0).clamp(240.0, (room.width() - 24.0).max(240.0));
+            // Give the field the sheet's room without letting the dropdown's anchor-width minimum push its list past
+            // the phone. The dialog and the dropdown each need their own padding, so reserve 64 pt here and keep the
+            // field at most 24 pt from the screen's far edge. On a very narrow room, half the room is the usable floor.
+            let available = room.width().max(0.0);
+            let field_width = (available - 64.0).max(available * 0.5).min((available - 24.0).max(0.0));
             ui.set_min_width(field_width);
             ui.set_max_width(field_width);
             if has_folder {
