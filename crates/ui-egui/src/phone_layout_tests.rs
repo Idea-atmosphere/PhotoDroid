@@ -85,6 +85,7 @@ fn harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Ha
         .build_ui_state(
             |ui, app: &mut Box<crate::PhotocraftApp>| {
                 phone::chrome(app, ui);
+                phone::run_dialogs(app, ui);
                 crate::phone_windows::run(app, ui);
             },
             app,
@@ -1643,7 +1644,7 @@ fn the_color_picker_has_its_ok_and_cancel_on_the_screen() {
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
             phone::chrome(app, ui);
-            app.framework.dialogs.run(ui);
+            phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
         },
         app,
@@ -1662,16 +1663,14 @@ fn the_color_picker_has_its_ok_and_cancel_on_the_screen() {
 }
 
 #[test]
-fn the_menu_opens_a_large_font_sheet() {
+fn the_menu_does_not_duplicate_the_type_font_entry() {
     use egui_kittest::kittest::Queryable;
     let mut h = harness(app(), UPRIGHT);
     frames(&mut h, 4);
     tap(&mut h, "Menu");
     frames(&mut h, 2);
-    tap(&mut h, "Fonts");
-    frames(&mut h, 6);
-    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Fonts);
-    assert!(h.query_all_by_label("Close").next().is_some(), "the font sheet is drawn");
+    assert!(h.query_all_by_label("Fonts").next().is_none(), "Fonts stays on the Type tool's own entry, not a second hamburger row");
+    assert_eq!(h.state().ui.phone.sheet, phone::Sheet::Menu);
 }
 
 #[test]
@@ -1770,7 +1769,7 @@ fn the_layers_menu_button_opens_the_selected_layers_menu_on_the_screen() {
 }
 
 #[test]
-fn the_font_sheet_shows_the_families_as_full_width_rows_on_the_screen() {
+fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let mut app = app_on(400, 500);
     app.ui.tool = crate::state::Tool::Type;
     let mut h = harness(app, UPRIGHT);
@@ -1779,17 +1778,17 @@ fn the_font_sheet_shows_the_families_as_full_width_rows_on_the_screen() {
     crate::phone_extra::open_fonts(h.state_mut(), &ctx);
     frames(&mut h, 8);
     let screen = h.ctx.content_rect();
-    // The sheet draws the family list itself, across the whole phone: one long row per family, and a search box
-    // over them, nothing cut off at an edge (the framework's list capped its own width at half the screen).
+    // The standard picker owns the list now. Its rows may be narrower than the old custom full-width rows, but no
+    // family name or sample may be laid out past the phone's edge.
     use egui_kittest::kittest::Queryable as _;
     let rows: Vec<egui::Rect> = h
         .query_all_by_label_contains("Inter")
         .map(|n| n.rect())
-        .filter(|r| r.height() >= 44.0 && r.width() > screen.width() * 0.5)
+        .filter(|r| r.height() >= 44.0)
         .collect();
-    assert!(!rows.is_empty(), "the sheet lists the families in rows across the phone");
+    assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
     for row in rows {
-        assert!(screen.expand(1.0).contains_rect(row), "the row {row:?} stands on the screen {screen:?}");
+        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}");
     }
 }
 
@@ -1896,7 +1895,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
             phone::chrome(app, ui);
-            app.framework.dialogs.run(ui);
+            phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
         },
         app,

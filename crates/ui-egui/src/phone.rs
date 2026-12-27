@@ -42,11 +42,11 @@
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::overlay::{OverlayFit, ViewportShare};
+use craft::ui::contract::overlay::{OverlayFit, PopupRegion, ViewportShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
-use craft::ui::runtime::env::{SlotKey, WindowKey, Word, WordRows, Words, WordsOverride};
+use craft::ui::runtime::env::{BodyMode, ShellCx, SlotKey, WindowKey, Word, WordRows, Words, WordsOverride};
 use craft::ui::sections::{DialogRole, FooterButton};
 use craft::ui::shell::{AppShell, OptionsBarPlace, Slot, SlotSize};
 use serde_json::{Value, json};
@@ -166,6 +166,41 @@ fn body_rect_id() -> egui::Id {
 /// the window shows here: the body is what is left, so the keyboard's band leaves it smaller by exactly its height.
 pub fn body_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(body_rect_id()))
+}
+
+/// The room phone-owned dialogs and popups keep inside. The body is the room the phone's sheets already use; on the
+/// first pass, before the shell has recorded it, the content rect is the only geometry available. The margin is the
+/// phone's existing 12 pt rule on each side, not a transform applied after the framework has laid out a layer.
+fn overlay_region(ctx: &egui::Context) -> egui::Rect {
+    let screen = ctx.content_rect();
+    let body = body_rect(ctx).filter(|rect| rect.is_positive()).unwrap_or(screen);
+    let body = body.intersect(screen);
+    let region = if body.is_positive() { body.shrink(12.0) } else { screen };
+    if region.is_positive() { region } else { screen }
+}
+
+/// Runs `body` with the shell and popup regions that the phone's separate chrome and dialog host need. The phone's
+/// `AppShell` ends its own scope before the Fonts sheet is drawn, and PhotoDroid's raw `DialogHost` runs after that
+/// shell returns, so neither path inherits an embedded shell automatically. `ShellCx::with_region` makes modal and
+/// window layers use this room; `PopupRegion` gives their popups the same room. This is an environment scope, not a
+/// layer transform, and it does not affect the desktop frame.
+pub(crate) fn with_overlay_region<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let region = overlay_region(ui.ctx());
+    let shell = ShellCx::detached(WindowKey::main(), BodyMode::Normal, region).with_region(region);
+    craft::ui::runtime::env::with_env(
+        ui,
+        |overrides| {
+            shell.put(&mut overrides.values);
+            overrides.values.set(PopupRegion::new(Some(region)));
+        },
+        body,
+    )
+}
+
+/// The hosted-dialog pass used by both the phone frame and its geometry harnesses. Keeping the scope here, rather
+/// than only in `frame.rs`, makes the test exercise the same environment as the device path.
+pub(crate) fn run_dialogs(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
+    with_overlay_region(ui, |ui| crate::dialogs::run(app, ui));
 }
 
 fn tool_strip_rect_id() -> egui::Id {
@@ -517,8 +552,12 @@ struct TopBar {
 /// `ui_body` when [`active`]; the rest of the frame — the stages, the dialogs, the shortcuts — is shared with the
 /// desktop.
 pub fn chrome(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-    // Recorded so a drag that begins on a slider or a colour field stays theirs (`phone_scroll`).
-    crate::phone_scroll::record_controls(ui, "chrome", |ui| shell(app, ui));
+    // The Fonts sheet is drawn after `AppShell::show` has returned, so give the whole chrome pass the outer region as
+    // well as the shell's own nested scope. The hosted-dialog pass has its own scope around `dialogs::run`.
+    with_overlay_region(ui, |ui| {
+        // Recorded so a drag that begins on a slider or a colour field stays theirs (`phone_scroll`).
+        crate::phone_scroll::record_controls(ui, "chrome", |ui| shell(app, ui));
+    });
 }
 
 fn shell(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
@@ -1766,10 +1805,6 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
                     // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
                     ui.separator();
-                    if Button::new(t("Fonts").to_owned()).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.fonts = true;
-                    }
-                    ui.separator();
                     let on = photocraft_doc::diag::enabled();
                     if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
                         ask.debug = Some(!on);
@@ -1817,11 +1852,6 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         let ask = ask.borrow();
         (ask.go.clone(), ask.picked.clone(), ask.debug, ask.save_log)
     };
-    if ask.borrow().fonts {
-        app.ui.phone.menu_path.clear();
-        crate::phone_extra::open_fonts(app, ui.ctx());
-        return;
-    }
     if let Some(on) = debug {
         // The switch is a setting, not a command: the sheet stays open so its new state can be read.
         crate::menus::set_diagnostic_debug(app, on);
@@ -1857,7 +1887,6 @@ pub(crate) fn diagnostic_row(on: bool) -> String {
 /// What a pass of the menu sheet's body asked for: a page deeper (or shallower), or the command a row runs.
 #[derive(Default)]
 struct MenuAsk {
-    fonts: bool,
     go: Option<Vec<String>>,
     picked: Option<(String, Value)>,
     /// The Debug switch's new state, and a press on Save Diagnostic Log.

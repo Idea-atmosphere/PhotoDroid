@@ -267,7 +267,7 @@ impl PhotocraftApp {
             updates_ui::show(self, &ctx);
             crate::phone_scroll::record_controls(ui, "dialogs", |ui| {
                 prefs_ui::show_shortcuts(self, ui);
-                crate::dialogs::run(self, ui);
+                crate::phone::run_dialogs(self, ui);
                 canvas::extra_windows(self, ui);
                 // Whatever window is up is moved wholly onto the screen, and the Color Picker gets its own large OK
                 // and Cancel row, after the host has drawn them (§6.35).
