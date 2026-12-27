@@ -1785,14 +1785,14 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     // The standard picker owns the list now. Its rows may be narrower than the old custom full-width rows, but no
     // family name or sample may be laid out past the phone's edge.
     use egui_kittest::kittest::Queryable as _;
-    let found: Vec<(String, egui::Rect)> = h
+    let rows: Vec<egui::Rect> = h
         .query_all_by_label_contains("Inter")
-        .map(|n| (n.label().unwrap_or_default().to_owned(), n.rect()))
+        .map(|n| n.rect())
+        .filter(|r| r.height() >= 44.0)
         .collect();
-    let rows: Vec<egui::Rect> = found.iter().map(|(_, rect)| *rect).filter(|r| r.height() >= 44.0).collect();
-    assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet: {found:?}");
+    assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
     for row in rows {
-        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}; found {found:?}");
+        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}");
     }
 }
 
