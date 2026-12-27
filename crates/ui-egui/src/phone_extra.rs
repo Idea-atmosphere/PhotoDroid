@@ -14,7 +14,7 @@ use craft::layers::ui::panel::{LayersEvent, MenuTarget};
 use craft::layers::ui::tree::LayerRowKey;
 use craft::text::ui::character::CharacterChange;
 use craft::ui::buttons::IconButton;
-use craft::ui::contract::overlay::{OverlayFit, Trigger};
+use craft::ui::contract::overlay::Trigger;
 use craft::ui::menu::{Menu, MenuItem, menu_rows};
 use photocraft_doc::LayerId;
 use craft::ui::buttons::Button;
@@ -123,9 +123,9 @@ fn folder(app: &mut PhotocraftApp, action: &str) -> Option<String> {
     }
 }
 
-/// The font sheet: the folder's buttons over PhotoCraft's standard family picker. The picker keeps its search,
-/// preview banner, favourites and family samples; the phone sheet deliberately does not bind the desktop's filter
-/// column or chips, which do not fit the phone's room (§6.33).
+/// The font sheet: the folder's buttons over PhotoCraft's standard family picker. The picker keeps the desktop's
+/// search, preview banner, favourites, family samples, styles, recents and filter controls. The full-screen host gives
+/// that standard content the room it needs instead of hiding options or shrinking the samples.
 pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let mut fonts = crate::tools::type_tool::font_state(app);
@@ -144,21 +144,14 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut action: Option<&'static str> = None;
     let mut family = current.clone();
     let mut picker_output: Option<craft::font_manager::picker::FontPickerOutput> = None;
-    let room = ui.max_rect().intersect(ctx.content_rect());
-    let share = phone::margin_share(ui);
     let out = Dialog::new(t("Fonts").to_owned())
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {
-            // Give the field the sheet's room without letting the dropdown's anchor-width minimum push its list past
-            // the phone. The dialog and the dropdown each need their own padding, so reserve 64 pt here and keep the
-            // field at most 24 pt from the screen's far edge. On a very narrow room, half the room is the usable floor.
-            let available = room.width().max(0.0);
-            let field_width = (available - 64.0).max(available * 0.5).min((available - 24.0).max(0.0));
-            ui.set_min_width(field_width);
-            ui.set_max_width(field_width);
+            // The full-screen dialog gives the standard picker its whole body. In particular, do not cap the field or
+            // the dropdown to the old picture-room width: the filter controls and the family samples need the desktop
+            // picker's room, and the preview banner stays with them.
             if has_folder {
                 ui.horizontal_wrapped(|ui| {
                     if Button::new(t("Import Font…").to_owned()).show(ui).clicked() {

@@ -42,7 +42,7 @@
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::overlay::{OverlayFit, PopupRegion, ViewportShare};
+use craft::ui::contract::overlay::{FullScreenRegion, OverlayFit, PopupRegion, ViewportShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
@@ -168,15 +168,13 @@ pub fn body_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(body_rect_id()))
 }
 
-/// The room phone-owned dialogs and popups keep inside. The body is the room the phone's sheets already use; on the
-/// first pass, before the shell has recorded it, the content rect is the only geometry available. The margin is the
-/// phone's existing 12 pt rule on each side, not a transform applied after the framework has laid out a layer.
+/// The screen region phone-owned dialogs and popups use. This is the window's actual content rectangle, including
+/// the areas above and below the picture: a phone window is full-screen, not a small dialog centred in the canvas.
+/// The content rectangle already excludes the platform's unsafe areas, so no additional margin or layer transform is
+/// needed.
 fn overlay_region(ctx: &egui::Context) -> egui::Rect {
     let screen = ctx.content_rect();
-    let body = body_rect(ctx).filter(|rect| rect.is_positive()).unwrap_or(screen);
-    let body = body.intersect(screen);
-    let region = if body.is_positive() { body.shrink(12.0) } else { screen };
-    if region.is_positive() { region } else { screen }
+    if screen.is_positive() { screen } else { ctx.screen_rect() }
 }
 
 /// Runs `body` with the shell and popup regions that the phone's separate chrome and dialog host need. The phone's
@@ -191,6 +189,7 @@ pub(crate) fn with_overlay_region<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut e
         ui,
         |overrides| {
             shell.put(&mut overrides.values);
+            overrides.values.set(FullScreenRegion::new(region));
             overrides.values.set(PopupRegion::new(Some(region)));
         },
         body,

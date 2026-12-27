@@ -416,10 +416,12 @@ opt-level = 3
 
 # Keep the complete egui family and native event bridge on reviewed fork commits.
 
-# The font picker needs a narrow-window sizing fix that is not in the pinned
-# craft revision. Keep the rest of craft on that revision and patch only this crate.
+# Keep the reviewed craft revision, with the local fixes PhotoDroid needs:
+# - the font picker's narrow-window sizing fix;
+# - the host's explicit full-screen region for phone dialog and window layers.
 [patch."https://github.com/storytold/craft-libs"]
 craft-font-manager = { path = "crates/font-manager" }
+craft-ui-contract = { path = "crates/ui-contract" }
 
 [patch.crates-io]
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }

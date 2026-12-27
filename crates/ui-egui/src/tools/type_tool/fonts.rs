@@ -193,7 +193,11 @@ impl FontSourceState {
         // controls with a 40 pt sample are what a finger is for.
         let mut picker = FontPicker::new(words, family, photocraft_text::fonts::catalog())
             .settings(Bind::bound(&mut self.settings))
-            .served(&self.served);
+            // The phone sheet uses the same picker source as the desktop: filters and script choices are options,
+            // not a reason to drop the preview or the family samples.
+            .filters(Bind::bound(&mut self.filters))
+            .served(&self.served)
+            .scripts(&PICKER_SCRIPTS);
         if let Some(text) = self.preview_text.as_deref() {
             picker = picker.preview_text(text);
         }
