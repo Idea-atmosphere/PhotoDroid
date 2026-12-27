@@ -1791,8 +1791,30 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
         .filter(|r| r.height() >= 44.0)
         .collect();
     assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
+    let top = phone::popup_over(&h.ctx);
+    let dialog = crate::phone_windows::dialog_rect(&h.ctx);
+    let body = phone::body_rect(&h.ctx);
+    let layers: Vec<String> = h.ctx.memory(|memory| {
+        memory
+            .areas()
+            .visible_layer_ids()
+            .into_iter()
+            .map(|layer| {
+                format!(
+                    "{:?} {} {:?} {:?}",
+                    layer.order,
+                    layer.id.short_debug_format(),
+                    memory.area_rect(layer.id),
+                    h.ctx.layer_transform_to_global(layer)
+                )
+            })
+            .collect()
+    });
     for row in rows {
-        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}");
+        assert!(
+            screen.expand(1.0).contains_rect(row),
+            "the picker row {row:?} stands on the screen {screen:?}; top {top:?}; dialog {dialog:?}; body {body:?}; layers {layers:?}"
+        );
     }
 }
 
