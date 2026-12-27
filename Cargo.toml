@@ -19,6 +19,12 @@ repository = "https://github.com/Idea-atmosphere/PhotoDroid"
 craft = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", default-features = false }
 craft-font-catalog = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", default-features = false }
 craft-font-manager = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e", default-features = false }
+craft-font-store = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-fonts-build = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-behavior = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-host = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-theme = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
 craft-tracked = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
 craft-ui-macros = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
 # internal
@@ -409,6 +415,11 @@ opt-level = "z"
 opt-level = 3
 
 # Keep the complete egui family and native event bridge on reviewed fork commits.
+
+# The font picker needs a narrow-window sizing fix that is not in the pinned
+# craft revision. Keep the rest of craft on that revision and patch only this crate.
+[patch."https://github.com/storytold/craft-libs"]
+craft-font-manager = { path = "crates/font-manager" }
 
 [patch.crates-io]
 krilla = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }

@@ -1790,7 +1790,6 @@ dependencies = [
 [[package]]
 name = "craft-font-manager"
 version = "0.1.0"
-source = "git+https://github.com/storytold/craft-libs?rev=c42183229348285eb1e4e735e84fd5315fc3708e#c42183229348285eb1e4e735e84fd5315fc3708e"
 dependencies = [
  "craft-behavior",
  "craft-font-catalog",
