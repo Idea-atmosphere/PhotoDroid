@@ -1777,6 +1777,28 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let ctx = h.ctx.clone();
     crate::phone_extra::open_fonts(h.state_mut(), &ctx);
     frames(&mut h, 8);
+    use egui_kittest::kittest::{NodeT, Queryable as _};
+    // Keep the diagnostic short enough for the CI annotation. The raw bounds and the ancestor labels distinguish a
+    // row in the sheet from a row left over in the options bar's separate picker.
+    let describe = |n: &egui_kittest::Node<'_>| {
+        let access = n.accesskit_node();
+        let ancestors = std::iter::successors(n.parent(), |parent| parent.parent())
+            .take(6)
+            .map(|parent| {
+                let access = parent.accesskit_node();
+                format!("{:?}:{:?}", access.role(), access.label())
+            })
+            .collect::<Vec<_>>();
+        format!(
+            "rect={:?} raw={:?} role={:?} hidden={} ancestors={:?}",
+            n.rect(),
+            access.raw_bounds(),
+            access.role(),
+            access.is_hidden(),
+            ancestors
+        )
+    };
+    let font_targets: Vec<String> = h.query_all_by_label("Font").map(|n| describe(&n)).collect();
     // The standard picker starts closed, as it does on desktop. Open its field just as a phone user does before
     // measuring the family rows; the old custom sheet drew those rows without this second tap.
     tap(&mut h, "Font");
@@ -1784,12 +1806,11 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let screen = h.ctx.content_rect();
     // The standard picker owns the list now. Its rows may be narrower than the old custom full-width rows, but no
     // family name or sample may be laid out past the phone's edge.
-    use egui_kittest::kittest::Queryable as _;
     let rows: Vec<(egui::Rect, String)> = h
         .query_all_by_label_contains("Inter")
         .map(|n| {
             let rect = n.rect();
-            let node = format!("{n:?}");
+            let node = describe(&n);
             (rect, node)
         })
         .filter(|(r, _)| r.height() >= 44.0)
@@ -1799,13 +1820,22 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let dialog = crate::phone_windows::dialog_rect(&h.ctx);
     let body = phone::body_rect(&h.ctx);
     let fields: Vec<egui::Rect> = h.query_all_by_role(egui::accesskit::Role::ComboBox).map(|n| n.rect()).collect();
-    let font_controls: Vec<egui::Rect> = h.query_all_by_label("Font").map(|n| n.rect()).collect();
+    let font_controls: Vec<String> = h.query_all_by_label("Font").map(|n| describe(&n)).collect();
     let entries: Vec<String> = craft::ui::runtime::overlay::top(&h.ctx)
         .map(|id| {
             craft::ui::runtime::overlay::family(&h.ctx, id)
                 .iter()
                 .filter_map(|id| craft::ui::runtime::overlay::entry(&h.ctx, *id))
-                .map(|entry| format!("{:?} parent={:?} anchor={:?} rect={:?}", entry.id, entry.parent, entry.anchor, entry.rect))
+                .map(|entry| {
+                    format!(
+                        "{} parent={:?} rank={:?} anchor={:?} rect={:?}",
+                        entry.id.short_debug_format(),
+                        entry.parent.map(|id| id.short_debug_format()),
+                        entry.rank,
+                        entry.anchor,
+                        entry.rect
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -1828,7 +1858,7 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     for (row, node) in rows {
         assert!(
             screen.expand(1.0).contains_rect(row),
-            "the picker row {row:?} stands on the screen {screen:?}; node {node}; top {top:?}; dialog {dialog:?}; body {body:?}; fields {fields:?}; font controls {font_controls:?}; entries {entries:?}; layers {layers:?}"
+            "the picker row {row:?} stands on the screen {screen:?}; node {node}; font targets {font_targets:?}; top {top:?}; dialog {dialog:?}; body {body:?}; fields {fields:?}; font controls {font_controls:?}; entries {entries:?}; layers {layers:?}"
         );
     }
 }
