@@ -1785,10 +1785,14 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     // The standard picker owns the list now. Its rows may be narrower than the old custom full-width rows, but no
     // family name or sample may be laid out past the phone's edge.
     use egui_kittest::kittest::Queryable as _;
-    let rows: Vec<egui::Rect> = h
+    let rows: Vec<(egui::Rect, String)> = h
         .query_all_by_label_contains("Inter")
-        .map(|n| n.rect())
-        .filter(|r| r.height() >= 44.0)
+        .map(|n| {
+            let rect = n.rect();
+            let node = format!("{n:?}");
+            (rect, node)
+        })
+        .filter(|(r, _)| r.height() >= 44.0)
         .collect();
     assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
     let top = phone::popup_over(&h.ctx);
@@ -1821,10 +1825,10 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
             })
             .collect()
     });
-    for row in rows {
+    for (row, node) in rows {
         assert!(
             screen.expand(1.0).contains_rect(row),
-            "the picker row {row:?} stands on the screen {screen:?}; top {top:?}; dialog {dialog:?}; body {body:?}; fields {fields:?}; font controls {font_controls:?}; entries {entries:?}; layers {layers:?}"
+            "the picker row {row:?} stands on the screen {screen:?}; node {node}; top {top:?}; dialog {dialog:?}; body {body:?}; fields {fields:?}; font controls {font_controls:?}; entries {entries:?}; layers {layers:?}"
         );
     }
 }
