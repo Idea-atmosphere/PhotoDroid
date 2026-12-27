@@ -1777,18 +1777,22 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let ctx = h.ctx.clone();
     crate::phone_extra::open_fonts(h.state_mut(), &ctx);
     frames(&mut h, 8);
+    // The standard picker starts closed, as it does on desktop. Open its field just as a phone user does before
+    // measuring the family rows; the old custom sheet drew those rows without this second tap.
+    tap(&mut h, "Font");
+    frames(&mut h, 8);
     let screen = h.ctx.content_rect();
     // The standard picker owns the list now. Its rows may be narrower than the old custom full-width rows, but no
     // family name or sample may be laid out past the phone's edge.
     use egui_kittest::kittest::Queryable as _;
-    let rows: Vec<egui::Rect> = h
+    let found: Vec<(String, egui::Rect)> = h
         .query_all_by_label_contains("Inter")
-        .map(|n| n.rect())
-        .filter(|r| r.height() >= 44.0)
+        .map(|n| (n.label().unwrap_or_default().to_owned(), n.rect()))
         .collect();
-    assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
+    let rows: Vec<egui::Rect> = found.iter().map(|(_, rect)| *rect).filter(|r| r.height() >= 44.0).collect();
+    assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet: {found:?}");
     for row in rows {
-        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}");
+        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}; found {found:?}");
     }
 }
 
