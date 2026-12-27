@@ -122,6 +122,20 @@ getrandom = "0.3"
 # Monotonic clock on native and wasm (screenshot deadlines: a wall clock can jump).
 web-time = "1"
 
+# Dependencies of the locally patched UI contract crate. These match the pinned
+# craft revision; the remaining workspace dependencies are defined above.
+craft-keymap = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-testkit = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-window = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-quit = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-platform = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-codepage = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+craft-ui-test-kit = { git = "https://github.com/storytold/craft-libs", rev = "c42183229348285eb1e4e735e84fd5315fc3708e" }
+typeid = "1"
+scoped-tls = "1"
+smallvec = "1"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
