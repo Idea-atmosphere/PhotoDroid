@@ -11,6 +11,11 @@ use super::{PhotocraftApp, prefs};
 /// The notice a failed preferences write posts; a later successful write removes it.
 const SAVE_FAILED_TITLE: &str = "Preferences can't be saved";
 
+/// Poll asynchronous recovery writes without keeping an idle phone awake.
+const ON_CHANGE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
+/// Backoff after a failed on-change write; the next upkeep pass retries it.
+pub(super) const ON_CHANGE_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Per-frame upkeep: theme sync, persistence, autosave and the history log. `now` is the
 /// caller's monotonic clock (logic also runs on hidden ticks, where egui's input time is that of
 /// the last UI pass).
@@ -41,7 +46,18 @@ pub fn tick(app: &mut PhotocraftApp, ctx: &egui::Context, now: Instant) {
         app.prefs_rt.gpu_style = Some(style);
     }
     autosave(app, now);
-    if let Some(at) = [save_at, app.autosave.deadline()].into_iter().flatten().min() {
+    // A background writer does not wake egui itself. Keep polling while one is in flight so its
+    // outcome (and a newer edit waiting behind it) is seen even after the last finger lift.
+    if app.services.autosave_on_change && app.services.autosave.is_some() && !app.prefs_rt.autosave_on_change_in_flight.is_empty() {
+        ctx.request_repaint_after(ON_CHANGE_POLL);
+    }
+    let on_change_retry = if app.services.autosave_on_change && app.services.autosave.is_some() { app.prefs_rt.on_change_retry } else { None };
+    // While an on-change retry is waiting, the timer's ordinary interval must not overtake the
+    // short backoff (and may already be in the past). The retry timestamp is the wake-up deadline.
+    let retry_waiting = on_change_retry.is_some_and(|at| now < at);
+    let timer_deadline = if retry_waiting { None } else { app.autosave.deadline() };
+    let on_change_retry = on_change_retry.filter(|at| *at > now);
+    if let Some(at) = [save_at, timer_deadline, on_change_retry].into_iter().flatten().min() {
         ctx.request_repaint_after(at.saturating_duration_since(now));
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -212,7 +228,8 @@ fn link_updates(app: &mut PhotocraftApp, ctx: &egui::Context) {
 
 /// Background autosave of documents with unsaved changes every N minutes (File Handling). The
 /// timer (`app.autosave`) decides which documents are due and which recovery copies to discard;
-/// the write goes through `Services::autosave`.
+/// the write goes through `Services::autosave`. Mobile shells can instead ask for every changed
+/// revision (`Services::autosave_on_change`).
 ///
 /// A saved or closed document needs no `Autosave::forget` here: the timer's next `due` finds it
 /// clean or gone and lists it in `discard` (craft-platform autosave/timer.rs:124-132).
@@ -220,6 +237,7 @@ fn autosave(app: &mut PhotocraftApp, now: Instant) {
     if app.services.autosave.is_none() {
         return;
     }
+    let on_change = app.services.autosave_on_change;
     let fh = &app.session.prefs().file_handling;
     let interval = fh.autosave.then(|| interval_for_minutes(prefs::nearest_autosave_minutes(fh.autosave_minutes))).flatten();
     app.autosave.set_interval(interval);
@@ -227,9 +245,7 @@ fn autosave(app: &mut PhotocraftApp, now: Instant) {
     // frames before the next autosave interval, so failures are visible.
     if let Some(results) = app.services.autosave_results.as_mut() {
         for (id, revision, result) in results() {
-            if let Some(failed) = app.autosave.finished(id, revision, result) {
-                autosave_failed(app, failed);
-            }
+            finish_autosave(app, id, revision, result, now);
         }
     }
     // Apply Data Set's Preview is not the document: autosave waits until the preview ends, and
@@ -238,9 +254,27 @@ fn autosave(app: &mut PhotocraftApp, now: Instant) {
         return;
     }
     let docs: Vec<AutosaveDoc> = app.session.documents().iter().map(|d| AutosaveDoc { id: d.doc.id.0, revision: d.revision, dirty: d.is_dirty() }).collect();
-    let due = app.autosave.due(now, docs);
+    if on_change {
+        prepare_on_change(app, &docs);
+        if app.prefs_rt.on_change_retry.is_some_and(|at| now >= at) {
+            app.prefs_rt.on_change_retry = None;
+        }
+        // The timer remains authoritative for saved and in-flight revisions. Forcing its next due
+        // call makes every dirty revision eligible now, without writing an unchanged revision or
+        // duplicating one whose background write is still pending.
+        if app.prefs_rt.on_change_retry.is_none() {
+            app.autosave.autosave_now();
+        }
+    }
+    // Do not let the ordinary interval overtake the on-change backoff. Results have already been
+    // drained above; a clean or closed document is discarded on the retry pass at the latest.
+    let waiting_for_retry = on_change && app.prefs_rt.on_change_retry.is_some_and(|at| now < at);
+    let due = if waiting_for_retry { Default::default() } else { app.autosave.due(now, docs) };
     if let Some(discard) = app.services.discard_autosave.as_mut() {
         for id in &due.discard {
+            if on_change {
+                app.prefs_rt.autosave_on_change_in_flight.remove(id);
+            }
             discard(*id);
         }
     }
@@ -253,21 +287,46 @@ fn autosave(app: &mut PhotocraftApp, now: Instant) {
     let reports_later = app.services.autosave_results.is_some();
     for (doc, revision, path) in jobs {
         let Some(save) = app.services.autosave.as_mut() else { return };
+        if on_change {
+            app.prefs_rt.autosave_on_change_in_flight.insert(doc.id.0, revision);
+        }
         let queued = save(&doc, revision, path.as_deref());
         // Synchronous or mocked services report completion on return; a failure to queue is the
         // write's failure either way.
-        if (queued.is_err() || !reports_later)
-            && let Some(failed) = app.autosave.finished(doc.id.0, revision, queued)
-        {
-            autosave_failed(app, failed);
+        if queued.is_err() || !reports_later {
+            finish_autosave(app, doc.id.0, revision, queued, now);
         }
     }
 }
 
-/// The status line of a failed autosave (`Autosave::finished`'s text); the next interval retries.
-fn autosave_failed(app: &mut PhotocraftApp, text: String) {
+/// Keep the polling mirror in step with documents that are clean, closed, or gone. The timer
+/// remains responsible for the actual saved, in-flight, due, and discard decisions.
+fn prepare_on_change(app: &mut PhotocraftApp, docs: &[AutosaveDoc]) {
+    let live = |id: &u64| docs.iter().any(|doc| doc.id == *id && doc.dirty);
+    app.prefs_rt.autosave_on_change_in_flight.retain(|id, _| live(id));
+}
+
+/// Finish one timer write and mirror its result for on-change polling. A late result for an older
+/// revision must not clear a newer write's polling entry.
+fn finish_autosave(app: &mut PhotocraftApp, id: u64, revision: u64, result: Result<(), String>, now: Instant) {
+    let current = app.services.autosave_on_change && app.prefs_rt.autosave_on_change_in_flight.get(&id) == Some(&revision);
+    let failed = app.autosave.finished(id, revision, result);
+    if current {
+        app.prefs_rt.autosave_on_change_in_flight.remove(&id);
+    }
+    if let Some(failed) = failed {
+        autosave_failed(app, failed, now);
+    }
+}
+
+/// The status line of a failed autosave (`Autosave::finished`'s text); on-change shells retry
+/// after a short backoff, while other shells wait for their next interval.
+fn autosave_failed(app: &mut PhotocraftApp, text: String, now: Instant) {
     app.ui.status = text;
     app.ui.status_error = true;
+    if app.services.autosave_on_change {
+        app.prefs_rt.on_change_retry = Some(now + ON_CHANGE_RETRY);
+    }
 }
 
 /// Makes the next tick autosave every dirty document that has none in flight (tests, `prefs`

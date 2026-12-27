@@ -70,6 +70,11 @@ fn tick(app: &mut PhotocraftApp, ctx: &egui::Context) {
     super::save::tick(app, ctx, Instant::now());
 }
 
+/// One upkeep pass at a caller-supplied monotonic time, for autosave interval and retry tests.
+fn tick_at(app: &mut PhotocraftApp, ctx: &egui::Context, now: Instant) {
+    super::save::tick(app, ctx, now);
+}
+
 /// An app whose preferences live in `files`.
 fn app_on(files: &Arc<MemoryFiles>) -> Box<PhotocraftApp> {
     PhotocraftApp::new(photocraft_engine::Session::new(), services_on(files))
@@ -1546,6 +1551,123 @@ fn autosave_runs_for_dirty_documents() {
     autosave_now(&mut app);
     tick(&mut app, &ctx);
     assert_eq!(saved.lock().unwrap().len(), 2, "autosave off");
+}
+
+#[test]
+fn on_change_autosave_writes_dirty_revisions_without_waiting_for_the_interval() {
+    type Saved = Arc<Mutex<Vec<(u64, u64)>>>;
+    let saved: Saved = Arc::default();
+    let writes = saved.clone();
+    let mut app = PhotocraftApp::new(
+        photocraft_engine::Session::new(),
+        crate::Services {
+            autosave_on_change: true,
+            autosave: Some(Box::new(move |doc: &Arc<photocraft_doc::Document>, rev: u64, _path: Option<&str>| {
+                writes.lock().unwrap().push((doc.id.0, rev));
+                Ok(())
+            })),
+            ..Default::default()
+        },
+    );
+    let ctx = app.ctx().clone();
+    let start = Instant::now();
+    app.run("file.new", json!({"width": 8, "height": 8})).unwrap();
+    tick_at(&mut app, &ctx, start);
+    assert!(saved.lock().unwrap().is_empty(), "clean documents are not autosaved");
+
+    app.run("edit.fill", json!({"color": "#ff0000"})).unwrap();
+    let id = app.session.active().unwrap().doc.id.0;
+    let first_revision = app.session.active().unwrap().revision;
+    tick_at(&mut app, &ctx, start + Duration::from_secs(1));
+    assert_eq!(*saved.lock().unwrap(), [(id, first_revision)]);
+
+    // A second edit is written on its next upkeep pass, not at the ten-minute interval.
+    app.run("edit.fill", json!({"color": "#0000ff"})).unwrap();
+    let second_revision = app.session.active().unwrap().revision;
+    tick_at(&mut app, &ctx, start + Duration::from_secs(2));
+    assert_eq!(saved.lock().unwrap().len(), 2);
+    assert_eq!(saved.lock().unwrap()[1], (id, second_revision));
+    assert!(second_revision > first_revision);
+
+    tick_at(&mut app, &ctx, start + Duration::from_secs(3));
+    assert_eq!(saved.lock().unwrap().len(), 2, "an unchanged revision is not written twice");
+}
+
+#[test]
+fn on_change_autosave_coalesces_edits_while_a_write_is_in_flight() {
+    type Saved = Arc<Mutex<Vec<(u64, u64)>>>;
+    type Completed = Arc<Mutex<Vec<(u64, u64, Result<(), String>)>>>;
+    let saved: Saved = Arc::default();
+    let completed: Completed = Arc::default();
+    let (writes, results) = (saved.clone(), completed.clone());
+    let mut app = PhotocraftApp::new(
+        photocraft_engine::Session::new(),
+        crate::Services {
+            autosave_on_change: true,
+            autosave: Some(Box::new(move |doc: &Arc<photocraft_doc::Document>, rev: u64, _path: Option<&str>| {
+                writes.lock().unwrap().push((doc.id.0, rev));
+                Ok(())
+            })),
+            autosave_results: Some(Box::new(move || std::mem::take(&mut *results.lock().unwrap()))),
+            ..Default::default()
+        },
+    );
+    let ctx = app.ctx().clone();
+    let start = Instant::now();
+    app.run("file.new", json!({"width": 8, "height": 8})).unwrap();
+    tick_at(&mut app, &ctx, start);
+    app.run("edit.fill", json!({"color": "#ff0000"})).unwrap();
+    let id = app.session.active().unwrap().doc.id.0;
+    let first_revision = app.session.active().unwrap().revision;
+    tick_at(&mut app, &ctx, start + Duration::from_secs(1));
+    assert_eq!(*saved.lock().unwrap(), [(id, first_revision)]);
+
+    app.run("edit.fill", json!({"color": "#0000ff"})).unwrap();
+    let second_revision = app.session.active().unwrap().revision;
+    tick_at(&mut app, &ctx, start + Duration::from_secs(2));
+    assert_eq!(saved.lock().unwrap().len(), 1, "the older write is still in flight");
+
+    completed.lock().unwrap().push((id, first_revision, Ok(())));
+    tick_at(&mut app, &ctx, start + Duration::from_secs(3));
+    assert_eq!(saved.lock().unwrap().len(), 2, "the newer revision follows the completed write");
+    assert_eq!(saved.lock().unwrap()[1], (id, second_revision));
+
+    completed.lock().unwrap().push((id, second_revision, Ok(())));
+    tick_at(&mut app, &ctx, start + Duration::from_secs(4));
+    tick_at(&mut app, &ctx, start + Duration::from_secs(5));
+    assert_eq!(saved.lock().unwrap().len(), 2, "the completed revision is not queued again");
+}
+
+#[test]
+fn on_change_autosave_retries_a_failed_write_after_its_backoff() {
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let writer = attempts.clone();
+    let mut app = PhotocraftApp::new(
+        photocraft_engine::Session::new(),
+        crate::Services {
+            autosave_on_change: true,
+            autosave: Some(Box::new(move |_doc: &Arc<photocraft_doc::Document>, _rev: u64, _path: Option<&str>| {
+                let attempt = writer.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if attempt == 1 { Err("disk full".into()) } else { Ok(()) }
+            })),
+            ..Default::default()
+        },
+    );
+    let ctx = app.ctx().clone();
+    let start = Instant::now();
+    app.run("file.new", json!({"width": 8, "height": 8})).unwrap();
+    tick_at(&mut app, &ctx, start);
+    app.run("edit.fill", json!({"color": "#ff0000"})).unwrap();
+    let failed_at = start + Duration::from_secs(1);
+    tick_at(&mut app, &ctx, failed_at);
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(app.ui.status_error);
+
+    tick_at(&mut app, &ctx, failed_at + Duration::from_secs(1));
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 1, "the retry backs off");
+    tick_at(&mut app, &ctx, failed_at + super::save::ON_CHANGE_RETRY);
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 2, "the pending revision is retried");
+    assert!(app.prefs_rt.on_change_retry.is_none(), "an expired retry does not keep repainting");
 }
 
 #[test]

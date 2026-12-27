@@ -26,6 +26,11 @@ pub struct Runtime {
     log_len: usize,
     /// The preferences revision last handed to the settings writer.
     saved_rev: u64,
+    /// Background recovery writes still awaiting a result. The timer owns saved and in-flight
+    /// revisions; this mirror only keeps the phone's upkeep pass polling while a write is pending.
+    autosave_on_change_in_flight: std::collections::HashMap<u64, u64>,
+    /// Don't retry a failed on-change write before this monotonic time.
+    on_change_retry: Option<std::time::Instant>,
     #[cfg(target_arch = "wasm32")]
     pub(super) saved_colors: Option<Value>,
     /// The open Keyboard Shortcuts and Menus window.

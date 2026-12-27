@@ -335,6 +335,27 @@ fn the_virtual_keyboard_takes_the_foot_of_the_screen_and_no_more() {
     );
 }
 
+#[test]
+fn the_app_input_hook_delivers_virtual_keyboard_events() {
+    let mut h = harness(app(), UPRIGHT);
+    frames(&mut h, 4);
+    let key = crate::virtual_input::rows(crate::virtual_input::Lang::En, crate::virtual_input::Page::Letters)
+        .into_iter()
+        .flatten()
+        .find(|key| key.label == "q")
+        .expect("the English keyboard has q");
+    h.state_mut().virtual_input.press(&key, 0.0);
+    let ctx = h.ctx.clone();
+    let mut raw = egui::RawInput::default();
+    eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut raw);
+    assert!(
+        raw.events.iter().any(|event| matches!(event, egui::Event::Text(text) if text == "q")),
+        "the key's text reaches the next frame's input: {:?}",
+        raw.events
+    );
+    assert!(h.state().virtual_input.queued().is_empty(), "the queue was drained");
+}
+
 /// Taps the menu sheet's Debug row, whose label carries the switch's state ("Debug — off").
 fn that_taps_the_debug_row(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
     use egui_kittest::kittest::{NodeT, Queryable};

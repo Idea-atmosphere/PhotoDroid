@@ -452,8 +452,9 @@ pub fn services(dirs: &Dirs, link: &Link) -> Services {
         autosave: Some(Box::new(move |doc: &Arc<Document>, revision: u64, path: Option<&str>| {
             with_store(&autosave_store, |s| s.autosave_checked(doc, revision, path.map(str::to_string))).and_then(|queued| queued)
         })),
-        // Android must not wait ten minutes for crash recovery: each changed revision is queued
-        // on its next upkeep pass, while the incremental background writer coalesces rapid edits.
+        // Android must not wait ten minutes for crash recovery: dirty revisions become eligible
+        // on each upkeep pass, while the incremental writer coalesces rapid edits.
+        autosave_on_change: true,
         autosave_results: Some(Box::new(move || with_store(&results_store, |s| s.take_completed()).unwrap_or_default())),
         flush_autosaves: Some(Box::new(move || with_store(&flush_store, |s| s.flush()).unwrap_or_default())),
         discard_autosave: Some(Box::new(move |id: u64| {

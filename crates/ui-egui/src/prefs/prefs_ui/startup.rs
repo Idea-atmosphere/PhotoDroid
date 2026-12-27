@@ -168,6 +168,7 @@ fn finish_recovery(app: &mut PhotocraftApp, key: &str, v: &Value) {
     };
     // Track the admitted snapshot's revision, even if another job has already edited it.
     app.autosave.mark_autosaved(id.0, revision);
+    app.prefs_rt.autosave_on_change_in_flight.remove(&id.0);
     if let Some(adopt) = app.services.adopt_autosave.as_mut() {
         adopt(id.0, key);
     }

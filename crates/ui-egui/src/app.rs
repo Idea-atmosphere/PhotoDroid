@@ -302,6 +302,9 @@ impl eframe::App for PhotocraftApp {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         let frame_start = gpu_canvas::now_ms();
         self.framework_before_input(ctx);
+        // The phone's virtual keyboard queues its events for the next frame. They take the
+        // hardware's route, so the clipboard and shortcut handling below applies to them too.
+        raw_input.events.extend(self.virtual_input.take_events());
         #[cfg(not(target_arch = "wasm32"))]
         crate::text::installed_fonts::on_input(raw_input);
         if let Some(tablet_poll) = self.services.tablet_poll.as_mut() {
