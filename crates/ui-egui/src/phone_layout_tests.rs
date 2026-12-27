@@ -1791,6 +1791,18 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
         .filter(|r| r.height() >= 44.0)
         .collect();
     assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
+    assert!(
+        h.query_all_by_label_contains("Inter: Sample").next().is_some(),
+        "the narrow phone sheet keeps the family samples"
+    );
+    assert!(
+        h.query_all_by_label_contains("Favorite Inter").next().is_some(),
+        "the narrow phone sheet keeps the favourite control"
+    );
+    assert!(
+        h.query_all_by_label_contains("Font preview:").next().is_some(),
+        "the narrow phone sheet keeps the preview banner"
+    );
     for row in rows {
         assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}");
     }

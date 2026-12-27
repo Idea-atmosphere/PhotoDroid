@@ -85,8 +85,8 @@ impl Component for FontPreviewBanner<'_> {
         Sense::empty()
     }
 
-/// It asks for its padding alone across and fills the width the flow offers, so the menu around it keeps its width
-/// whichever family's name and sample it shows; as high as the padding, the name line, the gap and the sample band.
+    /// It asks for its padding alone across and fills the width the flow offers, so the menu around it keeps its width
+    /// whichever family's name and sample it shows; as high as the padding, the name line, the gap and the sample band.
     fn measure(&mut self, cx: &MeasureCx<'_, Self>) -> Vec2 {
         let style = cx.style;
         Vec2::new(2.0 * style.pad, 2.0 * style.pad + style.name_line + style.gap + style.band)
