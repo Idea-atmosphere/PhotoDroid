@@ -725,7 +725,8 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
     // the families stand on the sheet's own surface and the list scrolls inside it. The report of §6.45 shows the
     // anchored list 30 pt from the screen's top, 740 pt tall, most of it below the glass, with the sheet's field behind
     // it. A window's own popups (no `PopupRegion`) keep the anchored dropdown of the desktop.
-    if let Some(room) = cx.env.get::<PopupRegion>().0.filter(|room| room.is_positive()) {
+    let room = cx.env.get::<PopupRegion>().0.filter(|room| room.is_positive());
+    if let Some(room) = room {
         overlay = overlay
             .place(Place::Float(FloatPlace::centred()))
             .fit(OverlayFit::ContentCapped(ViewportShare::new(1.0, 1.0)))
@@ -736,8 +737,10 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
     let events = ui.show(popup, overlay, |ui, _| {
         let mut events = Vec::new();
         // Filling: a placed room is the surface, so the body takes it rather than its content's height. In a window's
-        // anchored popup the stack is content-sized, which is what the desktop expects.
-        Stack::new().fill().show(ui, |ui, _| {
+        // anchored popup the stack is content-sized, as it always was, so nothing changes for a desktop.
+        let stack = Stack::new();
+        let stack = if room.is_some() { stack.fill() } else { stack };
+        stack.show(ui, |ui, _| {
             if let Some(text) = banner_text {
                 let shown_name = banner_shown_name(&slots, &infos, &banner_family, &language_code, settings.as_ref());
                 let face = infos.families.get(&banner_family).map_or(SampleFace::Missing, |info| SampleFace::Face {
