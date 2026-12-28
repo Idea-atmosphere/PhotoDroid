@@ -145,11 +145,15 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     // written once a frame instead of once a window. One report from a phone had that line 1338 times, one for every
     // frame of the four minutes a sheet stood open.
     let now = sheet.map(|(layer, landed)| (layer.id, landed));
-    // The key is what the line says: the window and where it landed, to the point, so a window that moves or changes
-    // size is written again and one that stands still is not.
-    let key = now.map_or(0, |(layer, landed)| {
+    // The key is what the line says: where the window landed, to the point, so a window that moves or changes size is
+    // written again and one that stands still is not.
+    //
+    // Not the layer's id. Two layers stand at a dialog's rect — the dialog and its own chrome — and
+    // `visible_layer_ids` promises no order, so the id alternated between them from frame to frame and the same text
+    // was written again and again: one report had this one line 747 times, a hundred of them identical in a row
+    // (§6.42). Nothing in the line names the layer, so nothing in its key should either.
+    let key = now.map_or(0, |(_, landed)| {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&layer, &mut hasher);
         for value in [landed.min.x, landed.min.y, landed.max.x, landed.max.y] {
             std::hash::Hash::hash(&(value.round() as i64), &mut hasher);
         }

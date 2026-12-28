@@ -530,6 +530,9 @@ pub struct PhoneLayout {
     pub sheet: Sheet,
     /// The menus' open path, outermost first: a title, then its submenus. Empty on the first page.
     pub menu_path: Vec<String>,
+    /// The menu title the sheet's first page shows, as an index into the bar's menus: the tab row under the sheet's
+    /// title (`menu_sheet`), the drawer's own pattern at the menus' level.
+    pub menu_tab: usize,
     /// The dock group the sheet shows, as an index into [`SHEET_GROUPS`].
     pub group: usize,
     /// The active panel in each group, remembered when switching groups.
@@ -1005,6 +1008,28 @@ fn bar_button(ui: &mut egui::Ui, icon: &'static str, side: f32, on: bool, enable
     bar_button_response(ui, icon, side, on, enabled, label).clicked() && enabled
 }
 
+/// A menu title as a tab: a chip a finger's own height and as wide as its word, lit while it is the chosen one.
+///
+/// Drawn by hand for the same reason the bar's squares are ([`bar_button_response`]): a `Button` sizes itself by the
+/// environment's control size — 32 pt in this shell — and a row of 32 pt tabs is the compression this layout exists to
+/// avoid. The chip takes its width from its own word, so a sheet's row of tabs is the bar's order and nothing more.
+fn tab_button(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
+    let tokens = crate::theme::Tokens::get(ui.ctx());
+    let font = egui::FontId::proportional(15.0);
+    let width = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::PLACEHOLDER).size().x + 24.0;
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width.ceil(), FINGER), egui::Sense::click());
+    let visuals = ui.style().interact_selectable(&response, on);
+    if on {
+        ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.accent_soft);
+    } else if response.hovered() {
+        ui.painter().rect_filled(rect.shrink(2.0), tokens.radius, tokens.hover);
+    }
+    let ink = if on { tokens.accent_text } else { visuals.fg_stroke.color };
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, ink);
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label));
+    response.clicked()
+}
+
 /// The buttons floating at the picture's foot while the pointer is on or a selection tool is in use: undo and redo,
 /// the end of a lasso's outline (finish or cancel it) and, with the pointer, its right click and the precise mode.
 ///
@@ -1478,6 +1503,24 @@ const DRAWER_CLOSE: f32 = 0.36;
 /// The drawer's head: the grab handle and the title row, the part a finger drags it by.
 const DRAWER_HEAD: f32 = 60.0;
 
+/// The room the panels drawer stands in: the room the shell drew in, the picture's own room, and the screen, cut to
+/// the screen's own edges.
+///
+/// Cut to the screen because the `ui` a pass is handed is the frame's, and a frame's room can hang past the glass — a
+/// report had the drawer's sheet at `8,408 391x466` on a 407x836 screen, 38 pt of its foot below it, which is the last
+/// rows of every panel drawn where nothing can tap them (§6.42). A bottom sheet stands on the screen's foot whatever
+/// room the pass was given; and its head starts at the picture's, so the bands above it keep theirs.
+fn drawer_room(window: egui::Rect, picture: Option<egui::Rect>, screen: egui::Rect, keys_on: bool) -> egui::Rect {
+    let window = {
+        let cut = window.intersect(screen);
+        if cut.is_positive() { cut } else { screen }
+    };
+    let picture = picture.unwrap_or(window).intersect(window);
+    let top = if picture.is_positive() { picture.top() } else { window.top() };
+    let foot = if keys_on { picture.bottom() } else { window.bottom() };
+    egui::Rect::from_min_max(egui::pos2(window.left(), top), egui::pos2(window.right(), foot))
+}
+
 /// The dock sheet: a drawer that slides up from the foot of the screen over the bars, as a phone's bottom sheet does.
 /// Its head is dragged to make it taller or shorter and, pulled low, to close it; a tap on the picture above closes it
 /// too. In it, the group icons, the chosen group's panel tabs, and the one chosen panel over all the height that is
@@ -1496,10 +1539,13 @@ fn dock_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 
     // Under the top bar, down to the window's foot, over the options row and the strip; with the keys up it stands
     // on the picture's room, above them.
-    let window = ui.max_rect();
-    let picture = body_rect(&ctx).unwrap_or(window);
-    let foot = if app.virtual_input.keyboard_on() { picture.bottom() } else { window.bottom() };
-    let room = egui::Rect::from_min_max(egui::pos2(window.left(), picture.top()), egui::pos2(window.right(), foot));
+    //
+    // The room is cut to the **screen**, not taken from the `ui` this runs in. A pass is handed the frame's own ui,
+    // and one report had the drawer's sheet at `8,408 391x466` on a 407x836 screen: the sheet's foot stood 38 pt
+    // below the glass, so the last rows of every panel — the Layers row's menu button among them — were drawn where
+    // nothing can tap them, and the drawer "opened 392 past the bottom" (§6.42). A bottom sheet stands on the screen's
+    // own foot whatever room the pass was given.
+    let room = drawer_room(ui.max_rect(), body_rect(&ctx), screen_rect(&ctx), app.virtual_input.keyboard_on());
     let most = room.height().max(1.0);
 
     let share_id = egui::Id::unique("phone-drawer-share");
@@ -1825,7 +1871,20 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // The dialog keeps its body for the pass and may run it again to cost itself, so what the body reads is owned and
     // handed over once, and what it answers lands in a cell the sheet reads after the pass.
     let mut titles: Option<Vec<String>> = Some(bar.menus.iter().map(|menu| menu.title.clone()).collect());
-    let mut level: Option<Vec<Node>> = Some(if path.is_empty() { Vec::new() } else { nodes_at(&bar, &path).into_iter().cloned().collect() });
+    // The first page is the drawer's pattern at the menus' level: a tab for each menu across the top, and the chosen
+    // menu's rows under the tabs. It used to be a list of the titles themselves — one row per menu, then a second page
+    // — which on a phone was a sheet of five rows and two pages of scrolling for a menu that fits as one tab row and
+    // its rows (§6.42). The tabs are the bar's own order, so a menu is where the desktop's bar puts it.
+    let tab = app.ui.phone.menu_tab.min(titles.as_ref().map_or(0, |titles| titles.len().saturating_sub(1)));
+    let mut level: Option<Vec<Node>> = Some(if path.is_empty() {
+        titles
+            .as_ref()
+            .and_then(|titles| titles.get(tab))
+            .map(|title| nodes_at(&bar, std::slice::from_ref(title)).into_iter().cloned().collect())
+            .unwrap_or_default()
+    } else {
+        nodes_at(&bar, &path).into_iter().cloned().collect()
+    });
     let ask = Rc::new(RefCell::new(MenuAsk::default()));
     // The sheet's open state is the app's, not a slot of the dialog's own: a dialog with no binding keeps its state
     // where its opener left it, and the sheet's opener is the bar's Menu button whose press this pass has already
@@ -1856,27 +1915,22 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 // sheet would show only the rows that are not in the list (its foot's).
                 let (no_titles, no_nodes) = (Vec::new(), Vec::new());
                 if path.is_empty() {
-                    for title in titles.as_deref().unwrap_or(&no_titles) {
-                        // English text is the fallback: the layout above already translated what it could.
-                        if Button::new(t(title).to_owned()).sizing(Sizing::FillWidth).show(ui).clicked() {
-                            ask.go = Some(vec![title.clone()]);
+                    // The menu titles as tabs, a finger's own size and wrapped to the sheet's width: every menu stays
+                    // in reach on one row or two, and the rows of the chosen one stand under them.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
+                        for (at, title) in titles.as_deref().unwrap_or(&no_titles).iter().enumerate() {
+                            // English text is the fallback: the layout above already translated what it could.
+                            if tab_button(ui, t(title), at == tab) {
+                                ask.tab = Some(at);
+                            }
                         }
-                    }
-                    // The old layout's menu foot: the diagnostic log's switch and a way to put the log in its file
-                    // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
-                    // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
+                    });
                     ui.separator();
-                    let on = photocraft_doc::diag::enabled();
-                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.debug = Some(!on);
-                    }
-                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.save_log = true;
-                    }
-                } else {
-                    if IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked() {
-                        ask.go = Some(path[..path.len() - 1].to_vec());
-                    }
+                } else if IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked() {
+                    ask.go = Some(path[..path.len() - 1].to_vec());
+                }
+                {
                     for node in level.as_deref().unwrap_or(&no_nodes) {
                         match node {
                             Node::Item(item) => {
@@ -1909,13 +1963,29 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
+                if path.is_empty() {
+                    // The old layout's menu foot: the diagnostic log's switch and a way to put the log in its file
+                    // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
+                    // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
+                    ui.separator();
+                    let on = photocraft_doc::diag::enabled();
+                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
+                        ask.debug = Some(!on);
+                    }
+                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
+                        ask.save_log = true;
+                    }
+                }
                 });
             }
         });
-    let (go, picked, debug, save_log) = {
+    let (go, tab, picked, debug, save_log) = {
         let ask = ask.borrow();
-        (ask.go.clone(), ask.picked.clone(), ask.debug, ask.save_log)
+        (ask.go.clone(), ask.tab, ask.picked.clone(), ask.debug, ask.save_log)
     };
+    if let Some(tab) = tab {
+        app.ui.phone.menu_tab = tab;
+    }
     if let Some(on) = debug {
         // The switch is a setting, not a command: the sheet stays open so its new state can be read.
         crate::menus::set_diagnostic_debug(app, on);
@@ -1952,6 +2022,8 @@ pub(crate) fn diagnostic_row(on: bool) -> String {
 #[derive(Default)]
 struct MenuAsk {
     go: Option<Vec<String>>,
+    /// A press on one of the first page's tabs.
+    tab: Option<usize>,
     picked: Option<(String, Value)>,
     /// The Debug switch's new state, and a press on Save Diagnostic Log.
     debug: Option<bool>,
@@ -1995,5 +2067,36 @@ fn run(app: &mut PhotocraftApp, id: &str, params: Value) {
         // A refusal shows in the status line, the way every other refusal does.
         app.ui.status = reason;
         app.ui.status_error = true;
+    }
+}
+
+#[cfg(test)]
+mod room_tests {
+    use super::drawer_room;
+
+    /// The drawer stands on the **screen's** foot, not on the foot of whatever room the pass was handed. One report
+    /// from a phone had its sheet at `8,408 391x466` on a 407x836 screen: 38 pt of it — the last rows of every panel —
+    /// below the glass, and the line that named it said "392 past the bottom" while it opened (§6.42).
+    #[test]
+    fn the_drawers_room_is_the_screens_whatever_room_the_pass_was_given() {
+        let screen = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(407.0, 836.0));
+        // The report's own numbers: the shell's room ran 38 pt past the foot and 8 pt in from each side.
+        let window = egui::Rect::from_min_max(egui::pos2(8.0, 8.0), egui::pos2(399.0, 874.0));
+        let picture = egui::Rect::from_min_max(egui::pos2(0.0, 91.0), egui::pos2(407.0, 779.0));
+        let room = drawer_room(window, Some(picture), screen, false);
+        assert_eq!(room.bottom(), screen.bottom(), "the drawer's foot is the screen's foot: {room:?}");
+        assert_eq!(room.top(), picture.top(), "and its head starts at the picture's top: {room:?}");
+        assert!(screen.contains_rect(room), "{room:?} stands on {screen:?}");
+        // The keys up: it stands on the picture's foot, above them, and still inside the screen.
+        let room = drawer_room(window, Some(picture), screen, true);
+        assert_eq!(room.bottom(), picture.bottom(), "with the keys up the drawer stands on the picture: {room:?}");
+        assert!(screen.contains_rect(room), "{room:?} stands on {screen:?}");
+        // A shell room wholly inside the screen keeps its own edges: the cut takes only what hangs past them.
+        let inside = egui::Rect::from_min_max(egui::pos2(12.0, 12.0), egui::pos2(395.0, 828.0));
+        let room = drawer_room(inside, Some(picture), screen, false);
+        assert_eq!((room.left(), room.right(), room.bottom()), (12.0, 395.0, 828.0), "{room:?}");
+        // And a room that is not a room at all falls back to the screen rather than to nothing.
+        let room = drawer_room(egui::Rect::NOTHING, None, screen, false);
+        assert!(screen.contains_rect(room), "{room:?} stands on {screen:?}");
     }
 }

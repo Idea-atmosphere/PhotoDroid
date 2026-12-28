@@ -2,9 +2,13 @@
 //! budget ([`super::measure`]) and the import admission budget (`photocraft_io::memory`), so
 //! there is one detector of available RAM.
 //!
-//! - Linux: `/proc/meminfo` `MemAvailable`, capped by the process's memory cgroup (v2
+//! - Linux and Android: `/proc/meminfo` `MemAvailable`, capped by the process's memory cgroup (v2
 //!   `memory.max`/`memory.high` and v1 `memory.limit_in_bytes`/`memsw`, with every visible
-//!   ancestor); a cgroup that exists but cannot be read fails closed.
+//!   ancestor); a cgroup that exists but cannot be read fails closed. Android is Linux: it has
+//!   the same two files, and the phone's own Memory Usage cap is a third of what this reports
+//!   (`prefs::phone_memory_usage_cap_mb`). It used to be in the "elsewhere" arm, so a phone
+//!   reported no memory at all — the launch line of one run said `RAM not reported` — and the
+//!   cap it had just been given was never applied.
 //! - Windows: `GlobalMemoryStatusEx` available physical memory and commit headroom.
 //! - macOS: the reclaimable pool from the VM counters (free, file-backed, purgeable).
 //! - Elsewhere (including the web): unknown.
@@ -34,7 +38,7 @@ impl SystemMemory {
 
 /// Measures [`SystemMemory`] from the platform provider.
 pub fn current() -> SystemMemory {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         linux::snapshot()
     }
@@ -46,7 +50,7 @@ pub fn current() -> SystemMemory {
     {
         macos_mem::snapshot()
     }
-    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows, target_os = "macos")))]
     {
         fallback_mem::snapshot()
     }
@@ -57,17 +61,17 @@ pub fn current() -> SystemMemory {
 /// memory cgroup). Elsewhere `None`: Windows refuses an allocation past its commit limit, which
 /// the importers already report as an error, and macOS pages to disk as it needs.
 pub fn available_with_swap() -> Option<u64> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         linux::available()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         None
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(super) mod linux {
     use super::SystemMemory;
     use std::path::{Path, PathBuf};
@@ -803,7 +807,7 @@ mod macos_mem {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows, target_os = "macos")))]
 mod fallback_mem {
     use super::SystemMemory;
 
@@ -857,10 +861,10 @@ mod tests {
         // here would be vacuous because a genuine zero is a valid reading.
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     use std::path::{Path, PathBuf};
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn fixture(name: &str) -> (PathBuf, PathBuf) {
         let root = std::env::temp_dir().join(format!("photocraft-cgroup-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -869,7 +873,7 @@ mod tests {
         (root.join("proc"), root.join("sys/fs/cgroup"))
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     fn write(path: &Path, text: &str) {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).unwrap();
@@ -877,7 +881,7 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_memory_is_read_from_meminfo() {
         let info = "MemTotal:       24314352 kB\nMemAvailable:   12626632 kB\nSwapFree:          1024 kB\n";
@@ -887,7 +891,7 @@ mod tests {
         assert_eq!(linux::meminfo("MemAvailable: lots kB", "MemAvailable:"), None);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_cgroup_membership_distinguishes_v1_and_v2() {
         assert_eq!(linux::membership_for_test("0::/user.slice/session.scope\n"), Some((Some("/user.slice/session.scope".into()), None)));
@@ -901,7 +905,7 @@ mod tests {
         assert_eq!(linux::membership_for_test("4:memory:relative\n"), None, "cgroup paths are absolute");
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_mountinfo_octal_escapes_are_decoded() {
         let (proc, sys) = fixture("escaped");
@@ -915,7 +919,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_v2_cgroup_applies_mount_path_and_ancestor_limits() {
         let (proc, sys) = fixture("v2");
@@ -940,7 +944,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_v2_distinguishes_disabled_controller_from_missing_expected_limit() {
         // The hierarchy root may legitimately have no `memory.max`; a child has one exactly when
@@ -1031,7 +1035,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_prefers_the_widest_hierarchy_view_over_a_deep_bind_mount() {
         let (proc, sys) = fixture("bind-widest");
@@ -1068,7 +1072,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_v1_cgroup_honours_controller_mounts_and_ancestors() {
         let (proc, sys) = fixture("v1");
@@ -1119,7 +1123,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_v1_swap_bounds_combine_per_ancestor() {
         let (proc, sys) = fixture("v1-swap-ancestors");
@@ -1145,7 +1149,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_v1_mount_root_prefix_is_stripped() {
         let (proc, sys) = fixture("v1-root");
@@ -1161,7 +1165,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_cgroup_falls_back_to_conventional_layouts() {
         let (proc, sys) = fixture("fallback-v2");
@@ -1183,7 +1187,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_unreadable_constraints_fail_closed() {
         let (proc, sys) = fixture("unreadable-missing-dir");
@@ -1242,7 +1246,7 @@ mod tests {
 
     /// A missing `/sys/fs/cgroup` only means "no limit visible" when `mountinfo` was read, parsed
     /// to real mounts and lists no cgroup filesystem; every other combination stays fail-closed.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_absent_cgroup_root_needs_proof_before_it_means_unconstrained() {
         let cases: [(&str, Option<&str>); 3] =
@@ -1270,7 +1274,7 @@ mod tests {
 
     /// A cgroup mount listed at an alternate path means a limit may exist: v1 and v2 alike, and
     /// when its files cannot be read the answer is fail-closed, not "unconstrained".
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_alternate_cgroup_mounts_with_unreadable_limits_fail_closed() {
         for (name, membership, fstype, options) in [("alt-v1", "4:memory:/app\n", "cgroup", "rw,memory"), ("alt-v2", "0::/app\n", "cgroup2", "rw")] {
@@ -1285,7 +1289,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_snapshot_combines_host_meminfo_and_cgroup_room() {
         let (proc, sys) = fixture("snapshot");
@@ -1305,7 +1309,7 @@ mod tests {
         std::fs::remove_dir_all(proc.parent().unwrap()).unwrap();
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_parse_mountinfo_handles_empty_mount_source() {
         let tmpfs = "26 20 0:24 / /tmp rw,nosuid,nodev - tmpfs  rw,nosuid,nodev,size=65536k\n";
@@ -1324,7 +1328,7 @@ mod tests {
     /// An empty `/sys/fs/cgroup` directory only reports `NotConstrained` when `mountinfo` parses
     /// cleanly with no cgroup mount; cgroup mounts (including empty-source lines), missing/empty/
     /// truncated `mountinfo`, non-empty directories, files, and unreadable directories fail closed.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     #[test]
     fn linux_empty_or_invalid_sys_root_fails_closed_unless_proven_unmounted() {
         use std::os::unix::fs::PermissionsExt;

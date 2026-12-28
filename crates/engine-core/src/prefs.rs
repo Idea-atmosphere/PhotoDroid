@@ -801,13 +801,22 @@ pub fn phone_memory_usage_cap_mb(available_mb: u64) -> u32 {
 /// bounded by the process's cgroup), the one the tile budget is measured against. `None` where the platform cannot
 /// say. Public so the shell's launch line can write it: a log from a phone is the only record of what that phone had.
 pub fn device_available_memory_mb() -> Option<u64> {
-    photocraft_raster::memory::system::current().available_ram.map(|bytes| bytes / (1 << 20))
+    let memory = photocraft_raster::memory::system::current();
+    // A zero that stands for a constraint that could not be read is no reading of the device (see `SystemMemory`), and a
+    // budget built from it would be the floor on every phone whose cgroup is unreadable.
+    match memory.available_ram {
+        Some(0) | None => None,
+        Some(bytes) => Some(bytes / (1 << 20)),
+    }
 }
 
 /// The cap a phone applies, `None` where no phone is running (the desktop and the web keep the stored preference).
+///
+/// A phone that cannot say what it has gets the ceiling, not the stored 8 GiB: the reading is missing, the memory is
+/// not.
 fn phone_memory_cap_mb() -> Option<u32> {
     if cfg!(target_os = "android") {
-        device_available_memory_mb().map(phone_memory_usage_cap_mb)
+        Some(device_available_memory_mb().map_or(u32::try_from(PHONE_MEMORY_CEILING_MB).unwrap_or(u32::MAX), phone_memory_usage_cap_mb))
     } else {
         None
     }

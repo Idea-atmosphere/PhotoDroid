@@ -1392,3 +1392,48 @@ phone honours the 1536 MB ceiling.
 
 The launch line writes the RAM as well (`RAM 2743 MB free`), because a budget that was too small and one that was never
 applied read the same in a log without it.
+
+### 6.42 — The drawer hung off the glass, a swipe fired the row it started on, and the log said the same thing 747 times
+
+A third device report (build `87d349825`, 407 × 836 pt) and four faults read out of it.
+
+**The drawer's foot was 38 pt below the screen.** `the panels drawer opens 391x449 at 8,822 … 392 past the bottom`,
+and where it came to rest: `391x466 at 8,408` — a sheet whose foot is at 874 on an 836 pt screen. The drawer took its
+room from the `ui` the pass was handed (`ui.max_rect()`), and that is the *frame's* room, which can hang past the glass
+(a frame's viewport is taller than its safe area). Nothing clipped it back: `set_clip_rect(room)` clipped to the same
+too-low rect, so the last rows of every panel — the Layers panel's ⋮ menu among them — were drawn where no finger can
+reach them. The room now comes from `drawer_room(ui.max_rect(), body_rect, screen_rect, keys_on)`, cut to the screen;
+the device's own numbers are the test (`phone::room_tests`).
+
+**A swipe fired the row it began on, so scrolling a sheet activated things.** In the file, in the same frame:
+`a swipe of -1,-18 over a popup scrolls` → `menu item window.panel.paragraph tapped` → `sheet Closed (was Menu)`; again
+at 47.208 with `-15,73`. The hand-over from a finger's drag to the wheel ended the press **where the finger was**, so
+the row under it saw a press and a release of its own and answered: on a phone the hamburger's sheet shut itself when
+it was scrolled, and a drag in the layers drawer selected the layer it started on and then scrolled — the "the project
+under it gets selected and it shakes" report. The press now ends far from every widget and the pointer is put back on
+the finger in the same step (`phone_scroll::ended_at`), so no widget can claim the release and the next step's wheel
+still has the layer it scrolls.
+
+**The same window line, 747 times.** `the phone window is full-screen: 382x664 pt at 12,104` filled the file while the
+sheet stood still. The line is keyed on what it says, and it was keyed on the *layer* as well — two layers stand at a
+dialog's rect (the dialog and its chrome), and `visible_layer_ids` promises no order, so the key alternated between
+them frame to frame. The key is the rect alone now, as the line is.
+
+**A finger move was a line a frame, 601 of them.** `the finger moves (N in this frame …)` is written once per gesture
+now, not once per frame of it.
+
+**The font sheet could not scroll, and its family list was 1339 pt tall on an 836 pt screen** (`a popup at 24,277 sized
+358x1339 … 737 past the bottom`), with the preview banner it opens on pushed out of sight. The sheet's body is a scroll
+view now (the picker is the desktop's whole sheet and no phone holds half of it at a finger's size), and the family list
+is bounded by the room its host gives popups (`PopupRegion`) instead of running off the screen: bounded, craft measures
+the rows into the layer's own room and the list scrolls inside it, banner first.
+
+**The menus are tabs.** The first page of the menu sheet was a list of the menu titles — a row per menu, then a second
+page for its rows, and two pages of scrolling for something that fits. It is the drawer's own pattern now: a wrapped
+row of finger-tall tabs, one per menu, the chosen one lit, and that menu's rows under them (`tab_button`).
+
+**And the phone's memory cap had never been applied.** `0.000s … ; RAM not reported;` — the platform memory detector
+knew `/proc/meminfo` and cgroups for `target_os = "linux"` only, and Android is `target_os = "android"`: the phone fell
+into the "unknown" arm, so `device_available_memory_mb()` was `None` and the cap of §6.41 was never consulted. Android is
+in that arm now (`raster::memory::system`), and a phone that cannot say what it has gets the 1536 MB ceiling rather than
+the stored 8 GiB.

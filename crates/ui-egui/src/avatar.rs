@@ -333,8 +333,13 @@ pub(crate) fn write_input(app: &mut PhotocraftApp, ctx: &egui::Context) {
         let over_what = over(at);
         crate::diag_line(move || format!("ui: {what} at {:.0},{:.0} over {over_what}", at.x, at.y));
     }
-    if drags > 0 && drags <= PER_FRAME {
-        crate::diag_line(move || format!("ui: {drags} finger move(s) in this frame"));
+    // One line a gesture, not one a frame: a finger held on the screen moves in every frame of it, and that line filled
+    // a report with 601 copies of itself while the swipe lines beside it said everything it did (§6.42).
+    let moving = egui::Id::unique("photocraft-log-finger-moving");
+    let was_moving = ctx.data(|d| d.get_temp::<bool>(moving)).unwrap_or(false);
+    ctx.data_mut(|d| d.insert_temp(moving, drags > 0));
+    if drags > 0 && drags <= PER_FRAME && !was_moving {
+        crate::diag_line(move || format!("ui: the finger moves ({drags} in this frame, and more until it lifts)"));
     }
     if wheel_sum != egui::Vec2::ZERO {
         let (x, y) = (wheel_sum.x, wheel_sum.y);

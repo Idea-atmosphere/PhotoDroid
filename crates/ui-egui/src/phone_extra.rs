@@ -172,7 +172,20 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 ui.weak("Download/PhotoDroid/Fonts");
                 ui.separator();
             }
-            let shown = fonts.picker(Bind::bound(&mut family)).sizing(Sizing::FillWidth).show(ui);
+            // The body scrolls: the picker is the desktop's whole sheet — search, preview banner, favourites, the
+            // families, their styles and the recent ones — and a phone's room holds no more than half of it at a
+            // finger's size. Without a scroll the rows past the fold were drawn nowhere: "for fonts you cannot scroll
+            // on it now" (§6.42). The cap is the body's own height, so the sheet never grows past the room it was
+            // placed in.
+            let most = ui.available_height();
+            // The body is placed, so its height is the room's; a pass that is handed an unbounded height takes its own
+            // rect instead, rather than a scroll view of no height at all.
+            let most = if most.is_finite() { most } else { ui.max_rect().height() };
+            let shown = egui::ScrollArea::vertical()
+                .id_salt("photocraft-phone-font-scroll")
+                .max_height(most)
+                .show(ui, |ui| fonts.picker(Bind::bound(&mut family)).sizing(Sizing::FillWidth).show(ui))
+                .inner;
             // A dialog body can be run once to cost itself and once to draw. Only the real pass's output belongs to
             // this frame; a measuring pass must not overwrite it with an empty response.
             if !ui.is_sizing_pass() && !craft::ui::runtime::measure::active(ui.ctx()) {
