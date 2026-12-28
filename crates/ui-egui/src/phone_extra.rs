@@ -14,7 +14,7 @@ use craft::layers::ui::panel::{LayersEvent, MenuTarget};
 use craft::layers::ui::tree::LayerRowKey;
 use craft::text::ui::character::CharacterChange;
 use craft::ui::buttons::IconButton;
-use craft::ui::contract::overlay::Trigger;
+use craft::ui::contract::overlay::{SizeLimits, Trigger};
 use craft::ui::menu::{Menu, MenuItem, menu_rows};
 use photocraft_doc::LayerId;
 use craft::ui::buttons::Button;
@@ -42,7 +42,9 @@ pub(crate) fn layer_menu_button(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let active = app.session.active().and_then(|st| st.active_layer);
     let mut command: Option<(LayerId, bool, String)> = None;
     let mut color: Option<&'static str> = None;
-    ui.vertical_centered(|ui| {
+    // Centred in the cell the sheet gives it — both ways, not just across. `vertical_centered` left the button at the
+    // top of a finger-high cell, so its centre stood 6 pt above the footer icons' row it is meant to lead (§6.47).
+    ui.with_layout(egui::Layout::centered_and_justified(egui::Direction::TopDown), |ui| {
         let button = IconButton::new(IconId::new("ellipsis"))
             .label(t("Layer Menu").to_owned())
             .enabled(active.is_some())
@@ -150,7 +152,15 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let room = phone::sheet_room(&ctx);
     let out = Dialog::new(t("Fonts").to_owned())
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.placed(room).movable(false).resizable(false))
+        // Placed at the room and held to exactly its size: a sheet whose width follows its content wobbled by a point or
+        // two whenever a scrollbar came and went (§6.44's 4–5 pt, §6.47).
+        .overlay(|overlay| {
+            overlay
+                .placed(room)
+                .size_limits(SizeLimits::new(room.size(), room.size()))
+                .movable(false)
+                .resizable(false)
+        })
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(t("Close").to_owned(), DialogRole::Cancel)])
         .show(ui, |ui, _cx| {

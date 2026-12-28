@@ -42,7 +42,7 @@
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, IconButton};
-use craft::ui::contract::overlay::PopupRegion;
+use craft::ui::contract::overlay::{PopupRegion, SizeLimits};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
@@ -1914,7 +1914,15 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let menu_max_h = (room.height() - 24.0).max(180.0);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.placed(room).movable(false).resizable(false))
+        // Placed at the room, and held to exactly its size: without the limits the sheet followed its content and
+        // changed width by a point or two as the rows' scrollbar came and went (§6.44, §6.47).
+        .overlay(|overlay| {
+            overlay
+                .placed(room)
+                .size_limits(SizeLimits::new(room.size(), room.size()))
+                .movable(false)
+                .resizable(false)
+        })
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(if path.is_empty() { t("Close") } else { t("Back") }.to_owned(), DialogRole::Cancel)])
         .show(ui, {
