@@ -1441,3 +1441,77 @@ knew `/proc/meminfo` and cgroups for `target_os = "linux"` only, and Android is 
 into the "unknown" arm, so `device_available_memory_mb()` was `None` and the cap of §6.41 was never consulted. Android is
 in that arm now (`raster::memory::system`), and a phone that cannot say what it has gets the 1536 MB ceiling rather than
 the stored 8 GiB.
+
+## 6.43 — The phone-owned sheets run under the overlay region; the font list's height, traced to its root
+
+*Dec 2026.* A pass over what is still not responsive, from the windows outward. Two things: a fix that is in, and the
+font list's overhang traced to the exact line that causes it, so the next round changes the right one.
+
+### The sheets' popups had no region
+
+The hosted dialogs run under `phone::with_overlay_region` (`run_dialogs`), which installs a detached `ShellCx` with the
+picture's region and a `PopupRegion` of the same rect. But the **phone-owned** sheets — the menu and the font sheet —
+were drawn in `phone::chrome` *outside* that scope: a raw child `Ui` at `sheet_room`, then `menu_sheet` / `font_sheet`.
+A popup opened *inside* one of those sheets (the font family dropdown, a submenu) reads its region from the layer's env
+(`contract/overlay/placement.rs::region_for` → `env.get::<PopupRegion>()`), and that env had no `PopupRegion`: it fell
+back to the window's safe rect. That is the §6.40/§6.42 report — "a popup opened inside a phone dialog is laid out
+against the window, not the phone's region" — and it is why the family list was placed and bounded against the whole
+window rather than the picture's room.
+
+**The fix:** the menu and font sheets now run under `with_overlay_region` too (`phone.rs`, the sheet dispatch at the
+foot of `chrome`). The panels drawer is left as it was — it is a raw egui `Area` that places itself, not a hosted dialog.
+The sheets' own placement is unchanged: both place their dialog explicitly at `sheet_room` (`menu_sheet` reads
+`ui.max_rect()`, `font_sheet` reads `phone::sheet_room`), so the region only adds containment for what they open inside.
+A popup in a sheet now takes the picture's room as its `PopupRegion`, and the modal's scrim stops at the region instead
+of covering the bands.
+
+### The font list's height: the cap is not honoured because the body never re-measures at it
+
+The region fix bounds *where* the list is placed and how wide it is, but not its **height**: the device's 1339–1552 pt
+list on an 836 pt screen is a height fault, and it survives the region. Traced through the vendored `ui-contract`:
+
+1. `Overlay::dropdown()` is `OverlayFit::ContentCapped(0.5, 0.4)` (`overlay/props.rs`), and `OverlayUi::show_with`
+   forces `.body_scroll(false)` on every popup (`overlay/ui.rs`).
+2. The popup's container is content-sized. Its mount room is finite and capped (`body/size.rs::mount_room` →
+   `layer_room`, the fit's share of `screen_for`), **but** a content-sized body measures its children at an *unbounded*
+   height so the content can size it.
+3. The family `List` therefore measures at `room.y == ∞` and takes the `!(self.scrolls && room.y.is_finite())` branch
+   (`items/hooks.rs`), returning the height of **all** its rows.
+4. The container's `measured_took` (`body/hooks.rs`) clamps the height to the room **only when the body scrolls
+   vertically** (`if vertical { took.y.min(self.room.y) } else { took.y }`). A popup's body does not scroll
+   (`body_scroll(false)`), so the full content height stands and the layer shows at it.
+
+The re-measure-at-the-room that would bound it (`measure_capped`, `body/hooks.rs`) runs only for a `capped` body, and
+`capped` (`body/size.rs`) requires `Mount::Inline` — a popup is `Mount::Layer`, so it never takes that path. A footed
+layer re-measures (`measure_footed_layer`), but the dropdown has no footer. **That is the gap:** a content-capped layer
+popup whose content exceeds its cap is never laid out again at the cap, so its list cannot scroll within it.
+
+The fix belongs there, not at the caller (confirming §6.40): give a content-capped **layer** popup the same
+re-measure-at-the-room a capped inline body gets — when its content is taller than its finite room, lay the body out as
+given the room so the `List` measures bounded and scrolls, and clamp the layer's height to the room.
+
+**Applied, gated to popup layers.** `body/hooks.rs` gains `capped_popup()` — a `Rank::Popup` layer whose fit is
+`ContentCapped`, with a finite room and a body that does not already scroll vertically — and the measure dispatch runs
+`measure_capped` for it (the same re-measure-at-the-room an inline capped body gets); `measured_took` clamps its height
+to the room. Modal dialogs (`Rank::Modal`) and footed layers are untouched, as are scrolling bodies (`measure_share`).
+On a desktop the change only bites when a dropdown's content exceeds its cap — where scrolling within the cap is the
+correct behaviour anyway — so the blast radius is bounded, but it **is** the shared pipeline: verify against the layout
+tests and a device before merging. The `max_rows` attempt of §6.40 made it worse (the collection grew the layer), and a
+phone-owned copy of the list was rejected in §6.37; both stay rejected.
+
+### Still open, recorded so the next report is read against them
+
+- **The ⋮ button in the Layers footer** (`the_layers_menu_button_stands_at_the_start_of_the_panels_footer`): its centre
+  stands 6.0 pt above the footer icons' centre, asserted `< 6.0`. The button is a 44 pt square drawn over the footer
+  (`phone.rs::sheet_panel`), while the footer's own actions are `ControlSize::Sm` with the `FooterBar`'s control padding;
+  the 6 pt is the difference between the square's centre and the padded Sm row's. The clean fix is to draw the ⋮ as a
+  *leading* footer control (`FooterBar::show_footer_leading` / `at_start`) so the bar lays it out on the same line, rather
+  than as an overlay square at a guessed height. Left as the accepted red it already was.
+- **The sheet width wobble** (§6.40): 4–5 pt between frames as the body's scrollbar appears and disappears; the dialog
+  surface follows the measure. A phone-side stabilisation (reserve the scrollbar's width in the sheet body, or hold the
+  placed width once settled) is the lever; not applied here.
+
+*Verification note:* `cargo check -p photocraft-ui-egui --lib` passes with these changes (the whole dependency graph,
+including the vendored `ui-contract`, type-checks). No device was in hand. The measure-pipeline change is the shared one,
+so run `.github/workflows/phone-layout.yml` (the five-screen measurement, `phone_layout_tests::`) and the APK build, and
+try the font sheet on a device, before merging.

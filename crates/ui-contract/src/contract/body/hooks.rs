@@ -355,6 +355,7 @@ impl BodyHooks<'_> {
             // is laid out as given the room, at the footer and header this run measured, so the children that fill share
             // it; its record of the content height lets later runs of the pass and kept transcripts lay it out the same.
             None if self.capped(&self.props, at.env, at.at) => self.measure_capped(pass, at, &plan),
+            None if self.capped_popup() => self.measure_capped(pass, at, &plan),
             None if self.footed_layer() => self.measure_footed_layer(pass, at, &plan),
             None => self.measure_run(pass, at, plan.key, None),
         };
@@ -2314,6 +2315,19 @@ impl BodyHooks<'_> {
         overlay_of(&self.props).is_some() && self.props.footer.is_some() && self.room.y.is_finite()
     }
 
+    /// Whether the container is a content-capped popup layer (a dropdown or a menu) whose body does not scroll
+    /// vertically. Its content sizes it, so a list taller than the cap is measured at an unbounded height and the
+    /// layer shows at the whole content — the font family list hanging past a phone's screen (§6.43). Like a capped
+    /// inline body, it is laid out again at its room when the content overflows, so the list measures bounded and
+    /// scrolls within the cap. A scrolling body is left to `measure_share`; a footed layer to `measure_footed_layer`.
+    fn capped_popup(&self) -> bool {
+        overlay_of(&self.props).is_some_and(|overlay| {
+            matches!(overlay.rank, crate::runtime::overlay::Rank::Popup)
+                && matches!(overlay.fit, crate::contract::overlay::OverlayFit::ContentCapped(_))
+        }) && self.room.y.is_finite()
+            && !scroll_of(&self.props).is_some_and(|scroll| scroll.vertical_on())
+    }
+
     /// The measuring run of a layer with a footer (photocraft#16326): while what the regions took fits the room it
     /// stands; taller (a body that fills, such as a scrolling list, took the room the footer needs), the run is taken
     /// back and the body is laid out again beside the footer this run measured, so the layer keeps to its room with
@@ -2341,7 +2355,10 @@ impl BodyHooks<'_> {
         let took = Vec2::new(took.x.max(self.least_width + pad.x).min(self.most_width + pad.x), took.y);
         self.overflow = (took.x - self.room.x).max(0.0);
         // A body wider than the room overflows it, or scrolls along it; either way the container keeps to the room.
-        Vec2::new(took.x.min(self.room.x), if vertical { took.y.min(self.room.y) } else { took.y })
+        // A content-capped popup keeps to its room in height too: its list scrolls within the cap rather than growing
+        // the layer past the screen (§6.43), so the height is clamped even though the popup's body does not scroll.
+        let clamp_y = vertical || self.capped_popup();
+        Vec2::new(took.x.min(self.room.x), if clamp_y { took.y.min(self.room.y) } else { took.y })
     }
 }
 

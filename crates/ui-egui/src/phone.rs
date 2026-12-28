@@ -804,13 +804,23 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         // The room a sheet is both given and drawn in (§ the doc on `sheet_room`): the picture's room, cut to the
         // screen and inset, so nothing it fills can reach past the screen's edge.
         let room = sheet_room(ui.ctx());
-        let mut sheet = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::top_down(egui::Align::Min)));
-        sheet.set_clip_rect(room.intersect(ui.clip_rect()));
-        match app.ui.phone.sheet {
-            Sheet::Menu => menu_sheet(app, &mut sheet),
-            Sheet::Fonts => crate::phone_extra::font_sheet(app, &mut sheet),
-            Sheet::Panels => dock_sheet(app, ui),
-            Sheet::Closed => {}
+        if app.ui.phone.sheet == Sheet::Panels {
+            // The drawer is a raw egui area over the bars, not a hosted dialog; it places itself.
+            dock_sheet(app, ui);
+        } else {
+            // The menu and font sheets are craft dialogs. Run them under the phone's overlay region so a popup opened
+            // *inside* them (the font family list, a submenu) is contained in the picture's room rather than laid out
+            // against the whole window: a contained layer re-roots its env, and without the region here the dropdown's
+            // `PopupRegion` is the window's, which is how the family list came to hang off the screen (§6.40, §6.42).
+            with_overlay_region(ui, |ui| {
+                let mut sheet = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::top_down(egui::Align::Min)));
+                sheet.set_clip_rect(room.intersect(ui.clip_rect()));
+                match app.ui.phone.sheet {
+                    Sheet::Menu => menu_sheet(app, &mut sheet),
+                    Sheet::Fonts => crate::phone_extra::font_sheet(app, &mut sheet),
+                    _ => {}
+                }
+            });
         }
     }
 }

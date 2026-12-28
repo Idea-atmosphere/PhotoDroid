@@ -2152,8 +2152,10 @@ fn measure_screen(name: &str, size: egui::Vec2) -> (Vec<String>, Vec<String>) {
     // the screen's width and starts on it, and its rows are a finger tall and on the screen.
     let list = phone::popup_over(&h.ctx).map(|(rect, _)| rect);
     measured(&mut rows, &mut faults, "the font list", list, screen, screen, false);
+    // All four edges: the report this pins had the list 600 pt tall on a 247 pt room, 189 pt of it below the glass, and
+    // the check above only looked at the left, the right and the top (§6.43).
     if let Some(list) = list
-        && (list.left() < screen.left() - 0.5 || list.right() > screen.right() + 0.5 || list.top() < screen.top() - 0.5)
+        && !stands_in(list, screen)
     {
         faults.push(format!("{name}: the font list {list:?} runs past the screen {screen:?}"));
     }

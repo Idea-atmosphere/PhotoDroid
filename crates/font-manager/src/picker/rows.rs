@@ -12,7 +12,7 @@ use craft_font_catalog::Catalog;
 use craft_theme::variant::Variant;
 use craft_ui::buttons::{Button, IconButton, ToggleButton};
 use craft_ui::choice::{Radio, RadioGroup};
-use craft_ui::contract::overlay::Dismiss;
+use craft_ui::contract::overlay::{Dismiss, OverlayFit, ViewportShare};
 use craft_ui::contract::{
     Bind, CollectionEvent, ColumnSpec, Cx, Edit as _, Entry, LeadSource, Overlay, OverlayUi, Overlays as _, Props as _, Remember as _, Show as _,
     ShowCollection as _, ShowContainer as _, ToggleColumn, WordSetCx as _, clicked,
@@ -719,7 +719,14 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
     let mut under_pointer: Option<SlotKey> = None;
     // The field's list keys go to the family list, not to the class column beside it.
     let families = cx.id.with("families");
-    let overlay = Overlay::dropdown().dismiss(Dismiss::new().focus_left(true)).list(families);
+    // The list is a screenful, not the two thirds of one the dropdown's own share gives it: a family list is longer than
+    // a phone is tall, and on the phone its cap is the picture's room (`PopupRegion`), where 40% of the height was a
+    // hundred points — three rows and no preview banner in sight. Full width and three quarters of the height shows the
+    // banner and the families under it, and the rest of the list scrolls inside the cap (§6.43).
+    let overlay = Overlay::dropdown()
+        .fit(OverlayFit::ContentCapped(ViewportShare::new(1.0, 0.75)))
+        .dismiss(Dismiss::new().focus_left(true))
+        .list(families);
     let faces_at = &*cx;
     let events = ui.show(popup, overlay, |ui, _| {
         let mut events = Vec::new();
