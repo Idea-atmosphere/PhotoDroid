@@ -1133,6 +1133,28 @@ fn the_history_budget_is_the_stored_memory_usage_on_native() {
     assert_eq!(s.prefs().performance.history_budget_bytes(), 8192 << 20);
 }
 
+/// A phone's Memory Usage is a third of the RAM it has to give, between 384 MB and 1536 MB: a 2 GB phone honours
+/// 682 MB of the 8 GiB a new install stores, and 8 GB of RAM does not buy the tile cache more than 1536.
+#[test]
+fn a_phone_caps_memory_usage_at_a_third_of_its_ram() {
+    for (available, cap) in [
+        (0u64, 384u32),
+        (600, 384),
+        (1200, 400),
+        (2048, 682),
+        (4096, 1365),
+        (8192, 1536),
+        (65536, 1536),
+    ] {
+        assert_eq!(phone_memory_usage_cap_mb(available), cap, "{available} MB available");
+    }
+    // The desktop keeps what it stored: the cap is a phone's, and the host this test runs on is no phone.
+    assert_eq!(phone_memory_cap_mb(), None, "the host is not a phone");
+    let p = Performance { memory_usage_mb: 8192, ..Performance::default() };
+    assert_eq!(p.effective_memory_usage_mb(), 8192, "the host honours the stored Memory Usage");
+    assert_eq!(p.tile_budget_bytes(), 4096 << 20, "and the tile cache gets half of it");
+}
+
 /// The web build honours Memory Usage up to its cap: below and at it as stored, above it the cap.
 #[test]
 fn the_web_build_caps_memory_usage() {

@@ -1372,3 +1372,23 @@ Three things the log shows that this layout does not own, written down so the ne
   tile stays in memory, and the run that produced the unclean log **ended mid-gesture at 206.390s** with no panic in the
   file: the process was killed. A phone with free storage is the first thing to try before reading anything else here as
   a layout fault.
+
+### 6.41 — The phone's memory budget was a desktop's
+
+`DEFAULT_MEMORY_USAGE_MB` is **8192**, and the tile cache may hold **half of Memory Usage** before a tile is evicted:
+4 GiB of pixels in RAM on a device that will never hand this process a quarter of that. Nothing capped it on the phone
+— the web build caps at 1536 MB for wasm's address space, and Android was in the "no cap" branch.
+
+That is the shape of the report: the scratch disk paused at 0.96 s (`a document is low on free space; spilling is
+paused (tiles stay in memory)`), every tile stayed resident, and the run ended mid-gesture at 206.390 s with no panic
+in the file.
+
+A phone now honours a third of the RAM it has to give, from 384 MB to 1536 MB
+(`prefs::phone_memory_usage_cap_mb`, capped through `prefs::phone_memory_cap_mb` in `honoured_memory_usage_mb`), read
+from the same platform detector the tile budget already uses (`raster::memory::system`, `/proc/meminfo`'s
+`MemAvailable` bounded by the cgroup). The desktop keeps the stored preference: the cap is `cfg!(target_os = "android")`
+and a host test asserts that it is `None` here. A 2 GB phone honours 682 MB, so its tile cache holds 341 MB; an 8 GB
+phone honours the 1536 MB ceiling.
+
+The launch line writes the RAM as well (`RAM 2743 MB free`), because a budget that was too small and one that was never
+applied read the same in a log without it.

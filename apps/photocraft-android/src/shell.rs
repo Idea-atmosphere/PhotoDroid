@@ -113,11 +113,12 @@ pub fn run(app: AndroidApp) {
                     } else {
                         "screen not yet reported".to_owned()
                     };
-                    format!(
-                        "PhotoCraft {} started ({build}; {}; {screen})",
-                        env!("CARGO_PKG_VERSION"),
-                        photocraft_doc::cpu::diag_summary()
-                    )
+                    // The RAM the phone has to give is what the Memory Usage a phone honours is a third of
+                    // (`prefs::phone_memory_usage_cap_mb`), so a log from a phone says what that phone had: without it
+                    // a budget that was too small and one that was never applied read the same.
+                    let ram = photocraft_engine::prefs::device_available_memory_mb()
+                        .map_or_else(|| "RAM not reported".to_owned(), |mb| format!("RAM {mb} MB free"));
+                    format!("PhotoCraft {} started ({build}; {}; {ram}; {screen})", env!("CARGO_PKG_VERSION"), photocraft_doc::cpu::diag_summary())
                 });
                 // A run that did not end normally left its log (see `crash_report`): save it in log/ now.
                 if let Some((name, bytes)) = crash_report::begin(dirs.root()) {

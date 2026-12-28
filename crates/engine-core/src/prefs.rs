@@ -768,10 +768,49 @@ const WASM_MEMORY_USAGE_CAP_MB: u32 = 1536;
 /// [`WASM_MEMORY_USAGE_CAP_MB`] would never evict before allocation fails.
 const SMALL_ADDRESS_SPACE: bool = cfg!(target_pointer_width = "32");
 
-/// The Memory Usage a build honours for a `stored` preference: capped on the web build (`web`).
-/// Separate from the target check so native tests exercise both.
+/// The Memory Usage a build honours for a `stored` preference: capped on the web build (`web`), and on a phone at
+/// [`phone_memory_usage_cap_mb`] of the RAM the device reports. Separate from the target check so native tests exercise
+/// both.
 fn honoured_memory_usage_mb(stored: u32, web: bool) -> u32 {
-    if web { stored.min(WASM_MEMORY_USAGE_CAP_MB) } else { stored }
+    let honoured = if web { stored.min(WASM_MEMORY_USAGE_CAP_MB) } else { stored };
+    match phone_memory_cap_mb() {
+        Some(cap) => honoured.min(cap),
+        None => honoured,
+    }
+}
+
+/// The least and the most Memory Usage a phone honours, in MB.
+const PHONE_MEMORY_FLOOR_MB: u64 = 384;
+/// See [`PHONE_MEMORY_FLOOR_MB`]: the ceiling is a phone's share of its own RAM, and no more.
+const PHONE_MEMORY_CEILING_MB: u64 = 1536;
+
+/// The most Memory Usage a phone honours, in MB, on a device with `available_mb` of RAM to give: a third of it, from
+/// [`PHONE_MEMORY_FLOOR_MB`] to [`PHONE_MEMORY_CEILING_MB`].
+///
+/// The stored default is [`DEFAULT_MEMORY_USAGE_MB`] — a desktop's 8 GiB — and the tile cache may hold half of it
+/// before a tile is evicted. On a phone that is more than the RAM the app will ever be given: a report from one ended
+/// at 206 s with no panic in its log and no scratch disk to spill to, which is the shape of a process the kernel took
+/// while the app held every tile of a document in memory. A third of what the device has to give, bounded both ways,
+/// is memory the app can keep and still leave the launcher, the keyboard and the system bars theirs.
+pub fn phone_memory_usage_cap_mb(available_mb: u64) -> u32 {
+    let capped = (available_mb / 3).clamp(PHONE_MEMORY_FLOOR_MB, PHONE_MEMORY_CEILING_MB);
+    u32::try_from(capped).unwrap_or(u32::try_from(PHONE_MEMORY_CEILING_MB).unwrap_or(u32::MAX))
+}
+
+/// The RAM this device has to give, in MB: the platform's own measurement (`/proc/meminfo` on Linux and Android,
+/// bounded by the process's cgroup), the one the tile budget is measured against. `None` where the platform cannot
+/// say. Public so the shell's launch line can write it: a log from a phone is the only record of what that phone had.
+pub fn device_available_memory_mb() -> Option<u64> {
+    photocraft_raster::memory::system::current().available_ram.map(|bytes| bytes / (1 << 20))
+}
+
+/// The cap a phone applies, `None` where no phone is running (the desktop and the web keep the stored preference).
+fn phone_memory_cap_mb() -> Option<u32> {
+    if cfg!(target_os = "android") {
+        device_available_memory_mb().map(phone_memory_usage_cap_mb)
+    } else {
+        None
+    }
 }
 
 /// The smallest Effect Cache the Preferences dialog and `prefs.set` accept, in MB.
