@@ -1941,7 +1941,10 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     });
                     ui.separator();
                 }
-                egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(menu_max_h).show(ui, |ui| {
+                // The rows take what the tabs left, never the room's whole height: with the tabs out of the scroll view,
+                // a cap of the room's height let the view hang below the sheet's foot, where nothing could scroll to it.
+                let rows_max_h = menu_max_h.min(ui.available_height());
+                egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(rows_max_h).show(ui, |ui| {
                 // The rows of the chosen menu, and a submenu's Back row, are what scrolls; the tabs over them are not.
                 if !path.is_empty()
                     && IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked()
