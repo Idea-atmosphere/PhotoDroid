@@ -1605,3 +1605,19 @@ The same is true of the two faults of §6.44 that are still open:
 
 Both are recorded here rather than worked around: a phone-side shim for either is a constant guessed against a
 measurement that belongs to the crate that makes it.
+
+### What the round measured
+
+Run **52371801893** is green on all five jobs. The font list, which the previous run had 740 pt tall and 208 pt past
+the room's foot from `anchor + room` [§6.44], now stands inside the room on every screen:
+
+| screen | the picture's room | the family list |
+|---|---|---|
+| 891 x 411 | 875 x 247 at 8,56 | **850.7 x 222.7 at 20,68** — in its room |
+| 480 x 1000 | 464 x 836 at 8,56 | **435.6 x 807.6 at 22,70** — in its room |
+
+Two lessons the round cost, both in the menu sheet's code with the comment that keeps them: the rows' view takes its
+height from the body's own rect (`ui.cursor()` to `ui.max_rect().bottom()`), because this dialog's
+`available_height()` is not bounded and a view sized by it hung below the sheet's foot where a finger could not reach
+its last rows; and the foot's reserve counts the separator and the spacing, not only the two rows — a reserve 8 pt
+short put *Save Diagnostic Log* 4 pt under the clip, which the layout test caught before the phone did.

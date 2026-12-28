@@ -363,10 +363,7 @@ fn the_app_input_hook_delivers_virtual_keyboard_events() {
 fn that_taps_the_debug_row(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
     use egui_kittest::kittest::{NodeT, Queryable};
     let debug = |n: &egui_kittest::kittest::AccessKitNode<'_>| n.label().is_some_and(|label| label.starts_with("Debug"));
-    let found: Vec<_> = h.query_all(egui_kittest::kittest::by().predicate(debug)).map(|n| n.rect()).collect();
-    let last = h.query_all_by_label("Save Diagnostic Log").map(|n| n.rect()).next();
-    eprintln!("---- §6.45 the debug row {found:?}, Save Diagnostic Log {last:?}");
-    let at = found.into_iter().next().expect("the menu lists the Debug row").center();
+    let at = h.query_all(egui_kittest::kittest::by().predicate(debug)).next().expect("the menu lists the Debug row").rect().center();
     finger_tap(h, at);
 }
 
