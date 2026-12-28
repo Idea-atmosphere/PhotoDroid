@@ -1322,9 +1322,22 @@ weeks (`the font list 346.3 x 1387.0 PAST ITS ROOM`), and it had been read as a 
 real, and it is also where the frames went: every one of those rows was laid out and painted on each of the frames a
 finger scrolled it.
 
-So the list now shows the rows that fit around the field that opened it, one row for the banner, one for the filters and
-one for the popup's frame counted against them, and scrolls the rest (`picker/rows.rs::rows_that_fit`, three rows at the
-least, forty at the most). The measurement asserts it now instead of reporting it.
+The first attempt — capping the list with the collection's `max_rows` (two rows at the least, forty at the most, fitted
+to the room around the field that opened it) — made it **worse**: 1552 pt on an 891 pt screen against 1387 before. The
+collection grew the layer rather than bounding it, which says the list's height is not the picker's to set from where it
+stands: `rows_height` is measured against the layer's own room, and the room a popup inside a phone dialog is given is
+the window's. That is reverted and written down here so it is not tried again the same way. What the picker *can* do, and
+what is left to decide, is one of:
+
+- bound the list where the room comes from — a change in craft-libs (`OverlayFit::ContentCapped` reaching the body of a
+  popup opened inside a layer, or `PopupRegion` surviving into a contained layer's own popups);
+- give the list a fixed `room_height` on a coarse pointer instead of fitting its rows, which leaves a short list in a tall
+  box when the catalog is small;
+- the design §6.37 already rejected a phone-owned copy of the list.
+
+Until one of those is chosen the list is *reported* by the measurement (1552 pt on an 891 pt screen, 1479 on 568, 1099 on
+1000) and the layout around it is checked: it stands across the screen's width, starts on it, and its rows are a finger
+tall and on the screen.
 
 **The frames, from the log itself.** `frames: 111 in 5.0 s, average work 14.6 ms, slowest 73 ms, 6 over 33 ms` — 22
 frames a second while a finger dragged inside that list, and 23, 16, 36 and 41 in the four windows after it. The work
