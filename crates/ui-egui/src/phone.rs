@@ -1927,6 +1927,20 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     });
                     ui.separator();
+                    // The diagnostic log's switch and a way to put the log in its file now, under the tabs where they
+                    // are in reach whatever menu the sheet shows. The log runs from the first frame (§6.14), so these
+                    // two rows are a choice to turn it off and a hand over of what it recorded — a report never has to
+                    // ask the user to find a hidden switch. They used to stand at the foot of the page, where the rows
+                    // of a long menu pushed them out of the scroll view, and the switch a phone in a user's hand
+                    // needs to make the log at all could not be tapped (§6.42).
+                    let on = photocraft_doc::diag::enabled();
+                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
+                        ask.debug = Some(!on);
+                    }
+                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
+                        ask.save_log = true;
+                    }
+                    ui.separator();
                 } else if IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked() {
                     ask.go = Some(path[..path.len() - 1].to_vec());
                 }
@@ -1961,19 +1975,6 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             // AppKit's own rows, which no phone has, and any node a later model adds.
                             _ => {}
                         }
-                    }
-                }
-                if path.is_empty() {
-                    // The old layout's menu foot: the diagnostic log's switch and a way to put the log in its file
-                    // now. The log runs from the first frame (§6.14), so these two rows are a choice to turn it off and
-                    // a hand over of what it recorded — a report never has to ask the user to find a hidden switch.
-                    ui.separator();
-                    let on = photocraft_doc::diag::enabled();
-                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.debug = Some(!on);
-                    }
-                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.save_log = true;
                     }
                 }
                 });

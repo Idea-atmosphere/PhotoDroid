@@ -1423,10 +1423,14 @@ them frame to frame. The key is the rect alone now, as the line is.
 now, not once per frame of it.
 
 **The font sheet could not scroll, and its family list was 1339 pt tall on an 836 pt screen** (`a popup at 24,277 sized
-358x1339 … 737 past the bottom`), with the preview banner it opens on pushed out of sight. The sheet's body is a scroll
-view now (the picker is the desktop's whole sheet and no phone holds half of it at a finger's size), and the family list
-is bounded by the room its host gives popups (`PopupRegion`) instead of running off the screen: bounded, craft measures
-the rows into the layer's own room and the list scrolls inside it, banner first.
+358x1339 … 737 past the bottom`), with the preview banner it opens on pushed out of sight. The sheet's own body is a
+scroll view now (the picker is the desktop's whole sheet and no phone holds half of it at a finger's size), so every
+section under the field is reachable.
+
+The family **list** is still 600 pt tall on an 891 x 411 screen's 247 pt picture room, and the popup it stands in is
+still taller than the screen: `Overlay::dropdown()` already asks for `ContentCapped(0.5, 0.4)`, and the layer came out
+at its content's size anyway — so neither that fit nor a `SizeLimits` maximum set beside it is honoured for this layer,
+and the bound belongs where the layer's room is computed, not at the caller (§6.40's three ways out, still open).
 
 **The menus are tabs.** The first page of the menu sheet was a list of the menu titles — a row per menu, then a second
 page for its rows, and two pages of scrolling for something that fits. It is the drawer's own pattern now: a wrapped

@@ -12,7 +12,7 @@ use craft_font_catalog::Catalog;
 use craft_theme::variant::Variant;
 use craft_ui::buttons::{Button, IconButton, ToggleButton};
 use craft_ui::choice::{Radio, RadioGroup};
-use craft_ui::contract::overlay::{Dismiss, PopupRegion, SizeLimits};
+use craft_ui::contract::overlay::Dismiss;
 use craft_ui::contract::{
     Bind, CollectionEvent, ColumnSpec, Cx, Edit as _, Entry, LeadSource, Overlay, OverlayUi, Overlays as _, Props as _, Remember as _, Show as _,
     ShowCollection as _, ShowContainer as _, ToggleColumn, WordSetCx as _, clicked,
@@ -719,17 +719,7 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
     let mut under_pointer: Option<SlotKey> = None;
     // The field's list keys go to the family list, not to the class column beside it.
     let families = cx.id.with("families");
-    // A host that bounds its popups (the phone's sheet gives them the picture's room) gets a list no taller than that
-    // room: a family list is longer than a phone is tall — 1339 pt on an 836 pt screen in one report, 737 of them below
-    // the glass — and the popup above it kept nothing of the preview banner in sight. Bounded, the list scrolls inside
-    // its own layer and the banner, which is its first row, stays where it is (§6.42).
-    let mut overlay = Overlay::dropdown().dismiss(Dismiss::new().focus_left(true)).list(families);
-    if let Some(room) = cx.env.get::<PopupRegion>().0.map(|room| room.height())
-        && room.is_finite()
-        && room > 0.0
-    {
-        overlay = overlay.size_limits(SizeLimits::new(egui::Vec2::ZERO, egui::Vec2::new(SizeLimits::BOUND, room)));
-    }
+    let overlay = Overlay::dropdown().dismiss(Dismiss::new().focus_left(true)).list(families);
     let faces_at = &*cx;
     let events = ui.show(popup, overlay, |ui, _| {
         let mut events = Vec::new();
