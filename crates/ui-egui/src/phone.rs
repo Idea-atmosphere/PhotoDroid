@@ -1947,7 +1947,9 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 // The rows take what the tabs left, less the diagnostics' foot where Help shows it: with the tabs out of
                 // the scroll view, a cap of the room's whole height let the view hang below the sheet's foot, where
                 // nothing could scroll to it.
-                let rows_max_h = menu_max_h.min((ui.available_height() - foot_h).max(120.0));
+                // Read off the body's own rect rather than its `available_height`, which this dialog does not bound: the
+                // rows stop at the sheet's foot, the foot stands inside it, and nothing of either hangs below the clip.
+                let rows_max_h = menu_max_h.min((room.bottom() - ui.cursor().min.y - foot_h - 8.0).max(120.0));
                 egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(rows_max_h).show(ui, |ui| {
                 // The rows of the chosen menu, and a submenu's Back row, are what scrolls; the tabs over them are not.
                 if !path.is_empty()
