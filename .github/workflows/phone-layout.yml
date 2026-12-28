@@ -76,12 +76,34 @@ jobs:
           grep -E "^test |^running |^test result" "$RUNNER_TEMP/phone.log" || true
           if [ "$status" -ne 0 ]; then
             cat "$RUNNER_TEMP/phone.log"
-            # Which test, and what it saw: the failure's own words, where the geometry prints its rects.
+            # Which tests failed, in one annotation.
             failing=$(grep -E "^test .* FAILED|^failures:$" -A6 "$RUNNER_TEMP/phone.log" | head -n 12 | tr '\n' ' ' || true)
             echo "::error title=A phone layout promise is broken::${failing:-see the job log}"
-            panic=$(grep -E -A1 "^---- |panicked at|assertion|^  left:|^ right:|^test result|^error" "$RUNNER_TEMP/phone.log" \
-              | head -n 120 | tr '\n' ' ' | sed -e 's/%/%25/g' | head -c 6000 || true)
-            echo "::error title=Why the phone layout fails::${panic:-no panic line}"
+            # Why, one annotation per failure: the test's own block, from its name to its assertion's words and the
+            # rects they carry. Taken straight after the panic rather than by grepping the whole log, because a
+            # layout test prints a line per rectangle it measured and those lines bury the one that says why it
+            # failed — an earlier version of this step cut the reason off mid-path.
+            python3 - "$RUNNER_TEMP/phone.log" <<'PY'
+          import re, sys
+          log = open(sys.argv[1], errors="replace").read()
+          blocks = re.split(r"\n---- ", log)
+          said = 0
+          for block in blocks[1:]:
+              name, _, rest = block.partition(" stdout ----")
+              at = rest.find("panicked at")
+              if at < 0:
+                  continue
+              # The panic's location, then the assertion's message and its left/right, which is where the geometry
+              # prints the rects it measured.
+              reason = " ".join(rest[at:].splitlines()[:6]).strip()
+              reason = reason.replace("%", "%25").replace("\r", "%0D")[:1800]
+              print(f"::error title=Why {name.strip()[:80]} fails::{reason}")
+              said += 1
+              if said >= 6:
+                  break
+          if said == 0:
+              print("::error title=Why the phone layout fails::no panic line in the log; see the job log")
+          PY
             bash .github/scripts/report-failure.sh "A phone layout promise is broken" "$RUNNER_TEMP/phone.log" || true
             exit 1
           fi

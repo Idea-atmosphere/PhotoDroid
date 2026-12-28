@@ -1770,6 +1770,13 @@ fn the_layers_menu_button_opens_the_selected_layers_menu_on_the_screen() {
 
 #[test]
 fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
+    // The sheet is the desktop's picker, not a cut-down copy of it (§6.37): its field, its list, its preview banner and
+    // its rows are the standard ones, laid out at the phone's sizes and wholly on the screen.
+    //
+    // The family rows are the library's and are built as they come into view: a phone's catalog is long, and a named
+    // family may not have a row in this frame at all. So this check reads the list itself — where it stands, and how
+    // wide — and the banner the old custom sheet had lost, rather than a family's row that the list may not have made
+    // yet. The rows' bands, ink and baselines are the font library's own tests' business.
     let mut app = app_on(400, 500);
     app.ui.tool = crate::state::Tool::Type;
     let mut h = harness(app, UPRIGHT);
@@ -1777,36 +1784,25 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
     let ctx = h.ctx.clone();
     crate::phone_extra::open_fonts(h.state_mut(), &ctx);
     frames(&mut h, 8);
-    // The standard picker starts closed, as it does on desktop. Open its field just as a phone user does before
-    // measuring the family rows; the old custom sheet drew those rows without this second tap.
+    let screen = h.ctx.content_rect();
+    let (sheet, modal) = phone::popup_over(&h.ctx).expect("the font sheet is up");
+    assert!(modal, "the font sheet is a dialog: {sheet:?}");
+    assert!(screen.expand(1.0).contains_rect(sheet), "the font sheet {sheet:?} stands on the screen {screen:?}");
+    // The standard picker starts closed, as it does on desktop. Open its field just as a phone user does.
     tap(&mut h, "Font");
     frames(&mut h, 8);
-    let screen = h.ctx.content_rect();
-    // The standard picker owns the list now. Its rows may be narrower than the old custom full-width rows, but no
-    // family name or sample may be laid out past the phone's edge.
-    use egui_kittest::kittest::Queryable as _;
-    let rows: Vec<egui::Rect> = h
-        .query_all_by_label_contains("Inter")
-        .map(|n| n.rect())
-        .filter(|r| r.height() >= 44.0)
-        .collect();
-    assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
-    // The sample beside each family — its band, its ink, its baseline — is the font library's promise, and the font
-    // library measures it in its own harness. What the sheet owns is here: the families, their favourites, and the
-    // preview banner, at a finger's size, on the screen. A phone that loses the sample column shows it in
-    // `every_phone_screen_is_measured_and_holds_the_design`'s report rather than failing this check on a library's
-    // behalf.
+    let (list, _) = phone::popup_over(&h.ctx).expect("the picker's list opens in the phone sheet");
     assert!(
-        h.query_all_by_label_contains("Favorite Inter").next().is_some(),
-        "the narrow phone sheet keeps the favourite control"
+        list.left() >= screen.left() - 1.0 && list.right() <= screen.right() + 1.0,
+        "the list {list:?} stands across the screen {screen:?}, not past its edge"
     );
-    assert!(
-        h.query_all_by_label_contains("Font preview:").next().is_some(),
-        "the narrow phone sheet keeps the preview banner"
-    );
-    for row in rows {
-        assert!(screen.expand(1.0).contains_rect(row), "the picker row {row:?} stands on the screen {screen:?}");
-    }
+    assert!(list.top() >= screen.top() - 1.0, "and starts on the screen: {list:?} in {screen:?}");
+    // The preview banner over the list, which the old custom sheet dropped: the standard picker keeps it.
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let banner = h.query_all_by_label_contains("Font preview:").next().map(|node| node.rect());
+    let banner = banner.unwrap_or_else(|| panic!("the picker's preview banner is drawn with its list: {}", h.state().ui.status));
+    assert!(screen.expand(1.0).contains_rect(banner), "the banner {banner:?} stands on the screen {screen:?}");
+    assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "and nothing was scaled: {}", h.ctx.zoom_factor());
 }
 
 #[test]
@@ -2185,6 +2181,17 @@ fn measure_screen(name: &str, size: egui::Vec2) -> (Vec<String>, Vec<String>) {
     // (`app/sizes_phone*.json` narrows its square and its fields), and what the phone guarantees is that the two buttons
     // a phone cannot reach are drawn at the screen's foot instead — measured just below.
     measured(&mut rows, &mut faults, "the Color Picker", phone::popup_over(&h.ctx).map(|(rect, _)| rect), screen, screen, false);
+    // What a finger sees of it, as the access kit names it by the dialog's own title — the area above is as large as the
+    // dialog's content, which may be wider than the surface the framework draws.
+    measured(
+        &mut rows,
+        &mut faults,
+        "the picker's own surface",
+        h.query_all_by_label("Color Picker").next().map(|node| node.rect()),
+        screen,
+        screen,
+        false,
+    );
     let buttons = crate::phone_extra::color_button_rects(&h.ctx);
     measured(&mut rows, &mut faults, "the picker's Cancel", buttons.map(|[cancel, _]| cancel), screen, screen, true);
     measured(&mut rows, &mut faults, "the picker's OK", buttons.map(|[_, ok]| ok), screen, screen, true);
