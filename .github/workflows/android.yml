@@ -187,17 +187,17 @@ jobs:
             echo "=== $name status=$status ==="
             if [ "$status" -ne 0 ]; then
               python3 - "$name" "$log" <<'PY'
-import sys
-name, path = sys.argv[1:]
-text = open(path, errors='replace').read()
-start = text.find('---- phone_layout_tests::')
-if start >= 0:
-    text = text[start:]
-chunks = [text[i:i+1800] for i in range(0, len(text), 1800)] or ['no test output']
-for i, chunk in enumerate(chunks):
-    chunk = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-    print(f'::error title=Debug {name} chunk {i+1}::{chunk}')
-PY
+          import sys
+          name, path = sys.argv[1:]
+          text = open(path, errors='replace').read()
+          start = text.find('---- phone_layout_tests::')
+          if start >= 0:
+              text = text[start:]
+          chunks = [text[i:i+1800] for i in range(0, len(text), 1800)] or ['no test output']
+          for i, chunk in enumerate(chunks):
+              chunk = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error title=Debug {name} chunk {i+1}::{chunk}')
+          PY
             fi
           }
           run_one fonts phone_layout_tests::the_font_sheet_uses_the_standard_picker_inside_the_screen
