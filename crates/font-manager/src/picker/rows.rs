@@ -780,7 +780,7 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
                 // phone had the font list 1515 pt tall on an 836 pt screen, 928 pt of it past the screen's edge, and
                 // every one of those rows laid out and painted on the frames a finger scrolled it.
                 let above = if banner_text.is_some() { 1.0 } else { 0.0 } + if filters.is_some() { 1.0 } else { 0.0 };
-                let list_rows = rows_that_fit(cx.ui.ctx().content_rect(), cx.response.rect, sample_size.row, above);
+                let list_rows = rows_that_fit(cx.response.ctx.content_rect(), cx.response.rect, sample_size.row, above);
                 Stack::new().show(ui, |ui, _| {
                     if narrowing.similar.is_some() && !comparable {
                         Text::new(words.no_similar.clone()).show(ui);
