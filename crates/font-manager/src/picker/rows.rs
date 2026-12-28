@@ -12,7 +12,7 @@ use craft_font_catalog::Catalog;
 use craft_theme::variant::Variant;
 use craft_ui::buttons::{Button, IconButton, ToggleButton};
 use craft_ui::choice::{Radio, RadioGroup};
-use craft_ui::contract::overlay::Dismiss;
+use craft_ui::contract::overlay::{Dismiss, FloatPlace, OverlayFit, Place, PopupRegion, ViewportShare};
 use craft_ui::contract::{
     Bind, CollectionEvent, ColumnSpec, Cx, Edit as _, Entry, LeadSource, Overlay, OverlayUi, Overlays as _, Props as _, Remember as _, Show as _,
     ShowCollection as _, ShowContainer as _, ToggleColumn, WordSetCx as _, clicked,
@@ -719,11 +719,25 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
     let mut under_pointer: Option<SlotKey> = None;
     // The field's list keys go to the family list, not to the class column beside it.
     let families = cx.id.with("families");
-    let overlay = Overlay::dropdown().dismiss(Dismiss::new().focus_left(true)).list(families);
+    let mut overlay = Overlay::dropdown().dismiss(Dismiss::new().focus_left(true)).list(families);
+    // A host that gives its popups a room of their own (the phone's sheet: the picture's room) gets the list **in that
+    // room**, not hanging off the field: placed at the room and capped to it, so the preview banner, the filters and
+    // the families stand on the sheet's own surface and the list scrolls inside it. The report of §6.45 shows the
+    // anchored list 30 pt from the screen's top, 740 pt tall, most of it below the glass, with the sheet's field behind
+    // it. A window's own popups (no `PopupRegion`) keep the anchored dropdown of the desktop.
+    if let Some(room) = cx.env.get::<PopupRegion>().0.filter(|room| room.is_positive()) {
+        overlay = overlay
+            .place(Place::Float(FloatPlace::centred()))
+            .fit(OverlayFit::ContentCapped(ViewportShare::new(1.0, 1.0)))
+            .placed(room);
+        overlay.off_edge = false;
+    }
     let faces_at = &*cx;
     let events = ui.show(popup, overlay, |ui, _| {
         let mut events = Vec::new();
-        Stack::new().show(ui, |ui, _| {
+        // Filling: a placed room is the surface, so the body takes it rather than its content's height. In a window's
+        // anchored popup the stack is content-sized, which is what the desktop expects.
+        Stack::new().fill().show(ui, |ui, _| {
             if let Some(text) = banner_text {
                 let shown_name = banner_shown_name(&slots, &infos, &banner_family, &language_code, settings.as_ref());
                 let face = infos.families.get(&banner_family).map_or(SampleFace::Missing, |info| SampleFace::Face {

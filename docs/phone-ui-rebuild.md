@@ -1560,3 +1560,48 @@ room the popup was given.
   the measure. The scrollbar is `craft-ui`'s `Scroll` (`ScrollIndicator` — `Bar` takes room, `Overlay` does not), also
   outside this repo's patches. The phone-owned sheets place themselves at `sheet_room` and do not wobble; it is the
   hosted craft dialogs that do.
+
+## 6.45 — The menu's head stays put, the log's rows go to Help, and the font list becomes the surface
+
+*Dec 2026.* Three screenshots of build `3da808a96` on the same 407 x 836 phone, and what each one showed.
+
+### The hamburger: a scrolled head, and two rows in the wrong place
+
+The sheet's tab row scrolled with the menu's rows: a screenshot has the tabs half out of the view at the top while
+five hundred points of File's rows run under them, with the sheet's own title bar above. **The tabs are outside the
+scroll view now** — the sheet's head is fixed and only the rows scroll under it, as a page's header.
+
+The diagnostic log's switch and *Save Diagnostic Log* stood straight under the tabs, read as the first rows of
+whichever menu was chosen. They are **at the end of the Help menu** now (the sheet's own last menu where a bar has no
+Help, so they stay reachable on every platform). The test that needs the switch (`the_menu_turns_the_diagnostic_log_on…`)
+taps *Help* first.
+
+### The font sheet: a 740 pt list hanging off a 30 pt top edge
+
+The list was anchored to the field and sized by its content: the screenshot has it starting 30 pt from the screen's top
+— above the sheet, over the top bar — 355 pt wide and taller than the glass, with the preview banner and the script
+chips at its head and the families below the fold. On a host that gives popups a room (`PopupRegion`, which the phone's
+sheets do since §6.43) the family list is now **placed in that room and capped to it** (`rows.rs`): a float in the
+picture's room, `ContentCapped(1.0, 1.0)`, its body filling — so the banner, the filters and the families stand on the
+sheet's own surface, the list scrolls inside the room, and the window a phone gets is the room rather than its content.
+A desktop window's own popups have no `PopupRegion` and keep the anchored dropdown unchanged.
+
+### Layer Style, and the two faults that are not this repository's to fix
+
+The third screenshot is the phone's worst window: Layer Style laid out in three desktop columns — Styles, the effect
+rows, and OK/Cancel — on a 407 pt screen, 514 pt wide, its middle column cut in half by the dialog's edge
+(`a popup at 12,104 sized 514x664`, `119 past the right` in the log). That body is `HostedLayerStyle`, which lives in
+**craft-ui-layers**, and this repository patches `craft-font-manager` and `craft-ui-contract` only: a phone layout for it
+means a third patch entry (or a phone-owned Layer Style dialog, which is a dialog's worth of work: every effect page,
+its pickers and its preview).
+
+The same is true of the two faults of §6.44 that are still open:
+
+- **the ⋮ in the Layers footer** (6.0 pt above the footer icons' centre): the clean fix is a *leading* footer control,
+  and both `FooterBar` and `LayersPanel::footer` are craft-ui-panels;
+- **the sheet width wobble** (4–5 pt): the dialog body's scrollbar is craft-ui's `Scroll`, whose `Bar` indicator takes
+  room from the content and whose `Overlay` indicator does not — one line at the indicator's choice, in a crate this
+  repository does not patch.
+
+Both are recorded here rather than worked around: a phone-side shim for either is a constant guessed against a
+measurement that belongs to the crate that makes it.

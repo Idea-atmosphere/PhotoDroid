@@ -1895,6 +1895,8 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     } else {
         nodes_at(&bar, &path).into_iter().cloned().collect()
     });
+    // The sheet's own last menu stands in for Help where a bar has none: the diagnostics stay in reach everywhere.
+    let at_help = titles.as_ref().is_some_and(|titles| titles.get(tab).is_some_and(|title| title == "Help") || tab + 1 == titles.len());
     let ask = Rc::new(RefCell::new(MenuAsk::default()));
     // The sheet's open state is the app's, not a slot of the dialog's own: a dialog with no binding keeps its state
     // where its opener left it, and the sheet's opener is the bar's Menu button whose press this pass has already
@@ -1919,14 +1921,15 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             let ask = Rc::clone(&ask);
             move |ui, _cx| {
                 let mut ask = ask.borrow_mut();
-                egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(menu_max_h).show(ui, |ui| {
                 // The body runs twice in a pass — once to measure, once to draw — so the rows are read by reference
                 // from the list the pass owns: `take()` would leave the drawing run with nothing to draw, and the
                 // sheet would show only the rows that are not in the list (its foot's).
                 let (no_titles, no_nodes) = (Vec::new(), Vec::new());
                 if path.is_empty() {
                     // The menu titles as tabs, a finger's own size and wrapped to the sheet's width: every menu stays
-                    // in reach on one row or two, and the rows of the chosen one stand under them.
+                    // in reach on one row or two. **Above the scroll view, not in it**: the tabs stay put while the rows
+                    // of the chosen menu scroll under them, as a page's header does. In the screenshot of §6.45 the tab
+                    // row is half way out of its own view, with five hundred points of File's rows under it.
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(4.0, 4.0);
                         for (at, title) in titles.as_deref().unwrap_or(&no_titles).iter().enumerate() {
@@ -1937,21 +1940,12 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     });
                     ui.separator();
-                    // The diagnostic log's switch and a way to put the log in its file now, under the tabs where they
-                    // are in reach whatever menu the sheet shows. The log runs from the first frame (§6.14), so these
-                    // two rows are a choice to turn it off and a hand over of what it recorded — a report never has to
-                    // ask the user to find a hidden switch. They used to stand at the foot of the page, where the rows
-                    // of a long menu pushed them out of the scroll view, and the switch a phone in a user's hand
-                    // needs to make the log at all could not be tapped (§6.42).
-                    let on = photocraft_doc::diag::enabled();
-                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.debug = Some(!on);
-                    }
-                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
-                        ask.save_log = true;
-                    }
-                    ui.separator();
-                } else if IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked() {
+                }
+                egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(menu_max_h).show(ui, |ui| {
+                // The rows of the chosen menu, and a submenu's Back row, are what scrolls; the tabs over them are not.
+                if !path.is_empty()
+                    && IconButton::new(IconId::new("chevron_left")).label(t("Back").to_owned()).show(ui).clicked()
+                {
                     ask.go = Some(path[..path.len() - 1].to_vec());
                 }
                 {
@@ -1985,6 +1979,20 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             // AppKit's own rows, which no phone has, and any node a later model adds.
                             _ => {}
                         }
+                    }
+                }
+                // The diagnostic log's switch and a way to put the log in its file now, at the **end of the Help menu**,
+                // where the report that asked for them looks (§6.45); the sheet's own last menu where a bar has no Help,
+                // so they stay reachable on every platform. The log runs from the first frame (§6.14): these two rows
+                // are a choice to turn it off and a hand over of what it recorded, never a hidden switch.
+                if path.is_empty() && at_help {
+                    let on = photocraft_doc::diag::enabled();
+                    ui.separator();
+                    if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
+                        ask.debug = Some(!on);
+                    }
+                    if Button::new(t("Save Diagnostic Log").to_owned()).enabled(on).sizing(Sizing::FillWidth).show(ui).clicked() {
+                        ask.save_log = true;
                     }
                 }
                 });

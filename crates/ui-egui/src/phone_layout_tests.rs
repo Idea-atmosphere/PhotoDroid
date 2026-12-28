@@ -266,8 +266,10 @@ fn the_menu_turns_the_diagnostic_log_on_and_saves_it() {
     photocraft_doc::diag::set_enabled(false);
     let mut h = harness(app, UPRIGHT);
     frames(&mut h, 4);
-    // The row is in the menu sheet, named as the old layout named it.
+    // The row is in the menu sheet, named as the old layout named it — at the end of the Help menu, where §6.45 put it.
     tap(&mut h, "Menu");
+    tap(&mut h, "Help");
+    frames(&mut h, 3);
     // The row's name carries the switch's state, so it is found by the start of its label.
     that_taps_the_debug_row(&mut h);
     // The switch reached the platform (which keeps it for the next start) and the log is on now.
