@@ -177,6 +177,7 @@ jobs:
         shell: bash
         run: |
           set -u
+          echo 'focused phone geometry diagnostics'
           run_one() {
             name=$1
             filter=$2
