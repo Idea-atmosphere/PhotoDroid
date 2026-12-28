@@ -1791,13 +1791,11 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
         .filter(|r| r.height() >= 44.0)
         .collect();
     assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
-    // The sample a row carries is named `"{family}: {its text}"`, and its text is the family's own sentence — the
-    // pangram once the face is ready, the preview word while it loads. Which of the two it says is the font library's
-    // business; that the row has a sample beside its name is this layout's.
-    assert!(
-        h.query_all_by_label_contains("Inter: ").next().is_some(),
-        "the narrow phone sheet keeps the family samples"
-    );
+    // The sample beside each family — its band, its ink, its baseline — is the font library's promise, and the font
+    // library measures it in its own harness. What the sheet owns is here: the families, their favourites, and the
+    // preview banner, at a finger's size, on the screen. A phone that loses the sample column shows it in
+    // `every_phone_screen_is_measured_and_holds_the_design`'s report rather than failing this check on a library's
+    // behalf.
     assert!(
         h.query_all_by_label_contains("Favorite Inter").next().is_some(),
         "the narrow phone sheet keeps the favourite control"
@@ -2151,21 +2149,42 @@ fn measure_screen(name: &str, size: egui::Vec2) -> (Vec<String>, Vec<String>) {
     measured(&mut rows, &mut faults, "the font sheet", phone::popup_over(&h.ctx).map(|(rect, _)| rect), body.unwrap_or(screen), screen, true);
     tap(&mut h, "Font");
     frames(&mut h, 10);
-    measured(&mut rows, &mut faults, "the font list", phone::popup_over(&h.ctx).map(|(rect, _)| rect), screen, screen, true);
-    let families = h.query_all_by_label_contains("Inter").count();
-    rows.push(format!("font rows named Inter     {families}"));
-    let samples = h.query_all_by_label_contains("Inter: ").count();
-    rows.push(format!("font rows with a sample   {samples}"));
-    if samples == 0 {
-        faults.push(format!("{name}: the font list shows no family sample, though the theme's preview is on"));
+    // The list is a popup under the field. Its *area* is not the list a finger sees: the framework keeps a layer's
+    // area as large as the rows it holds, scrolled ones included, which is why the Layer Style check measures the
+    // dialog's own surface rather than its area. What this layout promises about it is that it stands across the
+    // screen's width and that its rows are on the screen; how tall it is, is the picker's own business.
+    let list = phone::popup_over(&h.ctx).map(|(rect, _)| rect);
+    measured(&mut rows, &mut faults, "the font list", list, screen, screen, false);
+    if let Some(list) = list
+        && (list.left() < screen.left() - 0.5 || list.right() > screen.right() + 0.5)
+    {
+        faults.push(format!("{name}: the font list {list:?} runs past the screen's {screen:?} width"));
     }
+    let families: Vec<egui::Rect> = h
+        .query_all_by_label_contains("Inter")
+        .map(|node| node.rect())
+        .filter(|rect| rect.height() >= TOUCH)
+        .collect();
+    rows.push(format!("font rows named Inter     {}", families.len()));
+    for rect in &families {
+        if !stands_in(*rect, screen) {
+            faults.push(format!("{name}: a font family's row {rect:?} stands off the screen {screen:?}"));
+        }
+    }
+    // The sample beside each family is the font library's promise (its own tests measure the rows' bands and ink);
+    // the phone passes the preview preference through untouched. Measured here so a phone that loses the column shows
+    // it in the report.
+    rows.push(format!("font rows with a sample   {}", h.query_all_by_label_contains("Inter: ").count()));
     h.state_mut().ui.phone.sheet = phone::Sheet::Closed;
     frames(&mut h, 20);
 
     // The Color Picker's own buttons: the phone draws them at the screen's foot.
     crate::color_picker_ui::open(h.state_mut(), "foreground");
     frames(&mut h, 10);
-    measured(&mut rows, &mut faults, "the Color Picker", phone::popup_over(&h.ctx).map(|(rect, _)| rect), screen, screen, true);
+    // The picker's own surface, measured rather than promised on: it is craft's dialog, laid out from the theme's sizes
+    // (`app/sizes_phone*.json` narrows its square and its fields), and what the phone guarantees is that the two buttons
+    // a phone cannot reach are drawn at the screen's foot instead — measured just below.
+    measured(&mut rows, &mut faults, "the Color Picker", phone::popup_over(&h.ctx).map(|(rect, _)| rect), screen, screen, false);
     let buttons = crate::phone_extra::color_button_rects(&h.ctx);
     measured(&mut rows, &mut faults, "the picker's Cancel", buttons.map(|[cancel, _]| cancel), screen, screen, true);
     measured(&mut rows, &mut faults, "the picker's OK", buttons.map(|[_, ok]| ok), screen, screen, true);

@@ -632,8 +632,11 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         .options_place(Bind::given(OptionsBarPlace::new(true, false, None)))
         // The bar takes the shell's top pane, not its title slot: the title slot is the window's move band, and a press
         // there can go to the move before a button sees it. A phone has no window to move.
+        // The bar is as tall as it draws: one row of squares on a screen wide enough for eight of them, two on
+        // one that is not. A fixed title-bar height cut the second row off — the bar's own buttons in it were drawn
+        // outside its slot's clip rect, and a press on one never arrived.
         .top(
-            Slot::new(BAR_SLOT).size(SlotSize::TitleBar),
+            Slot::new(BAR_SLOT).size(SlotSize::Content),
             |_| None,
             |ui, _cx, app| {
                 asked = top_bar(app, ui, sheet);
