@@ -86,18 +86,15 @@ jobs:
             python3 - "$RUNNER_TEMP/phone.log" <<'PY'
           import re, sys
           log = open(sys.argv[1], errors="replace").read()
-          blocks = re.split(r"\n---- ", log)
+          # The log is written without capture (`--nocapture`), so a failure is not a "---- test ----" block: it is
+          # the panic line itself, then the assertion's words and its left/right — where the geometry prints the rects
+          # it measured. That is what a reader needs, and everything else in the file is a rectangle per line.
           said = 0
-          for block in blocks[1:]:
-              name, _, rest = block.partition(" stdout ----")
-              at = rest.find("panicked at")
-              if at < 0:
-                  continue
-              # The panic's location, then the assertion's message and its left/right, which is where the geometry
-              # prints the rects it measured.
-              reason = " ".join(rest[at:].splitlines()[:6]).strip()
-              reason = reason.replace("%", "%25").replace("\r", "%0D")[:1800]
-              print(f"::error title=Why {name.strip()[:80]} fails::{reason}")
+          for match in re.finditer(r"panicked at", log):
+              at = match.start()
+              line = " ".join(log[at:].splitlines()[:5]).strip()
+              reason = line.replace("%", "%25").replace("\r", "%0D")[:1800]
+              print(f"::error title=Why a phone layout check fails::{reason}")
               said += 1
               if said >= 6:
                   break

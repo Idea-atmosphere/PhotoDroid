@@ -46,9 +46,9 @@ const STAR: ColumnKey = ColumnKey::new("star");
 const NAME: ColumnKey = ColumnKey::new("name");
 /// The column of the sample in the family's face.
 const SAMPLE: ColumnKey = ColumnKey::new("sample");
-/// The fewest family rows the list shows, however short the screen is: a list of one or two rows is a list a finger
-/// cannot scroll to the family it came for.
-const LEAST_ROWS: f32 = 3.0;
+/// The fewest family rows the list shows, however short the screen is: one row is a list a finger cannot scroll to the
+/// family it came for, and a phone held sideways has room for two of them and the banner.
+const LEAST_ROWS: f32 = 2.0;
 /// The most family rows the list shows, so a tall screen does not lay out a catalog of a thousand families to show a
 /// hundred of them.
 const MOST_ROWS: f32 = 40.0;
@@ -123,8 +123,15 @@ fn list_columns(plain: bool, samples: bool, place: &ListPlace, words: &FontPicke
 /// The list scrolls the rest, so the popup is as tall as the room it stands in and no taller.
 fn rows_that_fit(screen: egui::Rect, field: egui::Rect, row: f32, above: f32) -> u16 {
     let row = row.max(1.0);
-    let room = (screen.bottom() - field.bottom()).max(field.top() - screen.top());
-    let fit = (room / row).floor() - above.clamp(0.0, 2.0) - 1.0;
+    // The field the popup hangs from is not on the screen in every pass the popup's body runs in (it is measured once
+    // before the field places it, and the rect is nothing then): such a pass takes two fifths of the screen, which is
+    // what the framework gives a dropdown (`DROPDOWN_SHARE`), rather than the whole of it.
+    let room = if field.is_positive() && screen.contains_rect(field) {
+        (screen.bottom() - field.bottom()).max(field.top() - screen.top())
+    } else {
+        screen.height() * 2.0 / 5.0
+    };
+    let fit = (room.min(screen.height()) / row).floor() - above.clamp(0.0, 2.0) - 1.0;
     fit.clamp(LEAST_ROWS, MOST_ROWS) as u16
 }
 
