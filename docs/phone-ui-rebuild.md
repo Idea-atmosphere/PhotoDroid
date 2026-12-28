@@ -1621,3 +1621,32 @@ height from the body's own rect (`ui.cursor()` to `ui.max_rect().bottom()`), bec
 `available_height()` is not bounded and a view sized by it hung below the sheet's foot where a finger could not reach
 its last rows; and the foot's reserve counts the separator and the spacing, not only the two rows — a reserve 8 pt
 short put *Save Diagnostic Log* 4 pt under the clip, which the layout test caught before the phone did.
+
+## 6.46 — The foot over the rows, and a room with no scroll
+
+*Dec 2026.* Three reports from the build of §6.45, and the two causes under them.
+
+### "The last option doesn't come up"
+
+The diagnostics' foot of §6.45 stood **over** the menu's scrolling rows: a finger scrolled to what looked like the end
+of the list (`About Photoshop…` cut in half under the foot) and the view stopped there, because the scroll's own
+viewport reached past the sheet's clip. Two changes, both in `menu_sheet`:
+
+- the two diagnostic rows are **the end of Help's own rows again**, inside the same scroll view — they move with the
+  list, and they are its last entries (which is what "at the end of Help" means), never a band over it;
+- the scroll view's height is read off **the body's own rect** (`ui.max_rect().bottom() - ui.cursor().min.y`), not the
+  sheet's room, whose bottom belongs to the footer, and not `available_height()`, which this dialog does not bound.
+  Sized by either, the view hung below the clip and its last rows could not be scrolled into reach.
+
+The layout test scrolls to them now, as a thumb would: a wheel event over a Help row (`wheel_over_help`), then the tap.
+
+### "For fonts you cannot scroll"
+
+The font sheet's family list is a *popup*, and §6.45 gave it the picture's room (`placed(room)`), which made the popup
+the sheet — its preview banner and filter chips drew over the whole room and the families stood under them, past a
+scroll nothing had. The log of that build shows the layer: `a popup at 12,104 sized 382x664`, the sheet's own rect.
+
+The room is **one scrolling surface** now: a popup placed in a room gets `body_scroll(true)`, so the banner, the chips
+and the families scroll together inside it. A window's own dropdown keeps its unscrolled body, as the desktop expects.
+
+Green in run **52391904518** — all five jobs.
