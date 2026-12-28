@@ -139,34 +139,36 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     });
     // Write the full-screen rect once per window, not sixty times a second. The window's own name is the dialog's
     // title, which is the app's word, and is not written here at all.
+    //
+    // The note that remembers the last line is the diagnostic log's own, not this frame's: a frame's data is drawn in
+    // a measuring pass and then a real one, and the note written in the first was gone by the second, so the line was
+    // written once a frame instead of once a window. One report from a phone had that line 1338 times, one for every
+    // frame of the four minutes a sheet stood open.
     let now = sheet.map(|(layer, landed)| (layer.id, landed));
-    let before: Option<(egui::Id, egui::Rect)> = ctx.data(|d| d.get_temp(sheet_note_id()));
-    if now.map(|(id, _)| id) != before.map(|(id, _)| id) {
-        let said = match now {
-            Some((_, landed)) => format!(
-                "ui: the phone window is full-screen: {:.0}x{:.0} pt at {:.0},{:.0} on a {:.0}x{:.0} screen",
-                landed.width(),
-                landed.height(),
-                landed.left(),
-                landed.top(),
-                screen.width(),
-                screen.height()
-            ),
-            None => "ui: the phone window closed".to_owned(),
-        };
-        crate::diag_line(move || said);
-        ctx.data_mut(|d| match now {
-            Some(value) => {
-                d.insert_temp(sheet_note_id(), value);
-            }
-            None => {
-                d.remove::<(egui::Id, egui::Rect)>(sheet_note_id());
-            }
-        });
-    }
+    // The key is what the line says: the window and where it landed, to the point, so a window that moves or changes
+    // size is written again and one that stands still is not.
+    let key = now.map_or(0, |(layer, landed)| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        std::hash::Hash::hash(&layer.id, &mut hasher);
+        for value in [landed.min.x, landed.min.y, landed.max.x, landed.max.y] {
+            std::hash::Hash::hash(&(value.round() as i64), &mut hasher);
+        }
+        std::hash::Hasher::finish(&hasher)
+    });
+    let said = move || match now {
+        Some((_, landed)) => format!(
+            "ui: the phone window is full-screen: {:.0}x{:.0} pt at {:.0},{:.0} on a {:.0}x{:.0} screen",
+            landed.width(),
+            landed.height(),
+            landed.left(),
+            landed.top(),
+            screen.width(),
+            screen.height()
+        ),
+        None => "ui: the phone window closed".to_owned(),
+    };
+    photocraft_doc::diag::note_changed(SHEET_NOTE_SLOT, key, said);
 }
 
-/// The sheet last written to the diagnostic log, so each window is written once and not sixty times a second.
-fn sheet_note_id() -> egui::Id {
-    egui::Id::unique("photocraft-phone-sheet-note")
-}
+/// The log's slot for the sheet on the phone's screen: one line for each window it names, and one when it closes.
+const SHEET_NOTE_SLOT: u64 = 0x5048_4f4e_4553_4845;

@@ -1309,3 +1309,53 @@ PHONE_MEASURE_DIR=target/phone-measurements \
 
 CI 52260499221 and 52262594893 on this branch: **all five jobs green** — the UI crate type-checks, the host tests, the Android engine tests,
 the APK builds, and the phone layout's measurement passes on all five screens.
+
+## 6.40 — A report from a phone (2026-12-28)
+
+Two logs came back from a device (407×836 pt, 2.66 dppx, Android 16): the compact one the shell keeps, and the
+"unclean" one a run leaves when it does not end normally. What they said, in the order it matters:
+
+**The list of fonts hung off the screen.** `window Foreground 82F2 opens 358x1515 at 24,292 on a 407x836 screen, 928 past
+the bottom` — the picker's list took the height of all its rows into its layer, so a phone screen showed the top of it and
+a finger scrolled a list whose frame ran 928 pt past the edge. The layout's measurement had reported the same thing for
+weeks (`the font list 346.3 x 1387.0 PAST ITS ROOM`), and it had been read as a framework artifact; the device says it is
+real, and it is also where the frames went: every one of those rows was laid out and painted on each of the frames a
+finger scrolled it.
+
+So the list now shows the rows that fit around the field that opened it, one row for the banner, one for the filters and
+one for the popup's frame counted against them, and scrolls the rest (`picker/rows.rs::rows_that_fit`, three rows at the
+least, forty at the most). The measurement asserts it now instead of reporting it.
+
+**The frames, from the log itself.** `frames: 111 in 5.0 s, average work 14.6 ms, slowest 73 ms, 6 over 33 ms` — 22
+frames a second while a finger dragged inside that list, and 23, 16, 36 and 41 in the four windows after it. The work
+per frame (14.6 ms) is most of a 60 Hz budget before anything is painted; the list above is a large part of it. One frame
+took 158 ms.
+
+**A line written once a frame instead of once a window.** `the phone window is full-screen: 382x664 pt at 12,104` appears
+**1338 times**, one for every frame of the four minutes a sheet stood open: the note that remembered the last line was
+frame data, and a phone frame is drawn in a measuring pass before the real one, so the note was gone by the pass that
+wrote the line again. The note is the diagnostic log's own now (`diag::note_changed`, keyed by the window and where it
+landed), so a window is named once and a window that moves is named again.
+
+**The sheets themselves are placed right.** `382x664 at 12,104` on a 407×836 screen is exactly the phone's region — the
+picture's room less the 12 pt margin — and so are the menu sheet, the font sheet and the drawer. The bands hold
+(`top bar [0,43,407,48]`, `picture [0,91,407,688]`, `options [0,779,407,44]`, `strip [0,823,407,56]`).
+
+Three things the log shows that this layout does not own, written down so the next report is read against them:
+
+- **A popup opened *inside* a phone dialog is laid out against the window, not the phone's region.** `Foreground C467
+  405x299 at 52,481` (50 pt past the right edge, one frame before `keep_on_screen` moves it) and the 1515 pt list above
+  are both children of the font sheet. The phone hands its region to the dialogs host (`with_overlay_region`), and craft
+  reads a popup's region from the *layer's* env (`contract/overlay/placement.rs::region_for`), which a contained layer
+  re-roots; the framework's `PopupRegion` does not reach a layer's own popups. The list is bounded now, so the visible
+  fault is gone, but the region itself is still lost and the rest of a dialog's popups are still placed against the
+  window. This one needs a change in craft-libs.
+- **A sheet's width wobbles by a few points between frames.** `382x664 at 12,104` → `386x664 at 9,104` → `385x664` →
+  `382x664 at 14,104` → `383x664` → `382x664`: 4 pt of width and 5 pt of position, six frames in a row. Four points is a
+  scrollbar; the dialog's body measures with it and without it, and the surface follows. Every wobble is a relayout and a
+  repaint of the sheet and of the picture behind it.
+- **The device had no scratch disk.** `scratch disk a document is low on free space; spilling is paused (tiles stay in
+  memory), retrying in 60 s` — from 0.96 s to the end of both logs, every retry failing. With no disk to spill to, every
+  tile stays in memory, and the run that produced the unclean log **ended mid-gesture at 206.390s** with no panic in the
+  file: the process was killed. A phone with free storage is the first thing to try before reading anything else here as
+  a layout fault.

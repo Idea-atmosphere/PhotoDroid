@@ -2145,17 +2145,12 @@ fn measure_screen(name: &str, size: egui::Vec2) -> (Vec<String>, Vec<String>) {
     measured(&mut rows, &mut faults, "the font sheet", phone::popup_over(&h.ctx).map(|(rect, _)| rect), body.unwrap_or(screen), screen, true);
     tap(&mut h, "Font");
     frames(&mut h, 10);
-    // The list is a popup under the field. Its *area* is not the list a finger sees: the framework keeps a layer's
-    // area as large as the rows it holds, scrolled ones included, which is why the Layer Style check measures the
-    // dialog's own surface rather than its area. What this layout promises about it is that it stands across the
-    // screen's width and that its rows are on the screen; how tall it is, is the picker's own business.
+    // The list is a popup under the field, and the whole of it stands on the screen: it shows as many family rows as
+    // fit around the field and scrolls the rest. It did not, in a report from a phone: 1515 pt of list on an 836 pt
+    // screen, 928 pt of it below the screen's edge, with every row of it laid out and painted on the frames a finger
+    // scrolled it.
     let list = phone::popup_over(&h.ctx).map(|(rect, _)| rect);
-    measured(&mut rows, &mut faults, "the font list", list, screen, screen, false);
-    if let Some(list) = list
-        && (list.left() < screen.left() - 0.5 || list.right() > screen.right() + 0.5)
-    {
-        faults.push(format!("{name}: the font list {list:?} runs past the screen's {screen:?} width"));
-    }
+    measured(&mut rows, &mut faults, "the font list", list, screen, screen, true);
     let families: Vec<egui::Rect> = h
         .query_all_by_label_contains("Inter")
         .map(|node| node.rect())

@@ -46,6 +46,12 @@ const STAR: ColumnKey = ColumnKey::new("star");
 const NAME: ColumnKey = ColumnKey::new("name");
 /// The column of the sample in the family's face.
 const SAMPLE: ColumnKey = ColumnKey::new("sample");
+/// The fewest family rows the list shows, however short the screen is: a list of one or two rows is a list a finger
+/// cannot scroll to the family it came for.
+const LEAST_ROWS: f32 = 3.0;
+/// The most family rows the list shows, so a tall screen does not lay out a catalog of a thousand families to show a
+/// hundred of them.
+const MOST_ROWS: f32 = 40.0;
 
 /// The list's requested column widths. They are fitted to the popup's room before the rows are built: a content-sized
 /// name column would otherwise make the list wider than the popup and scroll it sideways.
@@ -110,6 +116,16 @@ fn list_columns(plain: bool, samples: bool, place: &ListPlace, words: &FontPicke
         columns.push(ColumnSpec::new(SAMPLE, words.sample.clone(), ColumnWidth::Fixed(place.sample)));
     }
     columns
+}
+
+/// The family rows the list shows: what fits between the field `field` that opened it and the screen's edge it has
+/// most room on, less the rows above the list (`above`: the banner and the filters) and one for the popup's own frame.
+/// The list scrolls the rest, so the popup is as tall as the room it stands in and no taller.
+fn rows_that_fit(screen: egui::Rect, field: egui::Rect, row: f32, above: f32) -> u16 {
+    let row = row.max(1.0);
+    let room = (screen.bottom() - field.bottom()).max(field.top() - screen.top());
+    let fit = (room / row).floor() - above.clamp(0.0, 2.0) - 1.0;
+    fit.clamp(LEAST_ROWS, MOST_ROWS) as u16
 }
 
 /// The headings of the `Plain` list.
@@ -758,6 +774,13 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
                     (ThumbSize::None, cx.style.sample(ThumbSize::None))
                 };
                 let columns = list_columns(plain, size != ThumbSize::None, &place, &words);
+                // How many rows the list shows: as many as stand on the screen under the field that opened it, or
+                // over it where there is more room there, with the banner and the filters above the rows counted
+                // against it. A list that took all of its rows took the layer's height whole — one report from a
+                // phone had the font list 1515 pt tall on an 836 pt screen, 928 pt of it past the screen's edge, and
+                // every one of those rows laid out and painted on the frames a finger scrolled it.
+                let above = if banner_text.is_some() { 1.0 } else { 0.0 } + if filters.is_some() { 1.0 } else { 0.0 };
+                let list_rows = rows_that_fit(cx.ui.ctx().content_rect(), cx.response.rect, sample_size.row, above);
                 Stack::new().show(ui, |ui, _| {
                     if narrowing.similar.is_some() && !comparable {
                         Text::new(words.no_similar.clone()).show(ui);
@@ -781,6 +804,7 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
                         current.filter(|_| query.trim().is_empty()).map_or_else(Selection::default, |at| Selection::single(slots[at].key()));
                     let rows = List::<SlotKey>::options(name.clone())
                         .id(families)
+                        .max_rows(list_rows)
                         .tree(true)
                         .tree_leaves(leaves)
                         .columns(columns.clone())
