@@ -296,7 +296,7 @@ fn the_menu_turns_the_diagnostic_log_on_and_saves_it() {
 /// pointer stands on a Help row and the wheel moves four hundred points down.
 fn wheel_over_help(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
     use egui_kittest::kittest::{NodeT, Queryable};
-    let over = h.query_all_by_label("System Info…").next().map(|n| n.rect().center()).unwrap_or_else(|| h.ctx.input(|i| i.screen_rect().center()));
+    let over = h.query_all_by_label("System Info…").next().map(|n| n.rect().center()).unwrap_or_else(|| (UPRIGHT * 0.5).to_pos2());
     h.input_mut().events.push(egui::Event::PointerMoved(over));
     h.input_mut().events.push(egui::Event::MouseWheel {
         unit: egui::MouseWheelUnit::Point,
