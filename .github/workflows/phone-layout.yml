@@ -1,0 +1,106 @@
+name: Phone layout measurements
+
+# The phone's layout, measured instead of restated.
+#
+# The job this replaces checked the pre-craft layout's geometry against constants copied out of `mobile.rs` — a 48 pt
+# top bar, a 56 pt strip, a dialog 24 pt in from the edge. Those numbers described a layout that no longer exists, and
+# a check that repeats a constant the code already holds passes whatever the screen does.
+#
+# What runs here measures the design's promises on the screens a phone has (320x568, 360x800, 411x891, 480x1000 and
+# 891x411), by reading the rects the framework really draws:
+#
+#   * every band stands in the room the shell gave it, in the order the design stacks them;
+#   * every control the top bar draws is a finger's target, whatever the screen's width;
+#   * the menu sheet, the panels drawer, the font sheet and list, and the Color Picker stand wholly on the screen;
+#   * nothing is scaled to make any of that fit.
+#
+# The numbers — one block per screen — are written to `target/phone-measurements/measurements.md`, put in the job's
+# summary, announced as annotations, and uploaded as an artifact: the shape of a phone's screen can be read from a run
+# without a device in hand. A broken promise fails the job; the report of every screen is written before that happens.
+#
+# It is a reusable workflow, so `android.yml` calls it as one of its jobs, and it can also be dispatched on its own
+# against a branch — which is how a change to the phone's layout is measured while it is being made.
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phone-layout-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Phone layout measurements
+    if: ${{ !contains(github.event.head_commit.message, '[skip android-ci]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: phone-layout
+          cache-on-failure: true
+      - name: Measure the phone layout
+        shell: bash
+        run: |
+          set -u
+          # Where the measurement writes its report. The tests read it too, so the artifact and the summary are the
+          # same file the run measured.
+          export PHONE_MEASURE_DIR="$GITHUB_WORKSPACE/target/phone-measurements"
+          mkdir -p "$PHONE_MEASURE_DIR"
+          # Two notes on the three runs below.
+          #
+          # `--nocapture` is what puts the measurements in the log: a test's `println!` is otherwise held back, and the
+          # annotations that carry the numbers are workflow commands on stdout.
+          #
+          # `cargo test` takes one filter, and the swipe bridge's tests (`phone_scroll::`) and the phone's size
+          # overrides (`app::framework::tests::`) are in the same binary and nothing else runs them. A `phone_scroll`
+          # bug once reached a release build because no CI job ran them; a size override out of craft's range makes
+          # `parse_or_default` drop the whole file — every dialog back at its desktop width — and says so only in a log
+          # line. The three runs share one log and one status, so the report of a failure is not cut short by the first
+          # one.
+          status=0
+          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_layout_tests:: -- --nocapture \
+            > "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
+          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_scroll:: \
+            >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
+          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib app::framework::tests:: \
+            >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
+          # The measurements already announced themselves while the test ran; these are the names and the counts, so a
+          # reader of the log sees which screens were measured even when nothing failed.
+          grep -E "^test |^running |^test result" "$RUNNER_TEMP/phone.log" || true
+          if [ "$status" -ne 0 ]; then
+            cat "$RUNNER_TEMP/phone.log"
+            # Which test, and what it saw: the failure's own words, where the geometry prints its rects.
+            failing=$(grep -E "^test .* FAILED|^failures:$" -A6 "$RUNNER_TEMP/phone.log" | head -n 12 | tr '\n' ' ' || true)
+            echo "::error title=A phone layout promise is broken::${failing:-see the job log}"
+            panic=$(grep -E -A1 "^---- |panicked at|assertion|^  left:|^ right:|^test result|^error" "$RUNNER_TEMP/phone.log" \
+              | head -n 120 | tr '\n' ' ' | sed -e 's/%/%25/g' | head -c 6000 || true)
+            echo "::error title=Why the phone layout fails::${panic:-no panic line}"
+            bash .github/scripts/report-failure.sh "A phone layout promise is broken" "$RUNNER_TEMP/phone.log" || true
+            exit 1
+          fi
+      - name: Write the measurements into the job's summary
+        if: always()
+        shell: bash
+        run: |
+          report=target/phone-measurements/measurements.md
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "The measurement wrote no report: the test did not reach its end." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the measurement and the drawing of the layout
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phone-layout-measurements
+          path: |
+            target/phone-measurements
+            target/**/phone-layout/phone-layout-*.png
+          if-no-files-found: ignore

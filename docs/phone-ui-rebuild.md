@@ -1225,3 +1225,52 @@ CI 51939803460 (commit `33bf1d5`): all four other jobs green; the phone-layout g
 accepted red (58 passed, 1 failed — the same `the_layers_menu_button_stands_at_the_start_of_the_panels_footer`).
 
 Not tested on a device.
+
+## 6.39 — 2026-12-28 — The layout is measured, not restated; a room a sheet can stand in
+
+The `Phone layout geometry` job had gone stale in the way geometry checks do: it asserted the numbers the old
+`mobile.rs` layout held — a 48 pt top bar, a 56 pt strip, a dialog 24 pt in from the screen's edge — on the screens
+the old design was written for. Those numbers described a layout that no longer exists, and the parts that mattered
+(a sheet wholly on the screen, a control a finger can hit) were not what it checked. It was red on two tests and
+had a temporary step beside it printing diagnostics into annotations, which is a way of watching a check fail, not a
+way of measuring a layout.
+
+### The design this settles
+
+**One margin.** `phone::screen_margin(screen)` is a share of the screen's short side, clamped to 8–24 pt. `dialog_room`,
+`window_room`, the overlay region and the sheets all read it; the old rules (`screen - 24`, `screen - 48`, a separate
+12 pt region) were three answers to one question, which is how the menu sheet came to be *given* the picture's room and
+*placed* in a region 12 pt smaller than it: its body filled the room it was handed, stood 4 pt past a 411 pt screen,
+and put its Close button off the edge.
+
+**One room for a sheet.** `phone::sheet_room(ctx)` is the picture's room, cut to the screen and inset by the margin.
+It is both the room a phone-owned sheet's ui is given and the rect its dialog is placed at, so what the sheet fills
+and where it is placed are the same number. The menu sheet, the font sheet and the hosted dialogs (`overlay_region`)
+all stand in it; nothing a sheet draws can reach past the screen.
+
+**Nothing squeezed.** The top bar wraps instead of shrinking: eight squares of a finger want 352 pt, a 360 pt screen
+has that and a 320 pt one does not, so the bar takes a second row (four and four, every control still a finger's
+square) rather than drawing 40 pt squares that a screen shows and a finger cannot hit. A counter-tip on the menu
+sheet's rows — a keyboard chord is a key combination this screen has no keys for, and its second column is what made
+the sheet wider than the room it stood in — is gone; the row says what the action is.
+
+### The measurement
+
+`.github/workflows/phone-layout.yml` replaces the geometry job, and `android.yml` calls it as one of its own (`uses:`),
+so the same checks run in CI and can also be dispatched against a branch while the layout is being changed.
+
+It measures the design's promises on five screens — 320×568, 360×800, 411×891, 480×1000 and 891×411 — by reading the
+rects the framework really draws (`phone_layout_tests::every_phone_screen_is_measured_and_holds_the_design`):
+
+- every band stands in the room the shell gave it, in the order the design stacks them (top bar, picture, options row,
+  tool strip);
+- the narrowest control the top bar draws is a finger's target, whatever the screen's width;
+- the menu sheet, the panels drawer (sheet, head, panel), the font sheet, the font list and the Color Picker's own
+  buttons stand wholly on the screen, and the menu sheet still opens over the picture rather than as a small box;
+- the font list keeps a sample beside every family, at the theme's preview size;
+- nothing is scaled: `zoom_factor` is 1 in every one of those states.
+
+The numbers — one block per screen, each row saying where a rect stands and whether that is inside its room and on the
+screen — go to `target/phone-measurements/measurements.md`, into the job's summary, into annotations (in pieces that
+end on a line, since an annotation has a size limit), and into the job's artifact beside the drawing of the layout. A
+screen that measures badly reports every other number before the job fails, so one run says what is wrong on all five.

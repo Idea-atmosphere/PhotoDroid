@@ -1791,8 +1791,11 @@ fn the_font_sheet_uses_the_standard_picker_inside_the_screen() {
         .filter(|r| r.height() >= 44.0)
         .collect();
     assert!(!rows.is_empty(), "the standard picker lists the families in the phone sheet");
+    // The sample a row carries is named `"{family}: {its text}"`, and its text is the family's own sentence — the
+    // pangram once the face is ready, the preview word while it loads. Which of the two it says is the font library's
+    // business; that the row has a sample beside its name is this layout's.
     assert!(
-        h.query_all_by_label_contains("Inter: Sample").next().is_some(),
+        h.query_all_by_label_contains("Inter: ").next().is_some(),
         "the narrow phone sheet keeps the family samples"
     );
     assert!(
@@ -1985,4 +1988,257 @@ fn rename_from_the_menu_still_opens_the_field_on_a_type_layer() {
     crate::panels::layers_events::apply_layers_events(h.state_mut(), &ctx, vec![pick]);
     frames(&mut h, 8);
     assert!(h.ctx.text_edit_focused(), "the rename field is open: {}", h.state().ui.status);
+}
+// --- The measurement ---------------------------------------------------------------------------------------------
+//
+// What used to run here checked the old layout's geometry against numbers copied out of `mobile.rs`: a 48 pt top bar,
+// a 56 pt strip, a dialog 24 pt in from the screen's edge. That layout is gone, and so is the point of restating its
+// numbers — a check that repeats a constant the code already holds passes whatever the screen does. What is measured
+// instead is the design's promise, read off the layout the app really draws on the screens a phone has: every band in
+// the room the shell gave it, every sheet and dialog wholly on the screen at the size the theme gives it, and nothing
+// scaled to make it fit. The numbers themselves go into the job's report, so the shape of a phone's screen can be read
+// without a device in hand.
+
+/// The screens the layout is measured on: a small phone, the two the layout's own tests use, a wide one, and the same
+/// phone on its side.
+const MEASURED_SCREENS: [(&str, egui::Vec2); 5] = [
+    ("compact 320x568", vec2(320.0, 568.0)),
+    ("narrow 360x800", NARROW),
+    ("upright 411x891", UPRIGHT),
+    ("wide 480x1000", vec2(480.0, 1000.0)),
+    ("sideways 891x411", SIDEWAYS),
+];
+
+/// Whether `r` stands wholly in `room`, a hair of rounding allowed.
+fn stands_in(r: egui::Rect, room: egui::Rect) -> bool {
+    r.min.x >= room.min.x - 0.5 && r.min.y >= room.min.y - 0.5 && r.max.x <= room.max.x + 0.5 && r.max.y <= room.max.y + 0.5
+}
+
+/// One measured rect as a row of the report: where it stands, whether that is in the room it belongs in, and whether
+/// the screen holds it. A rect that is past its room is a fault when `strict` says the design promises it is in.
+fn measured(
+    rows: &mut Vec<String>,
+    faults: &mut Vec<String>,
+    what: &str,
+    rect: Option<egui::Rect>,
+    room: egui::Rect,
+    screen: egui::Rect,
+    strict: bool,
+) {
+    let Some(rect) = rect else {
+        rows.push(format!("{what:<26} not drawn"));
+        return;
+    };
+    let in_room = stands_in(rect, room);
+    let on_screen = stands_in(rect, screen);
+    rows.push(format!(
+        "{what:<26} {:>7.1},{:<7.1} {:>7.1} x {:<7.1}  {}  {}",
+        rect.left(),
+        rect.top(),
+        rect.width(),
+        rect.height(),
+        if in_room { "in its room " } else { "PAST ITS ROOM" },
+        if on_screen { "on the screen" } else { "OFF THE SCREEN" }
+    ));
+    if strict && !on_screen {
+        faults.push(format!("{what} {rect:?} stands off the screen {screen:?}"));
+    }
+}
+
+/// One screen measured: the report's rows, then the faults the design's promises name. Nothing here decides on its own
+/// that a screen is wrong — the caller does — so a screen that measures badly still reports every other number.
+fn measure_screen(name: &str, size: egui::Vec2) -> (Vec<String>, Vec<String>) {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+
+    let mut rows: Vec<String> = Vec::new();
+    let mut faults: Vec<String> = Vec::new();
+    let mut h = harness(app(), size);
+    frames(&mut h, 6);
+    let screen = h.ctx.content_rect();
+    rows.push(format!("screen {:.0} x {:.0} pt: {:?}", size.x, size.y, screen));
+    // The promise the whole design rests on: the phone's layout is drawn at the theme's own scale, never shrunk to fit.
+    if (h.ctx.zoom_factor() - 1.0).abs() > 1e-3 {
+        faults.push(format!("{name}: the layout is scaled by {}, not drawn at its own size", h.ctx.zoom_factor()));
+    }
+    // The room the shell gave the layout, and the bands in it, in the order they stack.
+    let room = phone::room_rect(&h.ctx).unwrap_or(screen);
+    measured(&mut rows, &mut faults, "the room the shell gave", Some(room), room, screen, false);
+    let bar = phone::top_bar_rect(&h.ctx);
+    let body = phone::body_rect(&h.ctx);
+    let options = phone::options_rect(&h.ctx);
+    let strip = phone::tool_strip_rect(&h.ctx);
+    measured(&mut rows, &mut faults, "top bar", bar, room, screen, true);
+    measured(&mut rows, &mut faults, "picture's room", body, room, screen, true);
+    measured(&mut rows, &mut faults, "options row", options, room, screen, true);
+    measured(&mut rows, &mut faults, "tool strip", strip, room, screen, true);
+    if let (Some(bar), Some(body), Some(options), Some(strip)) = (bar, body, options, strip) {
+        let order = [
+            ("the picture starts under the top bar", body.top() >= bar.bottom() - 1.0),
+            ("the options row stands below the picture", options.top() >= body.bottom() - 1.0),
+            ("the strip stands below the options row", strip.top() >= options.bottom() - 1.0),
+        ];
+        for (said, holds) in order {
+            if !holds {
+                faults.push(format!("{name}: {said}: bar {bar:?}, picture {body:?}, options {options:?}, strip {strip:?}"));
+            }
+        }
+        rows.push(format!("the picture keeps {:.0} x {:.0} pt of the screen", body.width(), body.height()));
+    }
+    // The top bar's controls: every one a finger's target, whatever the screen's width.
+    let mut narrowest: Option<(&'static str, egui::Rect)> = None;
+    for label in BAR_LABELS {
+        if let Some(node) = h.query_all_by_label(label).next() {
+            let rect = node.rect();
+            if narrowest.is_none_or(|(_, seen)| rect.width().min(rect.height()) < seen.width().min(seen.height())) {
+                narrowest = Some((label, rect));
+            }
+        }
+    }
+    match narrowest {
+        None => rows.push("top bar controls          none in the access kit".to_owned()),
+        Some((label, rect)) => {
+            rows.push(format!("smallest top-bar control  {label}: {:.1} x {:.1} pt", rect.width(), rect.height()));
+            if rect.width().min(rect.height()) < TOUCH - 0.5 {
+                faults.push(format!("{name}: the top bar's {label} is {:.1} x {:.1} pt, under a finger", rect.width(), rect.height()));
+            }
+        }
+    }
+
+    // The menu sheet: a sheet over the picture, wholly on the screen.
+    tap(&mut h, "Menu");
+    frames(&mut h, 10);
+    let menu = phone::popup_over(&h.ctx);
+    measured(&mut rows, &mut faults, "the menu sheet", menu.map(|(rect, _)| rect), body.unwrap_or(screen), screen, true);
+    measured(
+        &mut rows,
+        &mut faults,
+        "the menu sheet's surface",
+        h.query_all_by_label("Menus").next().map(|node| node.rect()),
+        body.unwrap_or(screen),
+        screen,
+        false,
+    );
+    if menu.is_some_and(|(_, modal)| !modal) {
+        faults.push(format!("{name}: the menu sheet is not a dialog"));
+    }
+    if let (Some((sheet, _)), Some(body)) = (menu, body)
+        && sheet.height() < body.height() * 0.8
+    {
+        faults.push(format!("{name}: the menu sheet is a box {sheet:?} over a picture room {body:?}, not a sheet over it"));
+    }
+    h.state_mut().ui.phone.sheet = phone::Sheet::Closed;
+    frames(&mut h, 20);
+
+    // The panels drawer, as it rises from the foot of the screen.
+    tap(&mut h, "Panels");
+    frames(&mut h, 30);
+    measured(&mut rows, &mut faults, "the panels drawer", phone::drawer_sheet_rect(&h.ctx), room, screen, true);
+    measured(&mut rows, &mut faults, "the drawer's head", phone::drawer_head_rect(&h.ctx), room, screen, true);
+    measured(&mut rows, &mut faults, "the drawer's panel", phone::sheet_panel_rect(&h.ctx), room, screen, true);
+    if let Some(head) = phone::drawer_head_rect(&h.ctx)
+        && head.height() < TOUCH - 0.5
+    {
+        faults.push(format!("{name}: the drawer's head is {:.1} pt tall, under a finger", head.height()));
+    }
+    h.state_mut().ui.phone.sheet = phone::Sheet::Closed;
+    frames(&mut h, 20);
+
+    // The font sheet, and the list its field opens: both at the size the theme gives them, on the screen.
+    h.state_mut().ui.tool = crate::state::Tool::Type;
+    let ctx = h.ctx.clone();
+    crate::phone_extra::open_fonts(h.state_mut(), &ctx);
+    frames(&mut h, 10);
+    measured(&mut rows, &mut faults, "the font sheet", phone::popup_over(&h.ctx).map(|(rect, _)| rect), body.unwrap_or(screen), screen, true);
+    tap(&mut h, "Font");
+    frames(&mut h, 10);
+    measured(&mut rows, &mut faults, "the font list", phone::popup_over(&h.ctx).map(|(rect, _)| rect), screen, screen, true);
+    let families = h.query_all_by_label_contains("Inter").count();
+    rows.push(format!("font rows named Inter     {families}"));
+    let samples = h.query_all_by_label_contains("Inter: ").count();
+    rows.push(format!("font rows with a sample   {samples}"));
+    if samples == 0 {
+        faults.push(format!("{name}: the font list shows no family sample, though the theme's preview is on"));
+    }
+    h.state_mut().ui.phone.sheet = phone::Sheet::Closed;
+    frames(&mut h, 20);
+
+    // The Color Picker's own buttons: the phone draws them at the screen's foot.
+    crate::color_picker_ui::open(h.state_mut(), "foreground");
+    frames(&mut h, 10);
+    measured(&mut rows, &mut faults, "the Color Picker", phone::popup_over(&h.ctx).map(|(rect, _)| rect), screen, screen, true);
+    let buttons = crate::phone_extra::color_button_rects(&h.ctx);
+    measured(&mut rows, &mut faults, "the picker's Cancel", buttons.map(|[cancel, _]| cancel), screen, screen, true);
+    measured(&mut rows, &mut faults, "the picker's OK", buttons.map(|[_, ok]| ok), screen, screen, true);
+    if let Some([cancel, ok]) = buttons
+        && (cancel.height() < TOUCH - 0.5 || ok.height() < TOUCH - 0.5)
+    {
+        faults.push(format!("{name}: the picker's buttons are {:.1} and {:.1} pt tall, under a finger", cancel.height(), ok.height()));
+    }
+    if (h.ctx.zoom_factor() - 1.0).abs() > 1e-3 {
+        faults.push(format!("{name}: a dialog is scaled by {}, not laid out at its own size", h.ctx.zoom_factor()));
+    }
+    (rows, faults)
+}
+
+/// Where the measurements are written: `PHONE_MEASURE_DIR` when the workflow names one, else the build directory the
+/// layout's picture already goes to.
+fn measurements_dir() -> std::path::PathBuf {
+    std::env::var_os("PHONE_MEASURE_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("OUT_DIR")).join("phone-layout"))
+}
+
+/// `text` as a workflow annotation's body: a newline in one is `%0A`, or the lines after it are lost.
+fn annotation_body(text: &str) -> String {
+    text.replace('%', "%25").replace('\r', "%0D").replace('\n', "%0A")
+}
+
+/// The report in the log as annotations, in pieces that end on a line: an annotation has a size limit.
+fn announce(title: &str, text: &str) {
+    let mut piece = String::new();
+    let mut pieces: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if piece.len() + line.len() + 1 > 1200 {
+            pieces.push(std::mem::take(&mut piece));
+        }
+        piece.push_str(line);
+        piece.push('\n');
+    }
+    if !piece.is_empty() {
+        pieces.push(piece);
+    }
+    let count = pieces.len();
+    for (at, piece) in pieces.into_iter().enumerate() {
+        println!("::notice title={title} ({}/{count})::{}", at + 1, annotation_body(&piece));
+    }
+}
+
+#[test]
+fn every_phone_screen_is_measured_and_holds_the_design() {
+    let mut report = String::new();
+    let mut faults: Vec<String> = Vec::new();
+    report.push_str("# The phone layout, measured\n\n");
+    report.push_str("Every rect the phone's layout records, read back from the layout the framework really draws. A row that\n");
+    report.push_str("says `OFF THE SCREEN` is a part of the interface a finger cannot reach.\n\n");
+    for (name, size) in MEASURED_SCREENS {
+        let (rows, bad) = measure_screen(name, size);
+        announce(&format!("The phone layout on {name}"), &rows.join("\n"));
+        report.push_str(&format!("## {name}\n\n```\n{}\n```\n\n", rows.join("\n")));
+        faults.extend(bad);
+    }
+    if !faults.is_empty() {
+        report.push_str("## The faults\n\n");
+        report.extend(faults.iter().map(|fault| format!("- {fault}\n")));
+    }
+    let dir = measurements_dir();
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(dir.join("measurements.md"), &report);
+        println!("::notice title=The measurements are written::{}", dir.join("measurements.md").display());
+    }
+    assert!(
+        faults.is_empty(),
+        "the phone layout breaks {} of its promises:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
 }

@@ -41,7 +41,7 @@
 
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
-use craft::ui::buttons::{Button, ButtonChord, IconButton};
+use craft::ui::buttons::{Button, IconButton};
 use craft::ui::contract::overlay::PopupRegion;
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
@@ -70,10 +70,21 @@ const TOOL_STRIP_SLOT: SlotKey = "phone-tools";
 /// The key of the virtual keyboard's slot, at the foot of the screen under the strip.
 const KEYS_SLOT: SlotKey = "phone-keys";
 
-/// The room a dialog's content has on the phone: the screen less a margin on each side and at least 160 points.
-/// The old layout's own rule, kept here so a dialog never runs off a phone's screen.
+/// The margin the phone's screen keeps around what it draws over the picture: a share of the screen's short side, so a
+/// small phone keeps less of its width than a large one, and never less than 8 pt (a phone's own bezel) or more than
+/// 24 pt (a tablet's).
+///
+/// One number, named once: the old layout had three (`screen - 24` for a dialog, `screen - 48` for a window, and a
+/// separate 12 pt rule for the region dialogs are placed in), and a sheet was measured against one of them while it was
+/// placed by another.
+pub fn screen_margin(screen: egui::Vec2) -> f32 {
+    (screen.x.min(screen.y) * 0.03).clamp(8.0, 24.0)
+}
+
+/// The room a dialog's content has on the phone: the screen less the margin on each side and at least 160 points.
+/// A dialog that is laid out for this width never reaches past a phone's screen.
 pub fn dialog_room(screen: egui::Vec2) -> f32 {
-    (screen.x - 24.0).max(1.0)
+    (screen.x - 2.0 * screen_margin(screen)).max(160.0).min(screen.x.max(1.0))
 }
 
 /// A dialog's width: `desired`, or the room the phone's screen leaves it when that is less. Off the phone (`room` is
@@ -82,10 +93,10 @@ pub fn fit_width(desired: f32, room: Option<f32>) -> f32 {
     room.map_or(desired, |r| desired.min(r))
 }
 
-/// The room a floating window's content has on the phone: the screen less a margin and a frame on each side, and at
+/// The room a floating window's content has on the phone: the screen less the margin and a frame on each side, and at
 /// least 160 points.
 pub fn window_room(screen: egui::Vec2) -> f32 {
-    (screen.x - 48.0).max(160.0)
+    (screen.x - 2.0 * screen_margin(screen) - 24.0).max(160.0).min(screen.x.max(1.0))
 }
 
 /// Does the panels sheet go beside the picture? Only a phone held sideways, wide enough for both: the old layout's
@@ -168,16 +179,43 @@ pub fn body_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(body_rect_id()))
 }
 
-/// The room phone-owned dialogs and popups keep inside. The body is the room the phone's sheets already use; on the
-/// first pass, before the shell has recorded it, the content rect is the only geometry available. The margin is the
-/// phone's existing 12 pt rule on each side, not a transform applied after the framework has laid out a layer.
-fn overlay_region(ctx: &egui::Context) -> egui::Rect {
+/// The room the phone's own sheets (the menu, the fonts) stand in: the picture's own room — the bands keep the screen's
+/// edges — cut to the screen and inset by [`screen_margin`], so a sheet is never wider than the screen it is on.
+///
+/// This is the one room a sheet is both *given* and *drawn in*. The sheet used to be handed the picture's room while
+/// its dialog was placed in the overlay region (that room less 12 pt), and a body that filled the room it was handed
+/// came out wider than the region it was placed in: the menu sheet stood 4 pt past a 411 pt screen, with its Close
+/// button off the edge. The room a sheet's body fills and the room it is placed in are the same number now.
+pub fn sheet_room(ctx: &egui::Context) -> egui::Rect {
+    let screen = screen_rect(ctx);
+    let body = body_rect(ctx).filter(|rect| rect.is_positive()).unwrap_or(screen).intersect(screen);
+    let body = if body.is_positive() { body } else { screen };
+    let margin = screen_margin(screen.size()).min(body.width() * 0.25).min(body.height() * 0.25);
+    let room = body.shrink(margin);
+    // A picture's room smaller than twice the margin is no room at all: the body is the sheet's when the margin has
+    // eaten it, and a sheet over the whole body is still on the screen.
+    if room.is_positive() { room } else { body }
+}
+
+/// The screen the phone draws on: the content rect the host gives the app, else the window's own viewport before the
+/// first pass has measured it.
+fn screen_rect(ctx: &egui::Context) -> egui::Rect {
     let screen = ctx.content_rect();
-    let screen = if screen.is_positive() { screen } else { ctx.viewport_rect() };
+    if screen.is_positive() { screen } else { ctx.viewport_rect() }
+}
+
+/// The room phone-owned dialogs and popups keep inside: the picture's room, cut to the screen and inset by
+/// [`screen_margin`] — the same rule [`sheet_room`] follows, because a hosted dialog and a phone-owned sheet stand in
+/// the same place and must land in the same room. Off the picture's room, the content rect is the only geometry
+/// available. The margin is a placement, not a transform applied after the framework has laid out a layer.
+fn overlay_region(ctx: &egui::Context) -> egui::Rect {
+    let screen = screen_rect(ctx);
     let body = body_rect(ctx).filter(|rect| rect.is_positive()).unwrap_or(screen);
     let body = body.intersect(screen);
-    let region = if body.is_positive() { body.shrink(12.0) } else { screen };
-    if region.is_positive() { region } else { screen }
+    let body = if body.is_positive() { body } else { screen };
+    let margin = screen_margin(screen.size()).min(body.width() * 0.25).min(body.height() * 0.25);
+    let region = body.shrink(margin);
+    if region.is_positive() { region } else { body }
 }
 
 /// Runs `body` with the shell and popup regions that the phone's separate chrome and dialog host need. The phone's
@@ -757,7 +795,9 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui.ctx().animate_bool_with_time(drawer_open_id(), false, 0.0);
     }
     if app.ui.phone.sheet != Sheet::Closed {
-        let room = body_rect(ui.ctx()).unwrap_or_else(|| ui.max_rect());
+        // The room a sheet is both given and drawn in (§ the doc on `sheet_room`): the picture's room, cut to the
+        // screen and inset, so nothing it fills can reach past the screen's edge.
+        let room = sheet_room(ui.ctx());
         let mut sheet = ui.new_child(egui::UiBuilder::new().max_rect(room).layout(egui::Layout::top_down(egui::Align::Min)));
         sheet.set_clip_rect(room.intersect(ui.clip_rect()));
         match app.ui.phone.sheet {
@@ -769,13 +809,19 @@ fn chrome_body(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The top bar, as the old layout's `mobile.rs` drew it: the menus, phone settings, undo, redo, the virtual mouse, the
-/// magnifier, the virtual keyboard and the panels toggle — eight controls, in that order, on one line.
+/// The top bar: the menus, phone settings, undo, redo, the virtual mouse, the magnifier, the virtual keyboard and the
+/// panels toggle — eight controls, in that order.
 ///
 /// Two things differ from the old bar and neither moves a control. The settings button opens its popup here, holding the
 /// system keyboard's switch and the donation button, where the old one hung the popup off `icons::button`; and the
 /// squares are drawn by this layout rather than by an `IconButton`, because an `IconButton` measures itself by its glyph
 /// and a glyph is capped at 32 pt — a bar of 22 pt buttons is a bar nothing can be tapped in.
+///
+/// **The bar wraps instead of squeezing** (§ the phone's design). Eight squares of a finger each want 352 pt; a 360 pt
+/// screen has that and a 320 pt one does not. The old bar divided its width by eight whatever came of it, so a 320 pt
+/// phone drew 40 pt squares — a control the screen shows and a finger cannot hit, which is the compression this layout
+/// exists to avoid. The bar now takes a second row for those screens: the same eight controls, every one of them a
+/// finger's square, and a bar twice as tall rather than each control a tenth smaller.
 fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
     let mut asked = TopBar::default();
     let (can_undo, can_redo) = can_step(app);
@@ -785,31 +831,47 @@ fn top_bar(app: &mut PhotocraftApp, ui: &mut egui::Ui, sheet: Sheet) -> TopBar {
     // The bar draws itself: a row of squares on the chrome's fill. A `TitleBar` from the frame would put a window-drag
     // band over them, and the band takes a press before a button sees it.
     let tokens = crate::theme::Tokens::get(ui.ctx());
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), TOP_BAR), egui::Sense::hover());
+    // The bar's rows: one while eight fingers fit across it, two when they do not. `per_row` controls stand in each row
+    // and every one of them is a finger's square, which is the whole point of taking a second row.
+    let width = ui.available_width();
+    let rows = if width >= 8.0 * FINGER { 1 } else { 2 };
+    let per_row = 8 / rows;
+    let side = (width / per_row as f32).clamp(0.0, FINGER);
+    let bar_height = rows as f32 * TOP_BAR;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, bar_height), egui::Sense::hover());
     ui.painter().rect_filled(rect, 0.0, tokens.chrome);
     ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, tokens.separator));
     ui.ctx().data_mut(|d| d.insert_temp(top_bar_rect_id(), rect));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(4.0, 0.0))), |ui| {
-        ui.horizontal_centered(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            // Eight controls fit even on a narrow phone, without removing any existing action: each takes an eighth of the
-            // bar's width, up to a finger's square. A 360 pt phone gives each 44; a narrower one shrinks them together.
-            let side = (ui.available_width() / 8.0).clamp(0.0, FINGER);
-            // The count the log reads ("the top bar drew N of 8 glyphs"): the bar's own eight glyphs, counted here
-            // once a pass (§6.13). The counter used to be bumped by every square of every bar — the strip's tools and
-            // the sheets' group icons added in — while only this row reset it, so the log said "75 of 8" (§6.17).
-            let asked = ["align-justify", "settings", "undo-2", "redo-2", "mouse-pointer-2", "search", "keyboard", "layers"];
-            GLYPHS.with(|n| n.set(asked.iter().filter(|icon| craft::ui::primitives::has_icon(&IconId::new(*icon))).count()));
-            menus = bar_button(ui, "align-justify", side, sheet == Sheet::Menu, true, t("Menu"));
-            settings_popup(app, ui, side);
-            undo = bar_button(ui, "undo-2", side, false, can_undo, t("Undo"));
-            redo = bar_button(ui, "redo-2", side, false, can_redo, t("Redo"));
-            mouse = bar_button(ui, "mouse-pointer-2", side, mouse_on, true, t("Virtual mouse"));
-            lens = bar_button(ui, "search", side, lens_on, true, t("Magnifier"));
-            keys = bar_button(ui, "keyboard", side, keys_on, true, t("Virtual keyboard"));
-            panels = bar_button(ui, "layers", side, sheet == Sheet::Panels, true, t("Panels"));
+    // The count the log reads ("the top bar drew N of 8 glyphs"): the bar's own eight glyphs, counted here once a pass
+    // (§6.13). The counter used to be bumped by every square of every bar — the strip's tools and the sheets' group
+    // icons added in — while only this row reset it, so the log said "75 of 8" (§6.17).
+    let glyphs = ["align-justify", "settings", "undo-2", "redo-2", "mouse-pointer-2", "search", "keyboard", "layers"];
+    GLYPHS.with(|n| n.set(glyphs.iter().filter(|icon| craft::ui::primitives::has_icon(&IconId::new(*icon))).count()));
+    for row in 0..rows {
+        let at = egui::Rect::from_min_size(rect.min + egui::vec2(0.0, row as f32 * TOP_BAR), egui::vec2(rect.width(), TOP_BAR));
+        // The row's squares stand together in the middle of the bar: a screen wider than the squares need does not push
+        // them into one corner, and a second row's four are as centred as the first row's eight.
+        let slot = egui::Rect::from_center_size(at.center(), egui::vec2(side * per_row as f32, at.height()));
+        let first = row * per_row;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(slot), |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                for column in 0..per_row {
+                    match first + column {
+                        0 => menus = bar_button(ui, "align-justify", side, sheet == Sheet::Menu, true, t("Menu")),
+                        1 => settings_popup(app, ui, side),
+                        2 => undo = bar_button(ui, "undo-2", side, false, can_undo, t("Undo")),
+                        3 => redo = bar_button(ui, "redo-2", side, false, can_redo, t("Redo")),
+                        4 => mouse = bar_button(ui, "mouse-pointer-2", side, mouse_on, true, t("Virtual mouse")),
+                        5 => lens = bar_button(ui, "search", side, lens_on, true, t("Magnifier")),
+                        6 => keys = bar_button(ui, "keyboard", side, keys_on, true, t("Virtual keyboard")),
+                        7 => panels = bar_button(ui, "layers", side, sheet == Sheet::Panels, true, t("Panels")),
+                        _ => {}
+                    }
+                }
+            });
         });
-    });
+    }
     if menus {
         asked.sheet = Some(sheet.toggled(Sheet::Menu));
     }
@@ -1661,6 +1723,11 @@ pub fn drawer_head_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(drawer_head_id()))
 }
 
+/// Where the drawer's own sheet was last drawn, head and panel together: what it covers of the screen.
+pub fn drawer_sheet_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    ctx.data(|d| d.get_temp::<egui::Rect>(drawer_sheet_id()))
+}
+
 fn sheet_panel_rect_id() -> egui::Id {
     egui::Id::unique("phone-sheet-panel-rect")
 }
@@ -1763,13 +1830,14 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
     // The menu is a sheet over the picture's room, not a small centred dialog. `placed` gives the host both the
-    // position and the size before the body measures; the sheet remains inside the room on every phone orientation.
+    // position and the size before the body measures, and the room is the one the sheet's own ui was given
+    // (`sheet_room`): the same rect, a little inside the screen, so a menu row can never reach past an edge.
     let room = ui.max_rect();
-    // The room the sheet stands in, less a little: the body scrolls only when it genuinely does not fit. Taken as
-    // the room less 160 pt — the sheet's title, footer and padding counted a second time, since the dialog takes
-    // those out of the room itself — the cap bit into a menu that fits, and the Debug row, which is how a phone
-    // turns the diagnostic log on, went below the fold where nothing could tap it (§6.35).
-    let menu_max_h = (ui.max_rect().height() - 24.0).max(180.0);
+    // The body scrolls only when it genuinely does not fit. Taken as the room less 160 pt — the sheet's title, footer
+    // and padding counted a second time, since the dialog takes those out of the room itself — the cap bit into a menu
+    // that fits, and the Debug row, which is how a phone turns the diagnostic log on, went below the fold where
+    // nothing could tap it (§6.35).
+    let menu_max_h = (room.height() - 24.0).max(180.0);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
         .overlay(|overlay| overlay.placed(room).movable(false).resizable(false))
@@ -1811,7 +1879,10 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                             Node::Item(item) => {
                                 let checked = item.kind != ItemKind::Plain && item.kind.checked() == Some(true);
                                 let label = t(&item.label).to_owned();
-                                let shown = Button::new(label).enabled(item.enabled).selected(checked).chord(ButtonChord::Trailing).sizing(Sizing::FillWidth).show(ui);
+                                // No keyboard chord on a phone's row: a chord is a key combination this screen has
+                                // no keys for, and its text — a second column at the row's far end — is what made the
+                                // sheet wider than the room it stands in and pushed its Close button off the edge.
+                                let shown = Button::new(label).enabled(item.enabled).selected(checked).sizing(Sizing::FillWidth).show(ui);
                                 if shown.clicked() {
                                     ask.picked = Some((item.command.id.clone(), item.command.params.clone()));
                                 }

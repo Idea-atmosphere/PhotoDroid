@@ -112,100 +112,17 @@ jobs:
             grep -c "^warning" "$RUNNER_TEMP/check-ui.raw" | sed 's/^/warning count: /'
           fi
 
-  # The phone layout's geometry: every band's height, where it stacks, and the rules a dialog and the
-  # panels sheet follow on a phone's screen. These are the checks the pre-craft layout carried, and
-  # they run here because nothing else in this repository runs the UI crate's unit tests.
+  # The phone's layout, measured on the screens a phone has. The measurement is its own workflow
+  # (`.github/workflows/phone-layout.yml`), so the same checks run here as one of CI's jobs and can also
+  # be dispatched against a branch while a change to the layout is being made. Its report — one block of
+  # numbers per screen, plus the drawing of the layout — is in the job's summary and its artifact.
+  #
+  # What it replaced: the geometry job restated the pre-craft layout's constants (a 48 pt top bar, a 56 pt
+  # strip, a dialog 24 pt in from the edge). Those numbers described a layout that is gone, and the job
+  # could not tell a phone's screen from a desktop's room.
   phone-layout:
-    name: Phone layout geometry
-    if: ${{ !contains(github.event.head_commit.message, '[skip android-ci]') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-on-failure: true
-      - name: Test the phone layout's geometry
-        shell: bash
-        run: |
-          # The swipe bridge's own tests run here too. They are in the same crate's unit tests and nothing else in
-          # this repository runs them; a `phone_scroll` bug in a release build (a swipe that scrolled nothing at all,
-          # run 48834073225) got past a CI where they never ran.
-          # Two filters, two runs, one log: `cargo test` takes a single filter, and a second one would be a second
-          # compile of nothing but the same binary.
-          status=0
-          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_layout_tests:: > "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
-          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib phone_scroll:: >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
-          # The phone's size overrides are part of the phone layout's geometry, and their test lives with the
-          # framework's (`app::framework::tests`): a value out of craft's range makes `parse_or_default` drop the
-          # whole file — every dialog back at its desktop width, every control back at the desktop's size — and
-          # says so only in a log line. It had no job running it, and exactly that change once landed. It runs
-          # here, with the rest of the layout's checks.
-          CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib app::framework::tests:: >> "$RUNNER_TEMP/phone.log" 2>&1 || status=$?
-          if [ "$status" -ne 0 ]; then
-            cat "$RUNNER_TEMP/phone.log"
-            # Which test, and what it saw. Cargo prints the failing test's name, then the panic with the
-            # assertion's left and right; those few lines are what a reader needs, and they fit an annotation.
-            # `|| true` keeps `set -e -o pipefail` from taking the step down when a pattern matches nothing
-            # (a compile failure prints no test names) or when `head` closes the pipe on grep early.
-            failing=$(grep -E "^test .* FAILED|^failures:$" -A6 "$RUNNER_TEMP/phone.log" | head -n 12 | tr '\n' ' ' || true)
-            echo "::error title=A phone layout check fails::${failing:-see the job log}"
-            # The panic's own words: the assertion and its left/right, which the names above do not carry. `-A1`
-            # keeps the line under `panicked at` — the assertion's own message, where the geometry prints its rects.
-            panic=$(grep -E -A1 "^---- |panicked at|assertion|^  left:|^ right:|^test result|^error" "$RUNNER_TEMP/phone.log" | head -n 60 | tr '\n' ' ' | sed -e 's/%/%25/g' | head -c 3000 || true)
-            echo "::error title=Why the phone layout check fails::${panic:-no panic line}"
-            bash .github/scripts/report-failure.sh "A phone layout check fails" "$RUNNER_TEMP/phone.log" || true
-            exit 1
-          fi
-          # The numbers, in the job's own summary: what each band measured and what the checks saw.
-          grep -E "^test |^running |^test result|^phone |^top bar |^tool strip |^picture " "$RUNNER_TEMP/phone.log" || true
-          # The drawing of the layout, to look at: a person says whether the design is the old one from the picture.
-          find target -path "*/phone-layout/phone-layout-upright.png" -exec cp {} "$RUNNER_TEMP/" \; 2>/dev/null || true
-          find target -path "*/phone-layout/geometry.txt" -exec cp {} "$RUNNER_TEMP/" \; 2>/dev/null || true
-      - name: Keep the picture of the layout
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: phone-layout
-          path: |
-            ${{ runner.temp }}/phone-layout-upright.png
-            ${{ runner.temp }}/geometry.txt
-          if-no-files-found: ignore
-      - name: Focused phone diagnostics (temporary)
-        if: always()
-        shell: bash
-        run: |
-          set -u
-          echo 'focused phone geometry diagnostics'
-          run_one() {
-            name=$1
-            filter=$2
-            log="$RUNNER_TEMP/$name.log"
-            status=0
-            CARGO_TERM_COLOR=never cargo test -p photocraft-ui-egui --lib "$filter" -- --exact --nocapture > "$log" 2>&1 || status=$?
-            echo "=== $name status=$status ==="
-            if [ "$status" -ne 0 ]; then
-              python3 - "$name" "$log" <<'PY'
-          import sys
-          name, path = sys.argv[1:]
-          text = open(path, errors='replace').read()
-          start = text.find('---- phone_layout_tests::')
-          if start >= 0:
-              text = text[start:]
-          chunks = [text[i:i+1800] for i in range(0, len(text), 1800)] or ['no test output']
-          for i, chunk in enumerate(chunks):
-              chunk = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-              print(f'::error title=Debug {name} chunk {i+1}::{chunk}')
-          PY
-            fi
-          }
-          run_one fonts phone_layout_tests::the_font_sheet_uses_the_standard_picker_inside_the_screen
-          run_one layer_style phone_layout_tests::the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size
-          run_one drawer phone_layout_tests::the_panels_drawer_rises_from_the_foot_of_the_screen
-          run_one menu phone_layout_tests::the_menu_sheet_opens_over_the_whole_picture
-          run_one backdrop phone_layout_tests::a_finger_on_the_canvas_backdrop_drags_the_picture
-          exit 0
+    name: Phone layout measurements
+    uses: ./.github/workflows/phone-layout.yml
 
   # The Android-only tests that do not need a device: the phone's Type menu option that reaches every
   # type layer, and the diagnostic log's lines for an open.

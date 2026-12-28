@@ -144,7 +144,10 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let mut action: Option<&'static str> = None;
     let mut family = current.clone();
     let mut picker_output: Option<craft::font_manager::picker::FontPickerOutput> = None;
-    let room = ui.max_rect().intersect(ctx.content_rect());
+    // The room the menu sheet stands in as well (`phone::sheet_room`): the picture's room, cut to the screen and
+    // inset by the screen's margin. The body fills exactly that, so the picker's list and its rows cannot reach past
+    // the screen's edge.
+    let room = phone::sheet_room(&ctx);
     let out = Dialog::new(t("Fonts").to_owned())
         .opened(Bind::bound(&mut open))
         .overlay(|overlay| overlay.placed(room).movable(false).resizable(false))
