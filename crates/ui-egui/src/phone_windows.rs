@@ -149,7 +149,7 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     // size is written again and one that stands still is not.
     let key = now.map_or(0, |(layer, landed)| {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        std::hash::Hash::hash(&layer.id, &mut hasher);
+        std::hash::Hash::hash(&layer, &mut hasher);
         for value in [landed.min.x, landed.min.y, landed.max.x, landed.max.y] {
             std::hash::Hash::hash(&(value.round() as i64), &mut hasher);
         }
