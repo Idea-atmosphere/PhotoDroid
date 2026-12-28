@@ -730,17 +730,17 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
         overlay = overlay
             .place(Place::Float(FloatPlace::centred()))
             .fit(OverlayFit::ContentCapped(ViewportShare::new(1.0, 1.0)))
-            .placed(room);
+            .placed(room)
+            // The room is one surface that scrolls: the banner, the filter chips and the families together, since a
+            // phone's chips alone can fill the sheet and the families under them were then past a scroll nothing had
+            // (§6.46: "for fonts you cannot scroll"). A window's own dropdown keeps its body unscrolled.
+            .body_scroll(true);
         overlay.off_edge = false;
     }
     let faces_at = &*cx;
     let events = ui.show(popup, overlay, |ui, _| {
         let mut events = Vec::new();
-        // Filling: a placed room is the surface, so the body takes it rather than its content's height. In a window's
-        // anchored popup the stack is content-sized, as it always was, so nothing changes for a desktop.
-        let stack = Stack::new();
-        let stack = if room.is_some() { stack.fill() } else { stack };
-        stack.show(ui, |ui, _| {
+        Stack::new().show(ui, |ui, _| {
             if let Some(text) = banner_text {
                 let shown_name = banner_shown_name(&slots, &infos, &banner_family, &language_code, settings.as_ref());
                 let face = infos.families.get(&banner_family).map_or(SampleFace::Missing, |info| SampleFace::Face {

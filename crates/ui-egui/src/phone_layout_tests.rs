@@ -266,10 +266,14 @@ fn the_menu_turns_the_diagnostic_log_on_and_saves_it() {
     photocraft_doc::diag::set_enabled(false);
     let mut h = harness(app, UPRIGHT);
     frames(&mut h, 4);
-    // The row is in the menu sheet, named as the old layout named it — at the end of the Help menu, where §6.45 put it.
+    // The row is in the menu sheet, named as the old layout named it — at the end of the Help menu's own rows, where
+    // §6.45 put it, and scrolled to like any other row (`§6.46`: it belongs to the list, not over it).
     tap(&mut h, "Menu");
     tap(&mut h, "Help");
     frames(&mut h, 3);
+    for _ in 0..4 {
+        wheel_over_help(&mut h);
+    }
     // The row's name carries the switch's state, so it is found by the start of its label.
     that_taps_the_debug_row(&mut h);
     // The switch reached the platform (which keeps it for the next start) and the log is on now.
@@ -286,6 +290,23 @@ fn the_menu_turns_the_diagnostic_log_on_and_saves_it() {
     frames(&mut h, 2);
     tap(&mut h, "Save Diagnostic Log");
     assert!(queued.load(Ordering::SeqCst), "Save Diagnostic Log asks the platform to write the log now");
+}
+
+/// Scrolls the menu sheet to its end, the way the phone turns a finger's swipe into a wheel over the row under it: the
+/// pointer stands on a Help row and the wheel moves four hundred points down.
+fn wheel_over_help(h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>) {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let over = h.query_all_by_label("System Info…").next().map(|n| n.rect().center()).unwrap_or_else(|| h.ctx.input(|i| i.screen_rect().center()));
+    h.input_mut().events.push(egui::Event::PointerMoved(over));
+    h.input_mut().events.push(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -400.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+        source: egui::MouseWheelSource::Trackpad,
+    });
+    h.step();
+    frames(h, 2);
 }
 
 /// Taps the control labelled `label` the way the platform delivers a finger: the touch's press with the pointer's
