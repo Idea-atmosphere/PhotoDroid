@@ -1026,7 +1026,7 @@ fn tab_button(ui: &mut egui::Ui, label: &str, on: bool) -> bool {
     }
     let ink = if on { tokens.accent_text } else { visuals.fg_stroke.color };
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, label, font, ink);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, on, label));
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     response.clicked()
 }
 
