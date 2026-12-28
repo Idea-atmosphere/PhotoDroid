@@ -1943,7 +1943,9 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                 }
                 // The two diagnostic rows' height, and nothing where Help is not the chosen menu: reserved out of the rows'
                 // view so the foot never stands over their last row.
-                let foot_h = if path.is_empty() && at_help { FINGER * 2.0 + 24.0 } else { 0.0 };
+                // Two finger-high rows, the separator over them and the spacing around both: a reserve a few points short
+                // of the foot's own height put its second row below the sheet's clip, where a finger could not reach it.
+                let foot_h = if path.is_empty() && at_help { FINGER * 2.0 + 64.0 } else { 0.0 };
                 // The rows take what the tabs left, less the diagnostics' foot where Help shows it: with the tabs out of
                 // the scroll view, a cap of the room's whole height let the view hang below the sheet's foot, where
                 // nothing could scroll to it.
