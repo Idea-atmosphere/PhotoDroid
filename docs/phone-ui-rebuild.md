@@ -1515,3 +1515,48 @@ phone-owned copy of the list was rejected in §6.37; both stay rejected.
 including the vendored `ui-contract`, type-checks). No device was in hand. The measure-pipeline change is the shared one,
 so run `.github/workflows/phone-layout.yml` (the five-screen measurement, `phone_layout_tests::`) and the APK build, and
 try the font sheet on a device, before merging.
+
+## 6.44 — §6.43 applied and measured; the font list's residue; what the next round owns
+
+*Dec 2026.* The §6.43 patch from the responsive brief applied as written (both hunks), run `52345481731` on `3da808a`:
+**five jobs green** — Host tests, Check the UI crate, Build the arm64 APK, Android engine tests, and the five-screen
+layout measurement.
+
+### What the pipeline fix does, measured
+
+`capped_popup` is real. Before it, the family list was the size of its whole content: **358 x 1339 pt on a 836 pt phone**
+(the device report), and 827 x 600 on the 891 x 411 harness screen's 247 pt picture room. After it, the list is measured
+bounded, and that shows in three numbers even where the layer's height is still too tall:
+
+- its rows come back: `font rows named Inter 1` → up to **6**, and `font rows with a sample` **0 → 1** on a screen whose
+  width now lets the sample column stand (the column is dropped by `ListSize::within` when the list is narrow, and a
+  content-width list is narrow);
+- the heights track the fit's share instead of the content: with the dropdown's own `ContentCapped(0.5, 0.4)` no longer
+  the deciding number, a list of the same rows measured **408 / 648 / 740 / 855 pt** on the five screens, in the order
+  their content wraps — i.e. the layer's height is now *a fraction of the content* (0.75 of it, when the share is 0.75),
+  not the content itself;
+- a list taller than its layer now **scrolls** rather than growing it, which is what makes the families past the fold
+  reachable at all.
+
+The share was tried at `1.0 x 0.75` and set back to the box's own `0.5 x 0.4`: on a phone the family list wants the
+width (a narrow list loses the sample column) and the share is what decides its height, so the reading above is the
+lever's own record for the next round — the fit's share is honoured, but as a fraction of the **content**, not of the
+room the popup was given.
+
+### What the next round owns, with the reason each is not in this one
+
+- **The list's foot** (the residue): 0.4 x content is 400-460 pt on a portrait phone — on the screen — and 218 pt on the
+  landscape screen's 247 pt room; the layer *still* has no ceiling, so a 40-row list will hang. The ceiling belongs where
+  `self.room` is computed for a layer popup (`ui-contract/src/contract/body/size.rs::layer_room` → `mount_room`), where
+  the fit's share should be a share of `screen_for` and not of what the content took. Every caller-side attempt is
+  recorded as failed (§6.40's `max_rows`, §6.42's `SizeLimits`); do not repeat them.
+- **The ⋮ in the Layers footer** (`the_layers_menu_button_stands_at_the_start_of_the_panels_footer`, 6.0 pt above the
+  footer icons' centre): the clean fix is the brief's — draw it as a *leading* footer control
+  (`FooterBar::show_footer_leading` / `at_start`) instead of a 44 pt square over the panel's last 44 pt
+  (`phone.rs::sheet_panel`). Both `craft_ui_panels`' footer and `LayersPanel::footer` live in **craft-ui-panels**, which
+  this repo does *not* patch: `[patch]` covers `craft-font-manager` and `craft-ui-contract` only. It is either a third
+  patch entry or a phone-side footer closure that redraws the panel's own actions (which would drift).
+- **The sheet width wobble** (§6.40): 4–5 pt as the dialog body's scrollbar appears and disappears; the surface follows
+  the measure. The scrollbar is `craft-ui`'s `Scroll` (`ScrollIndicator` — `Bar` takes room, `Overlay` does not), also
+  outside this repo's patches. The phone-owned sheets place themselves at `sheet_room` and do not wobble; it is the
+  hosted craft dialogs that do.
