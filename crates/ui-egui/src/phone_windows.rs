@@ -1,9 +1,9 @@
 //! The phone's floating-window cleanup (§6.35).
 //!
-//! Phone dialogs are placed by the craft container host in the phone's full-screen region. That happens before the
-//! container measures its body, so the body lays out at the screen's size in both its measuring and real passes. This
-//! module deliberately does **not** scale or grow a dialog afterwards: scaling a small desktop dialog would leave its
-//! content compressed and its touch targets too small.
+//! Phone dialogs are placed by the craft container host in the phone's scoped region. Phone-owned sheets place their
+//! own picture room explicitly; hosted dialogs keep their own size. That happens before the container measures its
+//! body, in both its measuring and real passes. This module deliberately does **not** scale or grow a dialog
+//! afterwards: scaling a small desktop dialog would leave its content compressed and its touch targets too small.
 //!
 //! The one remaining job here is to keep unrelated raw egui floating windows on the screen. The dialog's own rect is
 //! recorded for the phone's input routing and layout tests.
@@ -49,9 +49,9 @@ fn modal_rect(ctx: &egui::Context) -> Option<egui::Rect> {
 }
 
 /// Moves unrelated floating windows that hang out of the screen back inside it, and remembers the dialog's rect.
-/// Dialogs are already full-screen when this runs; they are never transformed here. A window that is not the dialog
-/// is only ever *moved*: one that fits is moved whole, and one larger than the screen keeps its start (its title and
-/// its first rows) in sight.
+/// Dialogs are already placed by the container host when this runs; they are never transformed here. A window that is
+/// not the dialog is only ever *moved*: one that fits is moved whole, and one larger than the screen keeps its start
+/// (its title and its first rows) in sight.
 pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     let wanted = modal_rect(ctx);
     if !screen.is_positive() {
@@ -79,7 +79,7 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         });
         let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);
         if is_dialog {
-            // The host has already placed and measured this layer at the full-screen rect. Remove a transform left by
+            // The host has already placed and measured this layer at its requested rect. Remove a transform left by
             // the old phone path, but never apply a new scale or translation to the dialog itself.
             let identity = egui::emath::TSTransform::IDENTITY;
             if (current.translation - identity.translation).length_sq() > 0.25 || (current.scaling - identity.scaling).abs() > 0.001 {

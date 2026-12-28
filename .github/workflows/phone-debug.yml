@@ -41,6 +41,7 @@ jobs:
             fi
           }
           run_one fonts phone_layout_tests::the_font_sheet_uses_the_standard_picker_inside_the_screen
+          run_one layer_style phone_layout_tests::the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size
           run_one drawer phone_layout_tests::the_panels_drawer_rises_from_the_foot_of_the_screen
           run_one menu phone_layout_tests::the_menu_sheet_opens_over_the_whole_picture
           run_one backdrop phone_layout_tests::a_finger_on_the_canvas_backdrop_drags_the_picture

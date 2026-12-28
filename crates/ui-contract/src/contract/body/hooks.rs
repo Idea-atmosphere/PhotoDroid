@@ -275,12 +275,7 @@ impl BodyHooks<'_> {
     }
 
     fn host_in(&mut self, props: &ContainerProps, at: crate::contract::run::HostCx<'_>) -> Box<dyn crate::contract::run::Host> {
-        let full_screen = overlay_of(props).is_some_and(|overlay| crate::contract::overlay::full_screen_region(at.env, overlay).is_some());
-        let moving = if full_screen {
-            None
-        } else {
-            overlay_of(props).filter(|overlay| overlay.movable).and_then(|_| self.mode.running_move(at.ui.ctx(), at.id))
-        };
+        let moving = overlay_of(props).filter(|overlay| overlay.movable).and_then(|_| self.mode.running_move(at.ui.ctx(), at.id));
         let mounted = crate::contract::mount::host(props, &at, self.open, at.label, moving);
         if mounted.exiting {
             self.exiting = true;

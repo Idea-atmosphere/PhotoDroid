@@ -3,7 +3,7 @@
 
 use super::body::shown_placement;
 use super::container::PaneEdge;
-use super::overlay::{self, FloatPlace, Layer, Outside, Overlay, OverlayFit, Place, Resize, ResizeEdges};
+use super::overlay::{self, FloatPlace, Layer, Outside, Overlay, Place, ResizeEdges};
 use super::run::{Host, HostCx, HostPass, Inline, ShowAt};
 use super::{ContainerProps, Mount, ShellPane};
 use crate::runtime::egui::areas;
@@ -235,19 +235,6 @@ impl Host for LayerHost {
         // A resizable layer with a default size is placed by it until the user or the caller sizes it.
         let region = overlay::region_for(env, &self.overlay);
         let mut overlay = self.overlay.opened_in(env);
-        if let Some(screen_region) = overlay::full_screen_region(env, &overlay) {
-            // `placed` and `bounds` are in the parent layer's coordinates, while the host's region is in screen
-            // coordinates. Convert once here; `in_screen` below maps them back for the actual layer placement.
-            // A caller-owned rectangle also wins over any remembered desktop position or size.
-            let to_parent = areas::layer_to_screen(&ctx, parent.layer_id()).inverse();
-            let placed = to_parent * screen_region;
-            overlay.placed = Some(placed);
-            overlay.placed_at = None;
-            overlay.bounds = Some(placed);
-            overlay.fit = OverlayFit::Content;
-            overlay.resize = Resize::NONE;
-            overlay.movable = false;
-        }
         // The caller's placement, float position and bounds are in the parent's layer space; the layer is placed, and
         // its body moves and resizes it, in screen space. The body's reports go back to the parent's space.
         let to_screen = areas::layer_to_screen(&ctx, parent.layer_id());

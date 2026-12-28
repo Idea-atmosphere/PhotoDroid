@@ -7,8 +7,7 @@ use crate::contract::PaintUi;
 use crate::contract::cx::{CxCore, PartsCx, gesture_key};
 use crate::contract::steps::{self, MeasureIn, PartsStep, ShapeKind};
 use crate::contract::{
-    Access, BodyCx, Collection, Common, Component, Container, Cx, HasProps as _, Inner, Internal, ItemFn, Meta, Mount, OverlayUi, Resolved, Sizing, Show,
-    TipFn, Validity, ValueOf,
+    Access, BodyCx, Collection, Common, Component, Container, Cx, Inner, Internal, ItemFn, Meta, OverlayUi, Resolved, Show, TipFn, Validity, ValueOf,
 };
 use crate::primitives::{FaceRecord, face_id};
 use crate::runtime::access::{Politeness, SetPosition};
@@ -591,26 +590,6 @@ pub(crate) fn show_container<C: Container, R>(
 ) -> Inner<C::Output, R> {
     if let Some(output) = unshown(held(slot), ui) {
         return Inner { output, inner: None, settle: None };
-    }
-    // A host can ask dialog and window layers to fill an explicit screen region. Do this before BodyHooks captures
-    // the props: the measuring run and the real run must both lay the body out at that region's size. Ordinary
-    // popups and inline containers never take this path.
-    let full_screen = {
-        let comp = held(slot);
-        let props = comp.props(Internal::new());
-        match &props.mount {
-            Mount::Layer(overlay) | Mount::Viewport { fallback: overlay, .. } => {
-                crate::contract::overlay::full_screen_region(&place, overlay).is_some()
-            }
-            Mount::FullWindow => place
-                .get::<crate::contract::overlay::FullScreenRegion>()
-                .0
-                .is_some_and(|region| region.is_positive()),
-            Mount::Inline | Mount::Pane(_) | Mount::Window { .. } => false,
-        }
-    };
-    if full_screen {
-        held(slot).set_sizing(Sizing::Fill, Internal::new());
     }
     let mut inner: Option<R> = None;
     let mut ran = false;

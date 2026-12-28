@@ -106,33 +106,6 @@ impl crate::runtime::env::EnvValue for PopupRegion {
     }
 }
 
-/// The screen region a host wants its dialog and window layers to fill. This is an explicit host choice, not a
-/// suggestion to scale a layer: the container is laid out in that region during both its measuring and real passes.
-/// `None` keeps the overlay's normal placement and sizing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, crate::contract::MemoProps)]
-#[non_exhaustive]
-pub struct FullScreenRegion(pub Option<Rect>);
-
-impl FullScreenRegion {
-    /// A host-provided screen region for full-screen dialog and window layers.
-    pub fn new(region: Rect) -> Self {
-        FullScreenRegion(Some(region))
-    }
-}
-
-impl crate::runtime::env::EnvValue for FullScreenRegion {
-    fn root() -> Self {
-        FullScreenRegion(None)
-    }
-}
-
-/// The full-screen region for a dialog or window overlay, if the host requested one. Popups keep their anchored
-/// placement: making every menu full-screen would make ordinary controls unusable.
-pub(crate) fn full_screen_region(env: &Env, overlay: &Overlay) -> Option<Rect> {
-    let region = env.get::<FullScreenRegion>().0.filter(|region| region.is_positive())?;
-    (overlay.rank.is_modal() || matches!(overlay.rank, crate::runtime::overlay::Rank::Window)).then_some(region)
-}
-
 /// The region a layer opened in `env` is contained in: for a modal or floating window layer the region of the
 /// embedded shell it is opened in (`AppShell::embedded`), for a popup the env's [`PopupRegion`]; `None` for a window's
 /// own layers and for toasts and tooltips, which may reach past it.

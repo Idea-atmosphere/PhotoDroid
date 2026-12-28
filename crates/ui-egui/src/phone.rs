@@ -42,7 +42,7 @@
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, ButtonChord, IconButton};
-use craft::ui::contract::overlay::{FullScreenRegion, OverlayFit, PopupRegion, ViewportShare};
+use craft::ui::contract::overlay::PopupRegion;
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
@@ -168,13 +168,16 @@ pub fn body_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     ctx.data(|d| d.get_temp::<egui::Rect>(body_rect_id()))
 }
 
-/// The screen region phone-owned dialogs and popups use. This is the window's actual content rectangle, including
-/// the areas above and below the picture: a phone window is full-screen, not a small dialog centred in the canvas.
-/// The content rectangle already excludes the platform's unsafe areas, so no additional margin or layer transform is
-/// needed.
+/// The room phone-owned dialogs and popups keep inside. The body is the room the phone's sheets already use; on the
+/// first pass, before the shell has recorded it, the content rect is the only geometry available. The margin is the
+/// phone's existing 12 pt rule on each side, not a transform applied after the framework has laid out a layer.
 fn overlay_region(ctx: &egui::Context) -> egui::Rect {
     let screen = ctx.content_rect();
-    if screen.is_positive() { screen } else { ctx.viewport_rect() }
+    let screen = if screen.is_positive() { screen } else { ctx.viewport_rect() };
+    let body = body_rect(ctx).filter(|rect| rect.is_positive()).unwrap_or(screen);
+    let body = body.intersect(screen);
+    let region = if body.is_positive() { body.shrink(12.0) } else { screen };
+    if region.is_positive() { region } else { screen }
 }
 
 /// Runs `body` with the shell and popup regions that the phone's separate chrome and dialog host need. The phone's
@@ -189,7 +192,6 @@ pub(crate) fn with_overlay_region<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut e
         ui,
         |overrides| {
             shell.put(&mut overrides.values);
-            overrides.values.set(FullScreenRegion::new(region));
             overrides.values.set(PopupRegion::new(Some(region)));
         },
         body,
@@ -1404,17 +1406,6 @@ fn strip_scroll_track(ui: &egui::Ui, st: &mut StripScroll, strip: egui::Rect) {
     }
 }
 
-/// The share of the viewport a sheet's dialog may take: the room less a 24 pt margin each side, on both axes — the old
-/// design's rule that a dialog never runs off the screen (§6.18). The share is measured per pass against the room the
-/// sheet stands in, so the rule holds at every width and height the phone turns to: a share derived from the room and
-/// applied to the larger screen the framework caps against leaves every margin at least 24 pt.
-pub(crate) fn margin_share(ui: &egui::Ui) -> ViewportShare {
-    let room = ui.max_rect();
-    let room_w = room.width().max(1.0);
-    let room_h = room.height().max(1.0);
-    ViewportShare::new(((room_w - 48.0) / room_w).clamp(0.1, 1.0), ((room_h - 48.0) / room_h).clamp(0.1, 1.0))
-}
-
 /// The share of its room the drawer opens at before a finger has left it anywhere else.
 const DRAWER_USUAL: f32 = 0.8;
 /// Dragged lower than this share, the drawer closes.
@@ -1771,9 +1762,9 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // spent. Closed by Back or by a press outside, it read itself open again the next pass — a menu that would not
     // reopen and one that stayed up after Back.
     let mut open = app.ui.phone.sheet == Sheet::Menu;
-    // The same margin rule's cap as the dock sheet's (§6.18). What the sheet is laid out at inside it is the phone's
-    // own dialog width (`app/sizes_phone.json`), which is what keeps it wholly on the screen (§6.35).
-    let share = margin_share(ui);
+    // The menu is a sheet over the picture's room, not a small centred dialog. `placed` gives the host both the
+    // position and the size before the body measures; the sheet remains inside the room on every phone orientation.
+    let room = ui.max_rect();
     // The room the sheet stands in, less a little: the body scrolls only when it genuinely does not fit. Taken as
     // the room less 160 pt — the sheet's title, footer and padding counted a second time, since the dialog takes
     // those out of the room itself — the cap bit into a menu that fits, and the Debug row, which is how a phone
@@ -1781,7 +1772,7 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let menu_max_h = (ui.max_rect().height() - 24.0).max(180.0);
     let out = Dialog::new(title)
         .opened(Bind::bound(&mut open))
-        .overlay(|overlay| overlay.fit(OverlayFit::ContentCapped(share)))
+        .overlay(|overlay| overlay.placed(room).movable(false).resizable(false))
         .button_place(ButtonPlace::Foot)
         .buttons([FooterButton::new(if path.is_empty() { t("Close") } else { t("Back") }.to_owned(), DialogRole::Cancel)])
         .show(ui, {

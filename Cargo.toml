@@ -430,9 +430,8 @@ opt-level = 3
 
 # Keep the complete egui family and native event bridge on reviewed fork commits.
 
-# Keep the reviewed craft revision, with the local fixes PhotoDroid needs:
-# - the font picker's narrow-window sizing fix;
-# - the host's explicit full-screen region for phone dialog and window layers.
+# Keep the reviewed craft revision, with the local font picker and UI contract
+# sources PhotoDroid needs.
 [patch."https://github.com/storytold/craft-libs"]
 craft-font-manager = { path = "crates/font-manager" }
 craft-ui-contract = { path = "crates/ui-contract" }

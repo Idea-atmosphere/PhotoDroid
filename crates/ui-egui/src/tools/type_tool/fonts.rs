@@ -1,4 +1,4 @@
-use craft::font_manager::picker::{FontFilters, FontPicker, FontPickerSettings, FontPreviewSize, FontScript};
+use craft::font_manager::picker::{FilterLayout, FontFilters, FontPicker, FontPickerSettings, FontPreviewSize, FontScript};
 use craft::text::ui::character::FontPickerSource;
 use craft::ui::contract::Bind;
 use photocraft_engine::prefs::FontPreview;
@@ -194,8 +194,10 @@ impl FontSourceState {
         let mut picker = FontPicker::new(words, family, photocraft_text::fonts::catalog())
             .settings(Bind::bound(&mut self.settings))
             // The phone sheet uses the same picker source as the desktop: filters and script choices are options,
-            // not a reason to drop the preview or the family samples.
+            // not a reason to drop the preview or the family samples. The chips layout keeps every filter without
+            // the desktop's separate class column, leaving the full row width for names, samples and favourites.
             .filters(Bind::bound(&mut self.filters))
+            .filter_layout(FilterLayout::Chips)
             .served(&self.served)
             .scripts(&PICKER_SCRIPTS);
         if let Some(text) = self.preview_text.as_deref() {
