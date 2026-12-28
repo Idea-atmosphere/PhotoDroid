@@ -1985,7 +1985,6 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
-                }
                 // The diagnostic log's switch and a way to put the log in its file now, after the **Help menu's own rows**
                 // (§6.45), the bar's last menu where it has no Help. They scroll with those rows rather than standing
                 // over them: a foot over the rows was what a finger took for the end of the list, so the last commands of
