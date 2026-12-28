@@ -1274,3 +1274,38 @@ The numbers — one block per screen, each row saying where a rect stands and wh
 screen — go to `target/phone-measurements/measurements.md`, into the job's summary, into annotations (in pieces that
 end on a line, since an annotation has a size limit), and into the job's artifact beside the drawing of the layout. A
 screen that measures badly reports every other number before the job fails, so one run says what is wrong on all five.
+
+### What the measurement said, and what changed because of it
+
+The first run measured five screens and failed on the design's promises, which is what it is for:
+
+| Screen | Before | Now |
+| --- | --- | --- |
+| 320×568 | top bar 96 pt tall, picture starting at 56 — the second row stood outside the slot and was clipped; **a press on Panels never arrived** (drawer "not drawn") | the slot takes the bar's own height; picture starts at 104; all eight controls 44×44; drawer, menu and font sheets wholly on the screen |
+| 360×800 | same clip; bar 96 pt, picture at 56 | picture at 104, drawer measured, everything on the screen |
+| 411×891 | menu sheet 4 pt past the right edge, its Close button off the screen | menu sheet 370.7×702.7 at 20,68, surface and all, inside the room |
+| 480×1000 | — | menu sheet 435.6×807.6 at 22,70; drawer, font sheet on the screen |
+| 891×411 | — | bar 48, picture 247 tall, menu sheet 850.7×222.7 — a sheet over a short picture, as designed |
+
+Two more of its numbers are reported rather than asserted, because they are not this layout's to promise:
+
+- **The Color Picker's own surface** is craft's dialog, laid out from the theme's sizes. The phone's answer to it is what the
+  design already gave: its own OK and Cancel at the screen's foot, a finger high, measured strictly on every screen.
+- **The font list's area** is as large as the rows the framework holds, scrolled ones included — the same "area wider than the
+  dialog" the Layer Style check documents. What the sheet promises, and what is checked, is that the list stands across the
+  screen's width and starts on it.
+
+The temporary `phone-debug.yml` and the focused-diagnostics step inside the geometry job are gone: a failing measurement now
+reports one annotation per failing test with that test's own words (the reason had been cut off mid-path behind the lines the
+layout prints per rectangle), and every screen's numbers are written before the job fails.
+
+Running it by hand, for a change under way:
+
+```sh
+PHONE_MEASURE_DIR=target/phone-measurements \
+  cargo test -p photocraft-ui-egui --lib phone_layout_tests:: -- --nocapture
+# the report: target/phone-measurements/measurements.md
+```
+
+CI 52260499221 (commit `07d7f0a`): **all five jobs green** — the UI crate type-checks, the host tests, the Android engine tests,
+the APK builds, and the phone layout's measurement passes on all five screens.
