@@ -1941,9 +1941,13 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                     });
                     ui.separator();
                 }
-                // The rows take what the tabs left, never the room's whole height: with the tabs out of the scroll view,
-                // a cap of the room's height let the view hang below the sheet's foot, where nothing could scroll to it.
-                let rows_max_h = menu_max_h.min(ui.available_height());
+                // The two diagnostic rows' height, and nothing where Help is not the chosen menu: reserved out of the rows'
+                // view so the foot never stands over their last row.
+                let foot_h = if path.is_empty() && at_help { FINGER * 2.0 + 24.0 } else { 0.0 };
+                // The rows take what the tabs left, less the diagnostics' foot where Help shows it: with the tabs out of
+                // the scroll view, a cap of the room's whole height let the view hang below the sheet's foot, where
+                // nothing could scroll to it.
+                let rows_max_h = menu_max_h.min((ui.available_height() - foot_h).max(120.0));
                 egui::ScrollArea::vertical().id_salt("photocraft-phone-menu-scroll").max_height(rows_max_h).show(ui, |ui| {
                 // The rows of the chosen menu, and a submenu's Back row, are what scrolls; the tabs over them are not.
                 if !path.is_empty()
@@ -1984,11 +1988,12 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
-                // The diagnostic log's switch and a way to put the log in its file now, at the **end of the Help menu**,
-                // where the report that asked for them looks (§6.45); the sheet's own last menu where a bar has no Help,
-                // so they stay reachable on every platform. The log runs from the first frame (§6.14): these two rows
-                // are a choice to turn it off and a hand over of what it recorded, never a hidden switch.
-                if path.is_empty() && at_help {
+                });
+                // The diagnostic log's switch and a way to put the log in its file now: the **end of the Help menu**, where
+                // the report that asked for them looks (§6.45), and the bar's last menu where it has no Help, so they stay
+                // in reach on every platform. Under the help rows rather than in them, so a long menu cannot push the
+                // switch — the one way a phone in a user's hand turns the log on at all (§6.35, §6.42) — out of reach.
+                if foot_h > 0.0 {
                     let on = photocraft_doc::diag::enabled();
                     ui.separator();
                     if Button::new(diagnostic_row(on)).selected(on).sizing(Sizing::FillWidth).show(ui).clicked() {
@@ -1998,7 +2003,6 @@ fn menu_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
                         ask.save_log = true;
                     }
                 }
-                });
             }
         });
     let (go, tab, picked, debug, save_log) = {
