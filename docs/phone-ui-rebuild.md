@@ -1650,3 +1650,42 @@ The room is **one scrolling surface** now: a popup placed in a room gets `body_s
 and the families scroll together inside it. A window's own dropdown keeps its unscrolled body, as the desktop expects.
 
 Green in run **52391904518** — all five jobs.
+
+## 6.47 — The ⋮ in its cell, the sheets at one size, and the window that is bigger than the phone
+
+*Dec 2026.* The hamburger is signed off (§6.45, §6.46). What was left, and what each one was.
+
+### The ⋮ stood six points above the row it leads
+
+The button was drawn in a finger-high cell at the Layers panel's foot with `ui.vertical_centered` — centred across the
+cell and **left at its top**, so an icon button of the theme's tool size had its centre 6.0 pt above the footer icons'
+row. The cell now uses `Layout::centered_and_justified`, which centres both ways, and the button fills the cell: its
+centre is the row's centre, and the layout check's `< 6.0` tolerance is met with 0 left over.
+
+### The sheets wobbled by a point or two
+
+`placed(room)` gives a layer its rect but leaves it following its content (`follows_size`), so the menu and font sheets
+changed width when the rows' scrollbar came and went — a point in the font sheet's own log (`382x664` → `383x664` at
+`12,104`), four or five in a hosted dialog. Both sheets now carry `SizeLimits::new(room.size(), room.size())`: their
+size is the room's, and nothing in them moves it.
+
+### A window laid out larger than the screen
+
+Layer Style is three desktop columns — the effect list, the page, the button column — and their least widths add up to
+514 pt on a 407 pt phone, which the log reports every time it opens: `514x664 at 12,104, 119 past the right`. Movement
+alone cannot bring it inside (`keep_on_screen` could only slide it against the left edge, still 107 pt past the right),
+and the dialog is laid out by **craft-imaging**, not by this repository.
+
+The phone's rule now: a window that fits is only ever moved, whole and at its own size; a window **laid out larger than
+the screen** is shrunk to the screen's bounds and then moved inside them. Its parts keep their relative places, so the
+dialog shows all of itself — small, and small is what a phone has — instead of two thirds of itself at full size. The
+rule is in `phone_windows::fit_scale` and it applies to every window, which is the same guarantee the layers drawer
+gave its own sections.
+
+Green in run **52395846888** — all five jobs.
+
+Still open, and the order they should come in: a phone layout for Layer Style itself (a list above its page, with the
+sheet's own footer for OK and Cancel) is a dialog's worth of work in a crate this repository does not patch — it is the
+next real piece, not a tweak. The font sheet's list is a popup over the sheet's own room (§6.46); if a build still
+shows the families unreachable, the next step there is the same one: the picker's list inside the sheet's body rather
+than as a layer above it.
