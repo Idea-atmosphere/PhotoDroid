@@ -174,7 +174,7 @@ pub fn body_rect(ctx: &egui::Context) -> Option<egui::Rect> {
 /// needed.
 fn overlay_region(ctx: &egui::Context) -> egui::Rect {
     let screen = ctx.content_rect();
-    if screen.is_positive() { screen } else { ctx.screen_rect() }
+    if screen.is_positive() { screen } else { ctx.viewport_rect() }
 }
 
 /// Runs `body` with the shell and popup regions that the phone's separate chrome and dialog host need. The phone's
