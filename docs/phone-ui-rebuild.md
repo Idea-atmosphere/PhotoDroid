@@ -1307,5 +1307,5 @@ PHONE_MEASURE_DIR=target/phone-measurements \
 # the report: target/phone-measurements/measurements.md
 ```
 
-CI 52260499221 (commit `07d7f0a`): **all five jobs green** — the UI crate type-checks, the host tests, the Android engine tests,
+CI 52260499221 and 52262594893 on this branch: **all five jobs green** — the UI crate type-checks, the host tests, the Android engine tests,
 the APK builds, and the phone layout's measurement passes on all five screens.
