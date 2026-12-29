@@ -154,7 +154,20 @@ fn is_value_control(component: &str) -> bool {
     let name = component.split('<').next().unwrap_or(component);
     matches!(
         name,
-        "Slider" | "RangeSlider" | "ThumbnailSlider" | "AngleDial" | "ColorArea" | "ColorRamp" | "ColorWheel" | "ColorStrip" | "ColorDisc" | "HarmonyWheel" | "GradientBar"
+        "Slider"
+            | "RangeSlider"
+            | "ThumbnailSlider"
+            | "SliderField"
+            | "NumberField"
+            | "Spinner"
+            | "AngleDial"
+            | "ColorArea"
+            | "ColorRamp"
+            | "ColorWheel"
+            | "ColorStrip"
+            | "ColorDisc"
+            | "HarmonyWheel"
+            | "GradientBar"
     )
 }
 
@@ -196,11 +209,41 @@ pub(crate) fn font_field_rect(ctx: &egui::Context) -> Option<Rect> {
     ctx.data(|d| d.get_temp::<Rect>(font_field_id()))
 }
 
-/// Whether `at` is on a value control of the last pass.
-fn on_control(ctx: &egui::Context, at: Pos2) -> bool {
+/// The value controls of the last pass, in every part of the screen that records them.
+fn controls(ctx: &egui::Context) -> Vec<Rect> {
     ["chrome", "dialogs"]
         .into_iter()
-        .any(|part| ctx.data(|d| d.get_temp::<Vec<Rect>>(controls_id(part))).is_some_and(|rects| rects.iter().any(|rect| rect.contains(at))))
+        .filter_map(|part| ctx.data(|d| d.get_temp::<Vec<Rect>>(controls_id(part))))
+        .flatten()
+        .collect()
+}
+
+/// Whether `at` is on a value control of the last pass.
+fn on_control(ctx: &egui::Context, at: Pos2) -> bool {
+    controls(ctx).iter().any(|rect| rect.contains(at))
+}
+
+/// A place near `at`, inside `region`, that is **not** on a value control: where the wheel a swipe asks for is sent.
+///
+/// A slider or a number field takes the wheel as well as a drag (it is why [`is_value_control`] exists), so a swipe whose
+/// finger lay on one turned *its value* and scrolled nothing — the Layer Style page the user reported: "the middle part,
+/// when you scroll it some values change and it does not scroll" (§6.52). The finger stays where it is on screen; only the
+/// pointer the framework finds the wheel's taker by steps aside for that one event, as far as the nearest point clear of
+/// a control within the region the finger scrolls.
+fn clear_of_controls(ctx: &egui::Context, region: Region, at: Pos2) -> Pos2 {
+    let rects = controls(ctx);
+    if !rects.iter().any(|rect| rect.contains(at)) {
+        return at;
+    }
+    for step in [44.0, 88.0, 132.0, 176.0, 220.0, 280.0, 340.0] {
+        for direction in [-1.0, 1.0] {
+            let try_at = at + vec2(0.0, direction * step);
+            if region.rect.contains(try_at) && !rects.iter().any(|rect| rect.contains(try_at)) {
+                return try_at;
+            }
+        }
+    }
+    at
 }
 
 /// This pass's events, with a finger's drag over the regions of the last pass become the wheel a scroll region takes.
@@ -394,7 +437,16 @@ fn advance(drag: &mut Drag, pos: Pos2, out: &mut Vec<Event>, ctx: &egui::Context
             // empty and the travel so far is its first move, or a flick that crossed the slop in one step would
             // scroll nothing.
             out.push(wheel(Vec2::ZERO, TouchPhase::Start));
+            // The wheel goes where no value control stands: one under the finger would turn its own value instead of
+            // scrolling, and the user's swipe did both at once (§6.52).
+            let clear = clear_of_controls(ctx, region, pos);
+            if clear != pos {
+                out.push(Event::PointerMoved(clear));
+            }
             out.push(wheel(travel, TouchPhase::Move));
+            if clear != pos {
+                out.push(Event::PointerMoved(pos));
+            }
             // The press ends away from every widget, and the pointer is back over the page in the same step: the wheel
             // above was sent while the pointer was still on the finger's layer, and the step after this one needs it
             // there again. See [`ended_at`] for the row a release under the finger used to fire.
@@ -415,9 +467,15 @@ fn advance(drag: &mut Drag, pos: Pos2, out: &mut Vec<Event>, ctx: &egui::Context
     drag.last = pos;
     if travel != Vec2::ZERO {
         // The pointer keeps following the finger: the wheel's split finds the layer under it at the finger's place, and
-        // the framework's own sensing (a hover, a row's highlight) follows the finger as a finger's should.
-        out.push(Event::PointerMoved(pos));
+        // the framework's own sensing (a hover, a row's highlight) follows the finger as a finger's should. It steps
+        // aside only for the wheel itself where a value control stands under the finger, so the swipe scrolls the page
+        // instead of turning that control's value (§6.52).
+        let clear = clear_of_controls(ctx, region, pos);
+        out.push(Event::PointerMoved(clear));
         out.push(wheel(travel, TouchPhase::Move));
+        if clear != pos {
+            out.push(Event::PointerMoved(pos));
+        }
         carry(ctx, origin, travel);
         ctx.request_repaint();
     }
@@ -479,6 +537,34 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A swipe whose finger passes over a value control asks for its wheel where that control is not: a slider or a
+    /// number field takes the wheel as well as a drag, and the user's swipe over Layer Style's page turned some of its
+    /// values and scrolled nothing (§6.52).
+    #[test]
+    fn a_swipe_over_a_value_control_scrolls_clear_of_it() {
+        let ctx = ctx();
+        let region = Region::down(Rect::from_min_size(pos2(0.0, 100.0), vec2(400.0, 600.0)));
+        let slider = Rect::from_min_size(pos2(100.0, 480.0), vec2(200.0, 40.0));
+        ctx.data_mut(|d| d.insert_temp(controls_id("dialogs"), vec![slider]));
+        let start = pos2(200.0, 300.0);
+        fold(&ctx, vec![touch(TouchPhase::Start, start), Event::PointerMoved(start), press(start, true)], &[region]);
+        let on_it = pos2(200.0, 500.0);
+        let moved = fold(&ctx, vec![touch(TouchPhase::Move, on_it), Event::PointerMoved(on_it)], &[region]);
+        let at = moved
+            .iter()
+            .position(|event| matches!(event, Event::MouseWheel { phase: TouchPhase::Move, .. }))
+            .unwrap_or_else(|| panic!("the swipe asks for a wheel: {moved:?}"));
+        let pointer = moved[..at]
+            .iter()
+            .rev()
+            .find_map(|event| match event {
+                Event::PointerMoved(at) => Some(*at),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("the pointer stands somewhere as the wheel is asked: {moved:?}"));
+        assert!(!slider.contains(pointer), "the wheel is asked clear of the control {slider:?}, not at {pointer:?}: {moved:?}");
     }
 
     /// A press that stays put is a tap: every event reaches egui as it came, and no wheel is made.

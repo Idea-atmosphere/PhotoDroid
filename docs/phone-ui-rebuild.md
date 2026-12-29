@@ -1855,3 +1855,37 @@ The fonts scroll (§6.50 works). Two things about the window itself were still w
 The layout test now holds the whole of it: the dialog is at least 500 pt wide (its three columns), no wider than
 600 and no taller than the screen (a window, not the screen), and a finger dragged 140 pt along its title band moves it
 that way while its title stays reachable.
+
+## 6.52 A swipe over a value control scrolls the page, and the window is as tall as a phone can give
+
+The user's report, after 6.51:
+> «اگر کشیده‌تر بشه باز خیلی خیلی بهتره و یه مشکلی که هست اینه اون بخش وسط رو که اسکرول می‌کنی یه سری مقدارا تغییر می‌کنه
+> و اسکرول نمی‌شه و فکر می‌کنم تا آخر هم اسکرول نمی‌شه.»
+
+### 6.52.1 Why the middle changed values instead of scrolling
+
+The log has the bridge doing its job — `a swipe of 0,-21 over a popup scrolls`, then `the wheel 0,-11 scrolled` — and the
+page not moving. The wheel was delivered to the layer under the pointer, and the *first thing under the pointer* was a
+value control: a slider or a number field takes the wheel as well as a drag. So the wheel turned the value under the
+finger and the scroll body beneath it saw nothing. `is_value_control` (6.16) exists for that kind of control, but the
+controls it named are the ones PhotoDroid draws (`Slider`, `ColorArea`, …) and Layer Style's page is craft's: a
+`NumberField` or a `SliderField` in it was not in the list.
+
+Two changes, both in `phone_scroll.rs`:
+
+- the list covers `NumberField`, `SliderField` and `Spinner` too, so a *press* on one is the control's and keeps the
+  drag that sets it;
+- a swipe that passes over one asks for its wheel **where the control is not**: `clear_of_controls` finds the nearest
+  place inside the region the finger scrolls that no control covers (44, 88, … 340 pt up or down), and the pointer steps
+  there for that one event and back to the finger immediately after. The finger's place on the screen never changes; only
+  the point the framework finds the wheel's taker by does, which is all it takes for the scroll body to see the wheel.
+
+A test holds it: a swipe whose finger lies on a recorded control asks for its wheel with the pointer clear of it.
+
+### 6.52.2 Height, and why not taller still
+
+The window is now 1.35 × **0.95** of the screen — 549 × 794 pt on a 407 × 836 device, the tallest a window can be with
+its foot on the glass. Taller is not better in this design: `DragBounds::TitleVisible` keeps the window's top edge at or
+below the screen's top, so the foot of a window taller than the screen can never be brought up — the window would hide
+its own OK and Cancel. What can be taller is the **content**: the dialog's cap makes it scroll beyond the cap, and 6.52.1
+is what lets the swipe reach that scroll.
