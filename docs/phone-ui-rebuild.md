@@ -1830,3 +1830,28 @@ at or past the sheet's foot, and a swipe over the chips moved nothing, because a
 list below has ≈ 350 pt and owns its scroll — the only kind of scroll the framework allows around a collection (§6.49).
 The overlay bar takes no room and shows under the pointer. The swipe's x wheel moves the chips; its y wheel belongs to
 the families.
+
+## 6.51 A window wider than the screen is dragged aside by its title band
+
+The fonts scroll (§6.50 works). Two things about the window itself were still wrong, and the log said both:
+
+```
+10.798s ui: a popup at 0,43 sized 647x962
+10.798s ui: window Foreground 0002 opens 647x962 at 0,43 on a 407x836 screen, 240 past the right, 126 past the bottom
+```
+
+1. **It was the screen, not a window.** `WindowShare` at 1.6 × 1.15 is 651 × 961 on a 407 × 836 screen, and a hosted
+   dialog fills its room: the window took the whole of it. The share is now **1.35 × 0.9** — 549 × 752 — which is the
+   width Layer Style's three columns ask for (514) with a little air, and the height the theme already gave dialogs
+   before this round. It is wider than the screen by the column it used to drop, and no more.
+2. **It could not be moved.** `Overlay::dialog()` leaves `drag_bounds` at `DragBounds::Inside`, and "inside" for a
+   window wider than the screen means the placement clamps it back to the screen's edge on every pass — at `0,43` it
+   had nowhere to go, and a drag was undone the frame it happened. That is also why 6.49's window moved only leftwards,
+   as far as x = 0, and no further. On a phone a dialog takes `DragBounds::TitleVisible`: it moves aside past the
+   edges, and `size.dialog.button` of its width and `size.bar.title` of its height stay on the screen so the user can
+   take it back. `WindowShare` being set is what marks a host as one whose windows may be larger than its screen, so
+   the rule rides on the same value, in `Overlay::loose_on`.
+
+The layout test now holds the whole of it: the dialog is at least 500 pt wide (its three columns), no wider than
+600 and no taller than the screen (a window, not the screen), and a finger dragged 140 pt along its title band moves it
+that way while its title stays reachable.

@@ -2,7 +2,7 @@
 
 use super::host::{Layer, LayerMemory, memory_slot};
 use super::opener::{Opening, opener_anchor};
-use super::place::{Anchor, OverlayFit, Place, ViewportShare};
+use super::place::{Anchor, DragBounds, OverlayFit, Place, ViewportShare};
 use super::props::Overlay;
 use crate::runtime::egui::areas::{self};
 use crate::runtime::env::Env;
@@ -176,10 +176,16 @@ impl Overlay {
     /// nothing inside it is squeezed into a share of a screen smaller than the window it was made for.
     fn loose_on(&self, env: &Env) -> Overlay {
         let mut overlay = self.clone();
-        if let Some(share) = env.get::<WindowShare>().0
-            && matches!(overlay.fit, OverlayFit::ContentCapped(_))
-        {
-            overlay.fit = OverlayFit::ContentCapped(share);
+        if let Some(share) = env.get::<WindowShare>().0 {
+            if matches!(overlay.fit, OverlayFit::ContentCapped(_)) {
+                overlay.fit = OverlayFit::ContentCapped(share);
+            }
+            // A window wider than the screen is **moved aside by its title band**, as a desktop's floating window is:
+            // `DragBounds::Inside` keeps every edge on the screen, which for an overhanging window means it cannot be
+            // moved at all — the placement clamps it back to the screen's edge on each pass (§6.51). The title band
+            // keeps `size.dialog.button` of its width and `size.bar.title` of its height on the screen, and the rest
+            // may go past the edges so the part behind it can be worked on.
+            overlay.drag_bounds = DragBounds::TitleVisible;
         }
         overlay
     }

@@ -250,12 +250,14 @@ pub(crate) fn run_dialogs(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // columns ask for 514 pt, and in 382 it drops the page column that stands beside its effect list. So the phone
     // offers its windows a share past the screen — each takes the size its own window has on a desktop, complete and
     // unsqueezed — and the user drags it left or right to the part being used, as a desktop's floating window is
-    // dragged (§6.50).
+    // dragged (§6.50). The share is as much as the widest window needs and no more (549 x 752 on a 407 x 836 screen):
+    // the window is wider than the screen by the width of the column it was dropping, not a screen and a half, and it
+    // stays a window rather than becoming the screen (§6.51).
     craft::ui::runtime::env::with_env(
         ui,
         |overrides| {
             overrides.values.set(PopupRegion::new(Some(region)));
-            overrides.values.set(WindowShare::new(ViewportShare::new(1.6, 1.15)));
+            overrides.values.set(WindowShare::new(ViewportShare::new(1.35, 0.9)));
         },
         |ui| crate::dialogs::run(app, ui),
     );

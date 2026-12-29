@@ -1972,8 +1972,26 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     );
     assert!(own.top() >= screen.top() - 1.0, "its title band {own:?} is left on the screen {screen:?} to drag it by");
     // It lays out at the width its own three columns ask for (514 pt), not at the phone's room: the page column beside
-    // the effect list used to be dropped because the phone placed the dialog in 382 pt (§6.50).
+    // the effect list used to be dropped because the phone placed the dialog in 382 pt (§6.50). And it is a window,
+    // not the screen: the phone offers it a little more than the columns need and no more (§6.51).
     assert!(own.width() >= 500.0, "Layer Style lays out at its own width, not the phone's room: {own:?} in {screen:?}");
+    assert!(
+        own.width() <= 600.0 && own.height() <= screen.height(),
+        "and stays a window rather than filling the screen: {own:?} in {screen:?}"
+    );
+    // A window wider than the screen is dragged aside by its title band, as a desktop's floating window is: the title
+    // band takes the finger, and the window goes to the left edge and past it while that band stays reachable.
+    let title = egui::pos2(own.center().x, own.top() + 18.0);
+    finger_drag(&mut h, title, title - egui::vec2(140.0, 0.0));
+    let (moved, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the drag");
+    assert!(
+        moved.left() < own.left() - 40.0,
+        "the title band drags the window aside: {own:?} -> {moved:?} on {screen:?}"
+    );
+    assert!(
+        moved.left() + moved.width() > screen.left() + 24.0,
+        "and its title band stays on the screen to take it back: {moved:?} in {screen:?}"
+    );
     // Every part of it is inside the dialog's own surface: nothing is cut away, the page beside the effect list —
     // `Blend Mode`, `Opacity` — included.
     for (name, part) in &parts {
