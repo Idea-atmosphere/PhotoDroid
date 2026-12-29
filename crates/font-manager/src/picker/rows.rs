@@ -736,12 +736,14 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
     let faces_at = &*cx;
     let events = ui.show(popup, overlay, |ui, _| {
         let mut events = Vec::new();
-        // The list in a host's room is one surface that scrolls. It cannot be the popup's own body: the overlay host
-        // keeps every popup's body unscrolled on purpose (its rows scroll themselves), so a phone's banner and five rows
-        // of filter chips filled the room and the families under them stood past a scroll nothing had — the report of
-        // §6.46, "for fonts you cannot scroll", with the room's first family row peeking above the sheet's foot.
-        let mut body = |ui: &mut egui::Ui| {
-            Stack::new().show(ui, |ui, _| {
+        // The list in a host's room is one surface that scrolls, and it has to be **the framework's** scroll: the room's
+        // own body cannot scroll (the overlay host keeps every popup's body unscrolled, its rows scrolling themselves),
+        // and a bare `egui::ScrollArea` takes no finger on this phone — a swipe's wheel is the framework's to route and
+        // it hands it to its own scroll regions only (§6.13, §6.49). So a phone's banner and five rows of filter chips
+        // no longer stand over a room whose families are past a scroll nothing has.
+        let stack = Stack::new();
+        let stack = if room.is_some() { stack.fill().scroll(craft_ui::contract::Scroll::vertical()) } else { stack };
+        stack.show(ui, |ui, _| {
             if let Some(text) = banner_text {
                 let shown_name = banner_shown_name(&slots, &infos, &banner_family, &language_code, settings.as_ref());
                 let face = infos.families.get(&banner_family).map_or(SampleFace::Missing, |info| SampleFace::Face {
@@ -852,12 +854,6 @@ pub(super) fn popup<'a>(picker: &mut FontPicker<'a>, ui: &mut OverlayUi<'_>, cx:
                 });
             });
         });
-        };
-        if room.is_some() {
-            egui::ScrollArea::vertical().id_salt("craft-font-room-scroll").show(ui, &mut body);
-        } else {
-            body(ui);
-        }
         events
     });
     let mut picked: Option<SlotKey> = None;

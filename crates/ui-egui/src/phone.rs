@@ -239,7 +239,13 @@ pub(crate) fn with_overlay_region<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut e
 /// The hosted-dialog pass used by both the phone frame and its geometry harnesses. Keeping the scope here, rather
 /// than only in `frame.rs`, makes the test exercise the same environment as the device path.
 pub(crate) fn run_dialogs(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
-    with_overlay_region(ui, |ui| crate::dialogs::run(app, ui));
+    // A dialog on a phone is a **floating window**: its own size, its own place, moved by dragging its title band, as a
+    // desktop's is. §6.35 put the phone's dialogs under the shell's region, which placed every one of them at the
+    // picture's room — 382 pt wide — and a placed layer cannot be moved, so a dialog laid out for 514 pt (Layer Style's
+    // three columns) lost its last column off the edge and could not be dragged to it (§6.49). Only the *popups* are
+    // still contained in that room, so a dropdown opened inside a dialog stays on the screen.
+    let region = overlay_region(ui.ctx());
+    craft::ui::runtime::env::with_env(ui, |overrides| overrides.values.set(PopupRegion::new(Some(region))), |ui| crate::dialogs::run(app, ui));
 }
 
 fn tool_strip_rect_id() -> egui::Id {

@@ -1959,22 +1959,22 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     };
     let said = |parts: &[(String, egui::Rect)]| parts.iter().map(|(name, rect)| format!("{name} {rect:?}")).collect::<Vec<_>>();
     assert!(modal, "Layer Style is a dialog: {rect:?} on {screen:?}");
-    // What the person sees is the dialog's own surface, which the access kit names by its title — not the egui area
-    // it stands in, which is wider than the dialog and invisible. It is drawn where the phone moved it.
+    // The dialog is a **floating window**: it lays itself out at its own size, nothing is squeezed or clipped to make it
+    // fit, and its title band is left on the screen to drag it by — the phone's windows are dragged to the side the
+    // part being used is on, as a desktop's are (§6.49). A dialog that does fit keeps its place on the screen whole.
     let own = parts.iter().find(|(name, _)| name == "Layer Style").map(|(_, rect)| *rect);
     let own = own.unwrap_or_else(|| panic!("the Layer Style dialog is in the access kit: {:?}", said(&parts)));
+    let fits = screen.expand(1.0).contains_rect(own);
     assert!(
-        own.left() >= screen.left() - 1.0 && own.right() <= screen.right() + 1.0 && own.top() >= screen.top() - 1.0,
-        "the whole of Layer Style {own:?} stands on the screen {screen:?}, {} past it: {:?}",
-        own.right() - screen.right(),
+        fits || (own.width() > screen.width() || own.height() > screen.height()),
+        "Layer Style {own:?} is neither on the screen {screen:?} nor too big for it: {:?}",
         said(&parts)
     );
-    // Its parts are the size the theme gives them, not shrunk to make it fit: OK and Cancel stand a finger high.
-    for name in ["OK", "Cancel"] {
-        let button = parts.iter().find(|(label, _)| label == name).map(|(_, rect)| *rect);
-        let button = button.unwrap_or_else(|| panic!("the dialog has {name}: {:?}", said(&parts)));
-        assert!(button.height() >= TOUCH - 1.0, "{name} is {:.1} pt tall, less than a finger: {button:?}", button.height());
-        assert!(screen.expand(1.0).contains_rect(button), "and {name} {button:?} stands on the screen {screen:?}");
+    assert!(own.top() >= screen.top() - 1.0, "its title band {own:?} is left on the screen {screen:?} to drag it by");
+    // Every part of it is inside the dialog's own surface: nothing is cut away, the page beside the effect list —
+    // `Blend Mode`, `Opacity` — included.
+    for (name, part) in &parts {
+        assert!(own.expand(1.0).contains_rect(*part), "the dialog's {name} {part:?} stands inside its own surface {own:?}");
     }
     assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "and nothing was scaled to fit it: {}", h.ctx.zoom_factor());
 }

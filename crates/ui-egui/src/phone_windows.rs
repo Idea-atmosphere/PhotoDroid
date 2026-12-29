@@ -48,10 +48,10 @@ fn modal_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     Some(entry.rect)
 }
 
-/// Moves unrelated floating windows that hang out of the screen back inside it, and remembers the dialog's rect.
+/// Moves floating windows that fit the screen back inside it, and remembers the dialog's rect.
 /// Dialogs are already placed by the container host when this runs; they are never transformed here. A window that is
-/// not the dialog is only ever *moved*: one that fits is moved whole, and one larger than the screen keeps its start
-/// (its title and its first rows) in sight.
+/// not the dialog is only ever *moved*, and only while it fits: one **larger than the screen** is left exactly where the
+/// user put it, so a phone's window is a floating window that is dragged to the side it is wanted on (§6.49).
 pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     let wanted = modal_rect(ctx);
     if !screen.is_positive() {
@@ -109,8 +109,22 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         // The margin is only for a window small enough to keep it. One that is as big as the screen itself cannot
         // stand 8 pt inside it: aligned to the margin's start it would hang 8 pt off the far edge, which is the
         // overhang this whole function exists to prevent. Such a one is moved against the screen's own edges.
-        let (wx0, wx1) = if own.width() <= bounds.width() + 0.5 { (bounds.left(), bounds.right()) } else { (screen.left(), screen.right()) };
-        let (wy0, wy1) = if own.height() <= bounds.height() + 0.5 { (bounds.top(), bounds.bottom()) } else { (screen.top(), screen.bottom()) };
+        // A window **larger than the screen** is left where the user put it (§6.49). Moving it to an edge was the
+        // phone's old answer to an overhanging window, and it made the window *unmoveable*: every drag towards the other
+        // edge was undone on the next pass, so the half of the dialog that stood off the screen could not be reached at
+        // all. A dialog on a phone is a floating window, as on a desktop: it is dragged to the side it is needed on,
+        // its title band always left to grab.
+        if own.width() > bounds.width() + 0.5 || own.height() > bounds.height() + 0.5 {
+            if let Some(wanted) = wanted {
+                let off = (own.min - wanted.min).length() + (own.max - wanted.max).length();
+                if off < 48.0 && dialog.is_none_or(|seen: (egui::Rect, f32)| off < seen.1) {
+                    dialog = Some((own, off));
+                }
+            }
+            continue;
+        }
+        let (wx0, wx1) = (bounds.left(), bounds.right());
+        let (wy0, wy1) = (bounds.top(), bounds.bottom());
         let offset = egui::vec2(
             shift(own.left(), own.right(), wx0, wx1),
             shift(own.top(), own.bottom(), wy0, wy1),
