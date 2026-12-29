@@ -1731,3 +1731,62 @@ and the first one has to be measured before it is believed:
 2. a phone body for it: the effect list above the page, in the sheet's own body, with OK and Cancel in the sheet's foot.
 
 Green in run **52525484690** — all five jobs.
+
+## 6.49 The font sheet's scroll is not a scroll around the picker; a dialog is a floating window
+
+### 6.49.1 Two scroll views, both refused
+
+Round 6.46 and 6.47 both tried to make the font sheet scroll: first `Stack::fill().scroll(Scroll::vertical())`,
+then a bare `egui::ScrollArea`. The bare one was answered by the phone's own log — `the wheel 0,-18 scrolled` handed to
+the popup each swipe, and the chips not moving a point: **the swipe's wheel belongs to the framework, and it hands it to
+its own scroll regions alone** (§6.13).
+
+The framework's own scroll does take the wheel — and the framework **refuses it here**:
+
+```
+panicked at ui-contract/src/contract/items/hooks.rs:98: a collection owns its scroll: show it outside a body that
+scrolls along its rows, cap its rows, or give it the natural height (16.3)
+```
+
+The family list is a collection. A body that scrolls along its rows may not contain one. So the font sheet has no
+scrolling body to put the picker in, and the picker's list must be the only thing that scrolls.
+
+What that leaves for the sheet: the chips above the list must **fit**, so the list has room to own its scroll. Today they
+do not — the scripts alone wrap to five rows on 382 pt, the classes to four — which is why the families sit past the
+sheet's foot. The next step is a compact filter area for the phone: one sideways-scrolling row per group, instead of a
+wrapped block of eleven rows. A truthful count, from the sheet at 382×664:
+
+| part | height |
+| --- | --- |
+| banner | ≈ 110 |
+| script chips, wrapped | ≈ 5 × 44 |
+| class/kind/toggle chips, wrapped | ≈ 4 × 44 |
+| **left for the families** | **≈ 150, or none** |
+
+Four sideways strips instead take ≈ 176 pt and leave the families ≈ 350.
+
+### 6.49.2 A dialog is a floating window
+
+The user's rule for a window that is too big for the screen, in their words: *"the window is big, you drag it left or
+right to see the rest — exactly like a desktop's floating window"*, and, for the other half: *complete, with no
+compression*.
+
+Two things stood in the way, and both are gone:
+
+1. `run_dialogs` ran under `with_overlay_region`, whose `ShellCx::with_region` **placed** every dialog at the picture's
+   room: 382×664 at 12,104. A placed layer is not movable — so a dialog laid out for 514 pt (Layer Style's three
+   columns) lost its last column past the screen edge and could not be dragged to it. Dialogs now run with only their
+   *popups* contained in the room; they lay themselves out at their own size, centred, and are dragged by their title
+   band (`Overlay::dialog()` → `movable(true)`, `DragBounds::TitleVisible`, `Resize::GRIPS`).
+2. `keep_on_screen` moved any window larger than the screen against an edge on **every pass** — a drag towards the far
+   edge was undone the next frame, so an overhanging window was immovable in the direction that mattered. A window
+   larger than the screen is now left exactly where the user put it. A window that fits is still kept inside.
+
+The rule this settles: **nothing rewrites the rect the rest of the phone reasons about, and nothing shrinks a window**.
+A dialog too big for the phone is dragged, not squeezed and not pinned. `popup_over` reports the dialog's real rect,
+which is what the swipe bridge tests a finger against — §6.47's scaled chrome layer reported 391×504 while the window
+stood at 514×664, so presses on the right half of the dialog fell outside every region and reached the rows as a plain
+drag: the ten ticks the user saw.
+
+The layout test for Layer Style now holds the new rule: its title band is on the screen to drag by, every part of it
+stands inside its own surface (nothing cut away), and nothing is scaled.
