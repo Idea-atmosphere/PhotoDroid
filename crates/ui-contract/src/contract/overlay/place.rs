@@ -206,7 +206,7 @@ impl Place {
 }
 
 /// A fraction of the viewport per axis.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, crate::contract::MemoProps)]
 #[non_exhaustive]
 pub struct ViewportShare {
     /// The share of the width.

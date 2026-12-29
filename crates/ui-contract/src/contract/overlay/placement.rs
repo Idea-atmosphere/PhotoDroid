@@ -113,7 +113,8 @@ impl crate::runtime::env::EnvValue for PopupRegion {
 /// out for a desktop: Layer Style's three columns ask for 514 pt where a phone's picture gives 382, and a dialog laid
 /// out in 382 drops the page column it holds (§6.50). Its window is then larger than the screen — complete, nothing
 /// squeezed — and the user drags it to the part being used, as a desktop's floating window is dragged.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, crate::contract::MemoProps)]
+#[non_exhaustive]
 pub struct WindowShare(pub Option<ViewportShare>);
 
 impl WindowShare {
