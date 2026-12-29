@@ -48,20 +48,10 @@ fn modal_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     Some(entry.rect)
 }
 
-/// The scale that brings a window `own` wholly inside `bounds`: `None` when it already fits, so a window that fits is
-/// never scaled and shows at the size it laid itself out at.
-fn fit_scale(own: egui::Rect, bounds: egui::Rect) -> Option<f32> {
-    if own.width() <= bounds.width() + 0.5 && own.height() <= bounds.height() + 0.5 {
-        return None;
-    }
-    let scale = (bounds.width() / own.width().max(1.0)).min(bounds.height() / own.height().max(1.0)).min(1.0);
-    (scale < 0.999).then_some(scale)
-}
-
 /// Moves unrelated floating windows that hang out of the screen back inside it, and remembers the dialog's rect.
-/// A window that fits is only ever *moved*, whole and at its own size. One **laid out larger than the screen** — a
-/// dialog built from desktop columns, which no movement can bring wholly into view — is shrunk to the screen first and
-/// moved inside it after: a phone's window may show all of itself or none, never a part (§6.47).
+/// Dialogs are already placed by the container host when this runs; they are never transformed here. A window that is
+/// not the dialog is only ever *moved*: one that fits is moved whole, and one larger than the screen keeps its start
+/// (its title and its first rows) in sight.
 pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     let wanted = modal_rect(ctx);
     if !screen.is_positive() {
@@ -89,15 +79,16 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         });
         let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);
         if is_dialog {
-            // The host has already placed and measured this layer at its requested rect. A dialog that fits keeps its
-            // own size and no translation; one laid out **wider or taller than the screen** — Layer Style's three
-            // desktop columns on a 407 pt phone, 514 pt wide and 119 pt past the edge (§6.35, §6.47) — is shrunk to
-            // the screen rather than cut: a window that shows only part of itself is the one thing a phone may not do.
-            let fit = fit_scale(own, bounds);
-            let target = fit.map_or(egui::emath::TSTransform::IDENTITY, |scale| egui::emath::TSTransform {
-                scaling: scale,
-                translation: bounds.min.to_vec2() - own.min.to_vec2() * scale,
-            });
+            // The host has already placed and measured this layer at its requested rect. Remove a transform left by
+            // the old phone path, but never apply a new scale or translation to the dialog itself.
+            //
+            // §6.47 tried scaling a window laid out larger than the screen (Layer Style is 514 pt wide on a 407 pt
+            // phone). It scaled the *chrome* layer and left the window's own, so the dialog was drawn at 391 pt from a
+            // 514 pt layout — the page column clipped away rather than brought into view — and `popup_over`, which the
+            // swipe bridge trusts, began reporting the scaled rect instead of the window's, so a finger's swipe on the
+            // dialog's right side was not a swipe at all and the rows under it took the drag (§6.48). A window made to
+            // fit has to be laid out to fit; it cannot be squeezed after.
+            let target = egui::emath::TSTransform::IDENTITY;
             if (current.translation - target.translation).length_sq() > 0.25 || (current.scaling - target.scaling).abs() > 0.001 {
                 ctx.set_transform_layer(layer, target);
                 ctx.request_repaint();
@@ -118,17 +109,13 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         // The margin is only for a window small enough to keep it. One that is as big as the screen itself cannot
         // stand 8 pt inside it: aligned to the margin's start it would hang 8 pt off the far edge, which is the
         // overhang this whole function exists to prevent. Such a one is moved against the screen's own edges.
-        // A window bigger than the screen is shrunk to it first, and moved inside it after: at its own size it could
-        // not be moved far enough, which is how a dialog came to keep 119 pt of itself off the right edge.
-        let fitted = fit_scale(own, bounds).map_or(own, |scale| egui::Rect::from_min_size(bounds.min, own.size() * scale));
-        let (wx0, wx1) = if fitted.width() <= bounds.width() + 0.5 { (bounds.left(), bounds.right()) } else { (screen.left(), screen.right()) };
-        let (wy0, wy1) = if fitted.height() <= bounds.height() + 0.5 { (bounds.top(), bounds.bottom()) } else { (screen.top(), screen.bottom()) };
+        let (wx0, wx1) = if own.width() <= bounds.width() + 0.5 { (bounds.left(), bounds.right()) } else { (screen.left(), screen.right()) };
+        let (wy0, wy1) = if own.height() <= bounds.height() + 0.5 { (bounds.top(), bounds.bottom()) } else { (screen.top(), screen.bottom()) };
         let offset = egui::vec2(
-            shift(fitted.left(), fitted.right(), wx0, wx1),
-            shift(fitted.top(), fitted.bottom(), wy0, wy1),
+            shift(own.left(), own.right(), wx0, wx1),
+            shift(own.top(), own.bottom(), wy0, wy1),
         );
-        let scale = fit_scale(own, bounds).unwrap_or(1.0);
-        let target = egui::emath::TSTransform { scaling: scale, translation: offset };
+        let target = egui::emath::TSTransform::from_translation(offset);
         if (current.translation - target.translation).length_sq() > 0.25 || current.scaling != target.scaling {
             ctx.set_transform_layer(layer, target);
             ctx.request_repaint();
