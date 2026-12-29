@@ -500,7 +500,7 @@ struct PreviewChoices<'s, 'a> {
 /// so their rows stood past the sheet's foot where no finger reached them, and a swipe over the chips moved nothing
 /// because a chip is not a scroll (§6.46, §6.50). One row per group, scrolled along x, is what a phone's filter area is:
 /// the swipe's x wheel moves the chips, and its y wheel belongs to the families below them.
-fn chip_row(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
+fn chip_row(ui: &mut egui::Ui, mut body: impl FnMut(&mut egui::Ui)) {
     Stack::new().fill_width().scroll(Scroll::horizontal().overlay()).show(ui, |ui, _| {
         Row::new().show(ui, |ui, _| body(ui));
     });
