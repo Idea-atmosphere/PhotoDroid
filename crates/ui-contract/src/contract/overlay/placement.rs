@@ -106,6 +106,29 @@ impl crate::runtime::env::EnvValue for PopupRegion {
     }
 }
 
+/// The most a dialog's or a window's content may take on this host, as a share of the safe rect.
+///
+/// The root keeps each overlay's own share ([`DIALOG_SHARE`](super::props)): a dialog is 80% of the width and 90% of
+/// the height, and the body lays itself out in that. A phone sets a wider share, because the windows it shows were laid
+/// out for a desktop: Layer Style's three columns ask for 514 pt where a phone's picture gives 382, and a dialog laid
+/// out in 382 drops the page column it holds (§6.50). Its window is then larger than the screen — complete, nothing
+/// squeezed — and the user drags it to the part being used, as a desktop's floating window is dragged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowShare(pub Option<ViewportShare>);
+
+impl WindowShare {
+    /// Dialogs and windows may take `share` of the safe rect.
+    pub fn new(share: ViewportShare) -> Self {
+        WindowShare(Some(share))
+    }
+}
+
+impl crate::runtime::env::EnvValue for WindowShare {
+    fn root() -> Self {
+        WindowShare(None)
+    }
+}
+
 /// The region a layer opened in `env` is contained in: for a modal or floating window layer the region of the
 /// embedded shell it is opened in (`AppShell::embedded`), for a popup the env's [`PopupRegion`]; `None` for a window's
 /// own layers and for toasts and tooltips, which may reach past it.
@@ -138,7 +161,26 @@ impl Overlay {
     /// keeps its cap.
     pub(crate) fn opened_in(&self, env: &Env) -> Overlay {
         let shell = self.rank.is_modal() || matches!(self.rank, crate::runtime::overlay::Rank::Window);
-        if shell && region_for(env, self).is_some() { self.in_region() } else { self.clone() }
+        if !shell {
+            self.clone()
+        } else if region_for(env, self).is_some() {
+            self.in_region()
+        } else {
+            self.loose_on(env)
+        }
+    }
+
+    /// The overlay as a dialog or window opened outside an embedded shell's region. A host that offers its windows a
+    /// [`WindowShare`] wider than the screen lets this one lay out at the size its own window has on a desktop, so
+    /// nothing inside it is squeezed into a share of a screen smaller than the window it was made for.
+    fn loose_on(&self, env: &Env) -> Overlay {
+        let mut overlay = self.clone();
+        if let Some(share) = env.get::<WindowShare>().0
+            && matches!(overlay.fit, OverlayFit::ContentCapped(_))
+        {
+            overlay.fit = OverlayFit::ContentCapped(share);
+        }
+        overlay
     }
 
     /// The overlay as a layer contained in a region shows: its content may take the whole region.

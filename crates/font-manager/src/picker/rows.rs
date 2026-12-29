@@ -18,6 +18,7 @@ use craft_ui::contract::{
     ShowCollection as _, ShowContainer as _, ToggleColumn, WordSetCx as _, clicked,
 };
 use craft_ui::display::{Divider, Text};
+use craft_ui::contract::Scroll;
 use craft_ui::layout_components::{Row, Stack};
 use craft_ui::list::{List, ListRow, RowEvent, ThumbSize, ToggleCell, ToggleFace, ToggleState, TrailingFace, TreeLeaves};
 use craft_ui::pickers::Select;
@@ -492,6 +493,19 @@ struct PreviewChoices<'s, 'a> {
     key: &'s mut Option<String>,
 }
 
+/// One group of filter chips at a single row that scrolls along x.
+///
+/// The chips were wrapped rows, and on a phone's 382 pt those rows are eleven: the script chips alone take five and the
+/// classes four. Five hundred points of chips leave the families — the one thing the sheet stands for — no room at all,
+/// so their rows stood past the sheet's foot where no finger reached them, and a swipe over the chips moved nothing
+/// because a chip is not a scroll (§6.46, §6.50). One row per group, scrolled along x, is what a phone's filter area is:
+/// the swipe's x wheel moves the chips, and its y wheel belongs to the families below them.
+fn chip_row(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui)) {
+    Stack::new().fill_width().scroll(Scroll::horizontal().overlay()).show(ui, |ui, _| {
+        Row::new().show(ui, |ui, _| body(ui));
+    });
+}
+
 /// The `Chips` filter area: the script row; Favorites, the host sets, Any Kind and the classes; Font Technology and
 /// Variable; the similar chip while Show Similar Fonts is on; and, while samples show, the Font Preview Size row and the
 /// Sample Text dropdown when the host offers sample texts.
@@ -506,14 +520,14 @@ fn filter_chips(
     let PreviewChoices { size: preview, texts, chosen: sample, key } = choices;
     Stack::new().show(ui, |ui, _| {
         if !scripts.is_empty() {
-            Row::new().wrap(true).show(ui, |ui, _| {
+            chip_row(ui, |ui| {
                 choice_chip(ui, words.all_scripts.clone(), &mut filters.script, None, None);
                 for script in scripts {
                     choice_chip(ui, script_label(*script, words), &mut filters.script, Some(*script), None);
                 }
             });
         }
-        Row::new().wrap(true).show(ui, |ui, _| {
+        chip_row(ui, |ui| {
             ToggleButton::new(words.favorites.clone(), Bind::bound(&mut filters.favorites)).show(ui);
             for set in sets {
                 set_chip(ui, set, &mut filters.sets);
@@ -526,7 +540,7 @@ fn filter_chips(
         for hint in sets.iter().filter(|set| !set.enabled).filter_map(|set| set.hint.as_ref()) {
             Text::new(hint.clone()).show(ui);
         }
-        Row::new().wrap(true).show(ui, |ui, _| {
+        chip_row(ui, |ui| {
             Text::new(words.font_technology.clone()).show(ui);
             ToggleButton::new(words.variable.clone(), Bind::bound(&mut filters.variable)).show(ui);
         });
@@ -545,7 +559,7 @@ fn filter_chips(
             let mut chosen = before;
             Text::new(words.preview_size.clone()).show(ui);
             RadioGroup::new(words.preview_size.clone(), Bind::bound(&mut chosen)).show(ui, |ui, _| {
-                Row::new().wrap(true).show(ui, |ui, _| {
+                chip_row(ui, |ui| {
                     for (at, label) in [&words.preview_small, &words.preview_medium, &words.preview_large].into_iter().enumerate() {
                         Radio::new(at as u8).label(label.clone()).show(ui);
                     }

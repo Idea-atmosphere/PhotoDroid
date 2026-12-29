@@ -42,7 +42,7 @@
 use craft::behavior::IconId;
 use craft::menu::{ItemKind, LayoutOptions, MenuBar, Node, Target, layout};
 use craft::ui::buttons::{Button, IconButton};
-use craft::ui::contract::overlay::{PopupRegion, SizeLimits};
+use craft::ui::contract::overlay::{PopupRegion, SizeLimits, ViewportShare, WindowShare};
 use craft::ui::contract::{Bind, CommandSet as _, Pad, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::ui::dialog::{ButtonPlace, Dialog};
 use craft::ui::layout_components::Stack;
@@ -245,10 +245,17 @@ pub(crate) fn run_dialogs(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // three columns) lost its last column off the edge and could not be dragged to it (§6.49). Only the *popups* are
     // still contained in that room, so a dropdown opened inside a dialog stays on the screen.
     let region = overlay_region(ui.ctx());
+    // On a phone a dialog's own window is wider than the screen it opens on, and the framework's share of it (80% of
+    // the width, 90% of the height) is narrower than the dialogs themselves were laid out for: Layer Style's three
+    // columns ask for 514 pt, and in 382 it drops the page column that stands beside its effect list. So the phone
+    // offers its windows a share past the screen — each takes the size its own window has on a desktop, complete and
+    // unsqueezed — and the user drags it left or right to the part being used, as a desktop's floating window is
+    // dragged (§6.50).
     craft::ui::runtime::env::with_env(
         ui,
         |overrides| {
             overrides.values.set(PopupRegion::new(Some(region)));
+            overrides.values.set(WindowShare::new(ViewportShare::new(1.6, 1.15)));
         },
         |ui| crate::dialogs::run(app, ui),
     );
