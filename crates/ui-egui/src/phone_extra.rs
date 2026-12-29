@@ -14,7 +14,6 @@ use craft::layers::ui::panel::{LayersEvent, MenuTarget};
 use craft::layers::ui::tree::LayerRowKey;
 use craft::text::ui::character::CharacterChange;
 use craft::ui::buttons::IconButton;
-use craft::ui::contract::Scroll;
 use craft::ui::layout_components::Stack;
 use craft::ui::contract::overlay::{SizeLimits, Trigger};
 use craft::ui::menu::{Menu, MenuItem, menu_rows};
@@ -189,12 +188,12 @@ pub(crate) fn font_sheet(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
             // finger's size. Without a scroll the rows past the fold were drawn nowhere: "for fonts you cannot scroll
             // on it now" (§6.42). The cap is the body's own height, so the sheet never grows past the room it was
             // placed in.
-            // The framework's own scroll, not `egui::ScrollArea`: a finger's swipe becomes the wheel the framework
-            // routes, and it hands that wheel to its own scroll regions alone (§6.13). The sheet's first scroll view
-            // was a bare `ScrollArea`, so the chips and the banner could not be moved at all — "for fonts you cannot
-            // scroll" twice over (§6.46, §6.49) — and a drag that reached no scroller went to the chips as presses.
+            // The body cannot scroll the standard picker: the picker's family list is a collection, and a collection
+            // owns its scroll — inside a body that scrolls along its rows the framework refuses it (its own assertion,
+            // `a collection owns its scroll`, §6.49). The sheet shows the picker at its natural height and the *list*
+            // scrolls inside the room it is given.
             let mut shown: Option<craft::font_manager::picker::FontPickerOutput> = None;
-            Stack::new().fill().scroll(Scroll::vertical()).show(ui, |ui, _| {
+            Stack::new().fill().show(ui, |ui, _| {
                 shown = Some(fonts.picker(Bind::bound(&mut family)).sizing(Sizing::FillWidth).show(ui));
             });
             // A dialog body can be run once to cost itself and once to draw. Only the real pass's output belongs to
