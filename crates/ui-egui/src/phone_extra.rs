@@ -15,6 +15,7 @@ use craft::layers::ui::tree::LayerRowKey;
 use craft::text::ui::character::CharacterChange;
 use craft::ui::buttons::IconButton;
 use craft::ui::contract::Scroll;
+use craft::ui::layout_components::Stack;
 use craft::ui::contract::overlay::{SizeLimits, Trigger};
 use craft::ui::menu::{Menu, MenuItem, menu_rows};
 use photocraft_doc::LayerId;

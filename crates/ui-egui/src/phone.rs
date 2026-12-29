@@ -245,7 +245,13 @@ pub(crate) fn run_dialogs(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     // three columns) lost its last column off the edge and could not be dragged to it (§6.49). Only the *popups* are
     // still contained in that room, so a dropdown opened inside a dialog stays on the screen.
     let region = overlay_region(ui.ctx());
-    craft::ui::runtime::env::with_env(ui, |overrides| overrides.values.set(PopupRegion::new(Some(region))), |ui| crate::dialogs::run(app, ui));
+    craft::ui::runtime::env::with_env(
+        ui,
+        |overrides| {
+            overrides.values.set(PopupRegion::new(Some(region)));
+        },
+        |ui| crate::dialogs::run(app, ui),
+    );
 }
 
 fn tool_strip_rect_id() -> egui::Id {
