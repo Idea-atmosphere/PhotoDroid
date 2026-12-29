@@ -1689,3 +1689,45 @@ sheet's own footer for OK and Cancel) is a dialog's worth of work in a crate thi
 next real piece, not a tweak. The font sheet's list is a popup over the sheet's own room (§6.46); if a build still
 shows the families unreachable, the next step there is the same one: the picker's list inside the sheet's body rather
 than as a layer above it.
+
+## 6.48 — Why the fonts would not scroll, and what the squeeze broke
+
+*Dec 2026.* Two reports from the build of §6.47, and the one line of framework behaviour behind the first.
+
+### A popup's body never scrolls — that is the host's rule
+
+`OverlayUi::show` ends with `.body_scroll(false)`, with the reason written beside it: a popup's body does not scroll, a
+list in it scrolls itself. So §6.46's `body_scroll(true)` asked for nothing, and the font sheet's room held a banner and
+five rows of filter chips that could not move — the screenshot's first family row peeking above the sheet's foot, with
+no way to reach the rest. The fix is in the picker, not in the overlay: **the list in a host's room wraps its banner,
+its chips and its families in a scroll view of its own** (`rows.rs`, `craft-font-room-scroll`), so the room is one
+surface and a finger moves all of it.
+
+### The squeeze was worse than the squeeze
+
+§6.47 shrank a window laid out larger than the screen, with `ctx.set_transform_layer`. It did not work, in two ways:
+
+1. The dialog stands on **two** layers — its window and its chrome — and the fit caught the chrome layer only. Layer
+   Style was drawn at 391 pt out of a 514 pt layout: the page beside the effect list was not brought into view, it was
+   *clipped away* (the screenshot shows the list and the buttons, and no page at all).
+2. `popup_over`, which the swipe bridge trusts for the region a finger's drag scrolls, reported the **scaled** rect
+   (391x504 at 8,51) while the window itself stood at 514x664 at 12,104. A press on the dialog's right side therefore
+   landed in no region, was never armed as a scroll, and reached the rows as a plain drag — **ten check boxes ticked
+   with one swipe**, because a drag across a list of check rows is ten presses to it.
+
+Both are reverted. The rule this leaves: a window that must fit has to be **laid out** to fit; it cannot be squeezed
+after the fact, and nothing may rewrite the rect the rest of the phone reasons about.
+
+### What Layer Style still needs
+
+Its body is three columns whose least widths add up to 514 pt — the effect list, the page, and the button column — and
+the phone gives it the sheet's room (382). The page is therefore always the column that is lost. Two honest ways out,
+and the first one has to be measured before it is believed:
+
+1. narrow the phone's own dialog metrics (`app/sizes_phone*.json`) until that minimum comes under the room — the
+   mechanism §6.35 already chose for every dialog, extended to the numbers and tracks this one is built from; it needs a
+   measurement of the dialog's three columns in the layout report to tune against, since nothing on a phone can be
+   eyeballed from here;
+2. a phone body for it: the effect list above the page, in the sheet's own body, with OK and Cancel in the sheet's foot.
+
+Green in run **52525484690** — all five jobs.
