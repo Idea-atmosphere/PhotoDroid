@@ -1971,6 +1971,9 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         said(&parts)
     );
     assert!(own.top() >= screen.top() - 1.0, "its title band {own:?} is left on the screen {screen:?} to drag it by");
+    // It lays out at the width its own three columns ask for (514 pt), not at the phone's room: the page column beside
+    // the effect list used to be dropped because the phone placed the dialog in 382 pt (§6.50).
+    assert!(own.width() >= 500.0, "Layer Style lays out at its own width, not the phone's room: {own:?} in {screen:?}");
     // Every part of it is inside the dialog's own surface: nothing is cut away, the page beside the effect list —
     // `Blend Mode`, `Opacity` — included.
     for (name, part) in &parts {

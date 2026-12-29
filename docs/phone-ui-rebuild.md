@@ -1790,3 +1790,43 @@ drag: the ten ticks the user saw.
 
 The layout test for Layer Style now holds the new rule: its title band is on the screen to drag by, every part of it
 stands inside its own surface (nothing cut away), and nothing is scaled.
+
+## 6.50 A window takes its own size; the chips take one row each
+
+### 6.50.1 The user's rule, in their words
+
+Two messages settled it:
+
+> «بخش پنجره layer style هم جابه‌جا می‌شد ولی اون‌طوری که گفتم نبود، دیدی که برای دسکتاپ چقدر بلند و درازه که همه چی جا
+> می‌شه؟ اگر پنجره همچین چیزی بشه مشکلاتش حله.»
+
+A window is not a box the phone shrinks to fit; it is the window it is on a desktop, and the user moves it.
+
+### 6.50.2 Why the dialog was still short
+
+`Overlay::dialog()` caps its content at `DIALOG_SHARE` — 80% of the width and 90% of the height of the host. On the
+891-pt layout that is 325 pt wide, on the phone's screen 457 pt in the log. Layer Style's `Row` of *effect list |
+divider | page* is laid out for **514 pt**: below it the body lays the columns out narrower and the page column
+(`Blend Mode`, `Opacity`, the sliders) is what goes. The window was complete in height (753 pt of 836) and short in
+width, and no drag can reach a column that was never laid out.
+
+`run_dialogs` in 6.49 removed the shell region so dialogs float; this round removes the *cap*: the patched contract
+gains `WindowShare` (an env value, `MemoProps` like `PopupRegion`), and `Overlay::opened_in` reads it for a shell that
+is not contained in an embedded region. The phone sets it to **1.6 × 1.15 of the screen** — on the 407 × 836 screen a
+dialog may lay out in 651 × 961 pt — so each dialog takes the size its own window has on a desktop, complete and
+unsqueezed, and a window larger than the screen is dragged to the part being used. `ViewportShare` had to gain
+`MemoProps` for the value to be an override at all.
+
+Unchanged and still true: `popup_over` reports the dialog's *real* rect, and nothing rewrites it.
+
+### 6.50.3 The font sheet's chips were the whole sheet
+
+The chips were wrapped rows: on 382 pt the scripts make five rows and the classes four, eleven rows in all, ≈ 500 of the
+664 pt the sheet has, before the banner's ≈ 110. The families — the one thing the sheet stands for — therefore started
+at or past the sheet's foot, and a swipe over the chips moved nothing, because a chip is not a scroll (§6.46).
+
+`chip_row` in `font-manager/src/picker/rows.rs` now lays each group out as **one row that scrolls along x**
+(`Stack::new().fill_width().scroll(Scroll::horizontal().overlay())`): four strips of ≈ 44 pt, ≈ 176 pt in all, so the
+list below has ≈ 350 pt and owns its scroll — the only kind of scroll the framework allows around a collection (§6.49).
+The overlay bar takes no room and shows under the pointer. The swipe's x wheel moves the chips; its y wheel belongs to
+the families.
