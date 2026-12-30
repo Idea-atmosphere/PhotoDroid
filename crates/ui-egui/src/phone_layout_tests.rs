@@ -2154,18 +2154,28 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     };
     step(&mut h, own.center(), -400.0);
     let facts = craft::ui::runtime::wheel::probe(&h.ctx).expect("the calibration step's wheel pass ran");
-    let scroll = facts
-        .taker_rects
+    let tail = |id: &egui::Id| {
+        let said = format!("{id:?}");
+        said.rsplit(".with(").next().unwrap_or("?").trim_end_matches(')').to_owned()
+    };
+    let map = facts
+        .takers
         .iter()
-        .filter(|(_, rect)| own.contains_rect(*rect))
-        .max_by(|a, b| a.1.area().total_cmp(&b.1.area()))
-        .map(|(_, rect)| *rect)
-        .expect("the page's scroll registered its region");
+        .map(|t| format!("{} {:?} v{} f{} g{} sc{}", tail(&t.owner), t.rect, t.value as u8, t.field as u8, t.gated as u8, t.scrolls as u8))
+        .collect::<Vec<_>>()
+        .join(" | ");
+    let scroll = facts
+        .takers
+        .iter()
+        .filter(|t| own.contains_rect(t.rect))
+        .max_by(|a, b| a.rect.area().total_cmp(&b.rect.area()))
+        .map(|t| t.rect)
+        .unwrap_or_else(|| panic!("the page's scroll registered no taker of {}: {map}", facts.taker_count));
     let mut free: Vec<(bool, egui::Pos2)> = Vec::new();
     for fy in 1..10 {
         for fx in 1..10 {
             let point = egui::pos2(scroll.left() + scroll.width() * fx as f32 / 10.0, scroll.top() + scroll.height() * fy as f32 / 10.0);
-            if !scroll.contains(point) || facts.taker_rects.iter().any(|(_, rect)| *rect != scroll && rect.contains(point)) {
+            if !scroll.contains(point) || facts.takers.iter().any(|t| t.rect != scroll && t.rect.contains(point)) {
                 continue;
             }
             free.push((h.ctx.content_rect().shrink(2.0).contains(point), point));
@@ -2176,18 +2186,25 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
         .find(|(on, _)| *on)
         .or_else(|| free.first())
         .map(|(_, point)| *point)
-        .unwrap_or_else(|| panic!("the page's scroll {scroll:?} is covered by its takers: {:?}", facts.taker_rects));
-    println!("§6.55 the wheel aims at {at:?} in the scroll {scroll:?} of {} takers", facts.takers);
+        .unwrap_or(scroll.center());
+    println!("§6.55 the wheel aims at {at:?} in the scroll {scroll:?} of {} takers", facts.taker_count);
     step(&mut h, at, -400.0);
     let moved = rect_of(&h, "Blend Mode").expect("the page's first field survives the scroll");
     println!("§6.55 the scroll's first step: first {first:?} -> {moved:?}");
     let seen = h.ctx.data(|d| d.get_temp::<(Vec<(egui::Vec2, egui::TouchPhase)>, egui::Vec2)>(egui::Id::unique("phone-probe-egui-wheel")));
-    let split = craft::ui::runtime::wheel::probe(&h.ctx).map(|probe| {
-        (probe.carried, probe.at, probe.blocked, probe.modal, probe.under, probe.takers, probe.eligible, probe.shares, probe.gesture)
+    let gave = craft::ui::runtime::wheel::probe(&h.ctx).map(|probe| {
+        (
+            probe.carried,
+            probe.at,
+            probe.blocked,
+            probe.modal,
+            probe.eligible,
+            probe.shares.iter().map(|(id, share, phase)| format!("{} {share:?} {phase:?}", tail(id))).collect::<Vec<_>>(),
+        )
     });
     assert!(
         moved.top() < first.top() - 60.0,
-        "the wheel scrolls the dialog's body: {first:?} -> {moved:?} — the point {at:?} in {own:?}, egui carried {seen:?}, the split ran {split:?}"
+        "the wheel scrolls the dialog's body: {first:?} -> {moved:?} at {at:?}: egui carried {seen:?}, the split gave {gave:?}, takers {map}"
     );
     assert_eq!(rect_of(&h, "Cancel"), Some(footer), "and the footer holds its place while the body scrolls: {footer:?}");
     let before = dump(&h);

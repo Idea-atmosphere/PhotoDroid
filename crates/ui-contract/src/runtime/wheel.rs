@@ -626,8 +626,16 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
             blocked,
             modal: modal_family.is_some(),
             under: under.as_ref().and_then(|under| under.layer()),
-            takers: state.last.len(),
-            taker_rects: state.last.iter().take(40).map(|taker| (taker.owner, taker.rect)).collect(),
+            takers: state.last.iter().take(40).map(|taker| WheelTakerFacts {
+                owner: taker.owner,
+                rect: taker.rect,
+                value: taker.value,
+                field: taker.field,
+                gated: taker.gated,
+                vertical: taker.vertical,
+                scrolls: taker.scrolls,
+            }).collect(),
+            taker_count: state.last.len(),
             eligible: probed_eligible,
             shares: state.shares.iter().take(12).map(|(owner, share)| (*owner, share.scroll, share.phase)).collect(),
             gesture: state.gesture.owner,
@@ -642,10 +650,29 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
     }
 }
 
+/// One registered taker as the phone's layout probe reads it (§6.55).
+#[derive(Clone, Debug)]
+pub struct WheelTakerFacts {
+    /// The taker's owner.
+    pub owner: Id,
+    /// Where the taker stood.
+    pub rect: egui::Rect,
+    /// Whether it is a value control.
+    pub value: bool,
+    /// Whether it is a field.
+    pub field: bool,
+    /// Whether it waits for focus or arming.
+    pub gated: bool,
+    /// Whether it scrolls vertically.
+    pub vertical: bool,
+    /// Whether it scrolls at all.
+    pub scrolls: bool,
+}
+
 /// The phone's layout probe (§6.55): the facts of the last pass that carried wheel input — what it carried, where the
-/// pointer stood, how many takers were registered and where, how many the pass's gates let through, and what the split
-/// gave. Nothing but `begin` writes it, and a pass without wheel input writes none, so a probe reads the last pass
-/// that carried a wheel.
+/// pointer stood, whether a modal held the wheel, how many takers were registered and where, how many the pass's gates
+/// let through, and what the split gave. Nothing but `begin` writes it, and a pass without wheel input writes none, so
+/// a probe reads the last pass
 #[derive(Clone, Debug, Default)]
 pub struct WheelProbe {
     /// The pass's wheel: its summed scroll and the last event's phase.
@@ -659,9 +686,9 @@ pub struct WheelProbe {
     /// The layer the pointer stood over, as the overlay stack reported it.
     pub under: Option<Id>,
     /// How many takers stood registered from the pass before.
-    pub takers: usize,
-    /// Where the registered takers stood (`owner`, `rect`), up to twelve.
-    pub taker_rects: Vec<(Id, egui::Rect)>,
+    pub taker_count: usize,
+    /// The registered takers, up to forty.
+    pub takers: Vec<WheelTakerFacts>,
     /// How many of them the pass's gates let through to the split.
     pub eligible: usize,
     /// The shares the split made (`owner`, `scroll`, `phase`), up to twelve.
