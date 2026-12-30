@@ -426,18 +426,16 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
             out = button(out_rect, "\u{2212}", false);
             into = button(in_rect, "+", false);
             ui.ctx().data_mut(|d| d.insert_temp(zoom_rects_id(), [out_rect, in_rect]));
-            let mut controls = vec![out_rect, in_rect];
-            if foot_cut {
-                let width = ((row.width() - (zoom_w * 2.0 + 30.0) - 8.0) / 2.0).max(60.0);
-                let ok_rect = egui::Rect::from_min_size(egui::pos2(row.right() - width, row.top()), egui::vec2(width, row.height()));
-                let cancel_rect = egui::Rect::from_min_size(egui::pos2(ok_rect.left() - width - 8.0, row.top()), egui::vec2(width, row.height()));
-                cancel = button(cancel_rect, t("Cancel"), false);
-                ok = button(ok_rect, t("OK"), true);
-                ui.ctx().data_mut(|d| d.insert_temp(bar_rects_id(), [cancel_rect, ok_rect]));
-                controls.extend([cancel_rect, ok_rect]);
-            } else {
-                ui.ctx().data_mut(|d| d.remove::<[egui::Rect; 2]>(bar_rects_id()));
-            }
+            // OK and Cancel are the row's own: the user asked for them to be the easy reach, whether or not the
+            // window's foot is on the screen — they answer the dialog's own two, and the window's are the ones a phone's
+            // hand cannot get to (§6.55). The zoom is the smaller pair beside them.
+            let width = ((row.width() - (zoom_w * 2.0 + 30.0) - 8.0) / 2.0).max(60.0);
+            let ok_rect = egui::Rect::from_min_size(egui::pos2(row.right() - width, row.top()), egui::vec2(width, row.height()));
+            let cancel_rect = egui::Rect::from_min_size(egui::pos2(ok_rect.left() - width - 8.0, row.top()), egui::vec2(width, row.height()));
+            cancel = button(cancel_rect, t("Cancel"), false);
+            ok = button(ok_rect, t("OK"), true);
+            ui.ctx().data_mut(|d| d.insert_temp(bar_rects_id(), [cancel_rect, ok_rect]));
+            let mut controls = vec![out_rect, in_rect, cancel_rect, ok_rect];
             // The row is the phone's, not a scroll's: a finger that presses here must not become a swipe's wheel.
             ui.ctx().data_mut(|d| d.insert_temp(bar_controls_id(), controls));
         });

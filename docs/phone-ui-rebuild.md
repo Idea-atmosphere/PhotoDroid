@@ -1944,3 +1944,28 @@ a scaled window is as pressable as an unscaled one.
 **The row.** The row the phone draws over a dialog that reaches past the screen carries `−` and `+` always, and its OK
 and Cancel only while the window's foot is below the glass. It is dragged **down by its handle** to put it away — the
 screen it was covering comes back — and a small tab at the foot of the screen brings it back.
+
+## 6.55 The window keeps its own size; the row is OK/Cancel; zoom is the hand that makes it fit
+
+> «اندازش می‌خوام ثابت باشه ولی با زوم و زوم اوت کوچیک‌تر بشه ولی جمع‌تر نشه... اون بخشی که پایین اومده و + و − هست رو
+> کن OK و cancel که دسترسی به این دوتا سریع‌تر باشه و اینکه موقع زوم و زوم اوت هم بشه جابه‌جاش کرد و همچنان مشکل
+> اسکرول تا آخر وجود داره.»
+
+The last unfixed thing in Layer Style was the foot of a page: the page column does not scroll (craft's `dialog.rs` builds
+it as a plain `Stack` inside the dialog's `Row`), so anything past the window's height is clipped away with no gesture
+that reaches it. A window the height of a *phone* cannot hold those pages — the height the theme gives a phone dialog
+(0.9 of the screen) is a phone's answer, not the window's own.
+
+So the height stops being the phone's: `WindowShare` is **1.6 × 1.25** of the screen — 647 × 1113 on the 407 × 891
+layout — which is the height the dialog's own pages need, the size it keeps on a desktop. The size is fixed: nothing
+in it is clipped, and nothing is squeezed ("جمع‌تر نشه" — zoom is a **scale**, never a new layout).
+
+The row over it is now **OK and Cancel first**, because those two are what the user reaches for and the window's own
+are below the glass: they fill the row, while `−` and `+` stand small at its head. The row also keeps its drag handle —
+dragged down it goes away and a tab at the foot brings it back.
+
+A zoomed window is dragged by its title band exactly as an unzoomed one: the layer transform that scales the drawing is
+the same one egui maps the finger through, so the drag reaches the window in its own space and it follows the finger.
+
+The layout test holds the whole of it: 647 wide and tall enough for its pages, dragged aside by its title band, zoomed
+out to 90% and dragged again while zoomed, zoomed back to 100%, and answered by the row's OK.

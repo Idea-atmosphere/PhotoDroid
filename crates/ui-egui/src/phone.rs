@@ -257,7 +257,7 @@ pub(crate) fn run_dialogs(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
         ui,
         |overrides| {
             overrides.values.set(PopupRegion::new(Some(region)));
-            overrides.values.set(WindowShare::new(ViewportShare::new(1.6, 0.9)));
+            overrides.values.set(WindowShare::new(ViewportShare::new(1.6, 1.25)));
         },
         |ui| crate::dialogs::run(app, ui),
     );

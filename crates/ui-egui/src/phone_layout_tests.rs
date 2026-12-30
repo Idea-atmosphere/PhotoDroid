@@ -1976,10 +1976,18 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // not the screen: the phone offers it a little more than the columns need and no more (§6.51).
     assert!(own.width() >= 500.0, "Layer Style lays out at its own width, not the phone's room: {own:?} in {screen:?}");
     // Its width is its content's — the same 647 pt the desktop window has, with the effect list, the divider and the
-    // page laid out in it — and its height the theme's 0.9 of the screen, as on a desktop (§6.54).
+    // page laid out in it — and no wider: what the user saw as "too big" was the height the phone invented for it
+    // (§6.54, §6.55).
     assert!(
-        own.width() <= 700.0 && own.height() <= screen.height() * 1.01,
+        own.width() <= 700.0 && own.height() <= screen.height() * 1.4,
         "and stays the desktop's window rather than filling the screen: {own:?} in {screen:?}"
+    );
+    // The page's column of fields is inside the window, whole: the dialog is laid out with the height its own pages need
+    // — "the size stays fixed, and zoom makes it smaller" (§6.55) — so nothing of it is clipped away below a foot the
+    // phone invented.
+    assert!(
+        own.height() >= 900.0 * (screen.height() / 891.0),
+        "and tall enough for its pages, not the theme's 0.9 of a phone: {own:?} in {screen:?}"
     );
     // A window wider than the screen is dragged aside by its title band, as a desktop's floating window is: the title
     // band takes the finger, and the window goes to the left edge and past it while that band stays reachable.
@@ -1994,36 +2002,37 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         moved.left() + moved.width() > screen.left() + 24.0,
         "and its title band stays on the screen to take it back: {moved:?} in {screen:?}"
     );
-    // The phone's own row over a window that reaches past the screen: `−` and `+` size the window by hand — the user's
-    // rule, "with zoom in and out the window should be able to get smaller" — and when the window's foot stands below the
-    // glass the row also answers its OK (§6.54).
-    if let Some(zoom) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
-        assert!(screen.contains_rect(zoom[0]), "the zoom-out button stands on the screen: {zoom:?}");
-        finger_tap(&mut h, zoom[0].center());
+    // The phone's row over a window bigger than the screen: its OK and Cancel as the easy reach, and `−`/`+` to size the
+    // window by hand — "with zoom in and out the window should be able to get smaller" (§6.54), and the window is still
+    // moved by its title band while it is zoomed (§6.55).
+    let zoom = crate::phone_extra::dialog_zoom_rects(&h.ctx).unwrap_or_else(|| panic!("the phone draws its row over {moved:?}"));
+    assert!(screen.contains_rect(zoom[0]), "the zoom-out button stands on the screen: {zoom:?}");
+    finger_tap(&mut h, zoom[0].center());
+    frames(&mut h, 8);
+    let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
+    assert!(smaller < 1.0, "zoom-out makes the window smaller than its own size: {smaller}");
+    let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after zooming out");
+    assert!(shrunk.height() < moved.height() - 20.0, "and the window shrank: {moved:?} -> {shrunk:?}");
+    assert!(shrunk.top() >= screen.top() - 1.0, "and stands on the screen: {shrunk:?} in {screen:?}");
+    // Dragged by its title band while it is zoomed: the transform scales the finger into the window's own space, so a
+    // zoomed window is moved by the same hand as an unzoomed one.
+    let title = egui::pos2(shrunk.center().x, shrunk.top() + 14.0);
+    finger_drag(&mut h, title, title + egui::vec2(60.0, 0.0));
+    let (zoomed_move, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the drag");
+    assert!(zoomed_move.left() > shrunk.left() + 20.0, "a zoomed window is dragged by its title band: {shrunk:?} -> {zoomed_move:?}");
+    if let Some(again) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
+        finger_tap(&mut h, again[1].center());
         frames(&mut h, 8);
-        let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
-        assert!(smaller < 1.0, "zoom-out makes the window smaller than its own size: {smaller}");
-        let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after zooming out");
-        assert!(shrunk.height() < moved.height() - 20.0, "and the window shrank: {moved:?} -> {shrunk:?}");
-        assert!(shrunk.top() >= screen.top() - 1.0, "and stands on the screen: {shrunk:?} in {screen:?}");
-        if let Some(again) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
-            finger_tap(&mut h, again[1].center());
-            frames(&mut h, 8);
-        }
-        assert!((crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001, "and zoom-in takes it back to its own size");
     }
-    let (moved, _) = phone::popup_over(&h.ctx).expect("the dialog is still up");
-    // A window whose foot stands below the glass cannot bring it up: `DragBounds::TitleVisible` keeps its top at the
-    // screen's top. The phone answers its OK and Cancel in the same row, and the row works — OK closes the dialog.
-    if moved.bottom() > screen.bottom() + 1.0 {
-        let bar = crate::phone_extra::dialog_button_rects(&h.ctx)
-            .unwrap_or_else(|| panic!("the phone draws OK and Cancel for a dialog taller than the screen: {moved:?}"));
-        assert!(screen.expand(1.0).contains_rect(bar[1]), "its OK {} stands on the screen {screen:?}", bar[1]);
-        assert!(screen.expand(1.0).contains_rect(bar[0]), "and its Cancel {}: {moved:?}", bar[0]);
-        finger_tap(&mut h, bar[1].center());
-        frames(&mut h, 12);
-        assert!(h.state().framework.dialogs.stack().is_empty(), "OK answers the dialog: {}", h.state().ui.status);
-    }
+    assert!((crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001, "and zoom-in takes it back to its own size");
+    // The row's OK answers the dialog: the window's own foot stands below the glass, and the phone's is the reach.
+    let bar = crate::phone_extra::dialog_button_rects(&h.ctx)
+        .unwrap_or_else(|| panic!("the phone draws OK and Cancel for a dialog bigger than the screen: {moved:?}"));
+    assert!(screen.expand(1.0).contains_rect(bar[1]), "its OK {} stands on the screen {screen:?}", bar[1]);
+    assert!(screen.expand(1.0).contains_rect(bar[0]), "and its Cancel {}: {moved:?}", bar[0]);
+    finger_tap(&mut h, bar[1].center());
+    frames(&mut h, 12);
+    assert!(h.state().framework.dialogs.stack().is_empty(), "OK answers the dialog: {}", h.state().ui.status);
     // Every part of it is inside the dialog's own surface: nothing is cut away, the page beside the effect list —
     // `Blend Mode`, `Opacity` — included.
     for (name, part) in &parts {
