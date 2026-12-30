@@ -91,7 +91,18 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             // swipe bridge trusts, began reporting the scaled rect instead of the window's, so a finger's swipe on the
             // dialog's right side was not a swipe at all and the rows under it took the drag (§6.48). A window made to
             // fit has to be laid out to fit; it cannot be squeezed after.
-            let target = egui::emath::TSTransform::IDENTITY;
+            // The user's own zoom (§6.54): the whole window — title, body and buttons — scales about its top-left
+            // corner, so a window too big for the phone can be made small enough to see whole, by the user's hand, on
+            // the user's terms. The rect the rest of the phone reasons about is the screen-space one, `target * own`,
+            // and egui maps the finger into the layer's own space from the same transform, so a scaled window is as
+            // pressable as an unscaled one — which is what §6.47 got wrong when it scaled one layer and reported the
+            // other's rect.
+            let zoom = crate::phone_extra::dialog_zoom(ctx);
+            let target = if (zoom - 1.0).abs() < 0.001 {
+                egui::emath::TSTransform::IDENTITY
+            } else {
+                egui::emath::TSTransform::new(own.min.to_vec2() * (1.0 - zoom), zoom)
+            };
             if (current.translation - target.translation).length_sq() > 0.25 || (current.scaling - target.scaling).abs() > 0.001 {
                 ctx.set_transform_layer(layer, target);
                 ctx.request_repaint();

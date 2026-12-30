@@ -1992,9 +1992,27 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         moved.left() + moved.width() > screen.left() + 24.0,
         "and its title band stays on the screen to take it back: {moved:?} in {screen:?}"
     );
-    // A window taller than the screen cannot bring its foot up: `DragBounds::TitleVisible` keeps its top at the screen's
-    // top, so the dialog's own OK and Cancel stand below the glass. The phone answers them in a row at the screen's foot,
-    // and the row works — OK closes the dialog (§6.53).
+    // The phone's own row over a window that reaches past the screen: `−` and `+` size the window by hand — the user's
+    // rule, "with zoom in and out the window should be able to get smaller" — and when the window's foot stands below the
+    // glass the row also answers its OK (§6.54).
+    if let Some(zoom) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
+        assert!(screen.contains_rect(zoom[0]), "the zoom-out button stands on the screen: {zoom:?}");
+        finger_tap(&mut h, zoom[0].center());
+        frames(&mut h, 8);
+        let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
+        assert!(smaller < 1.0, "zoom-out makes the window smaller than its own size: {smaller}");
+        let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after zooming out");
+        assert!(shrunk.height() < moved.height() - 20.0, "and the window shrank: {moved:?} -> {shrunk:?}");
+        assert!(shrunk.top() >= screen.top() - 1.0, "and stands on the screen: {shrunk:?} in {screen:?}");
+        if let Some(again) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
+            finger_tap(&mut h, again[1].center());
+            frames(&mut h, 8);
+        }
+        assert!((crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001, "and zoom-in takes it back to its own size");
+    }
+    let (moved, _) = phone::popup_over(&h.ctx).expect("the dialog is still up");
+    // A window whose foot stands below the glass cannot bring it up: `DragBounds::TitleVisible` keeps its top at the
+    // screen's top. The phone answers its OK and Cancel in the same row, and the row works — OK closes the dialog.
     if moved.bottom() > screen.bottom() + 1.0 {
         let bar = crate::phone_extra::dialog_button_rects(&h.ctx)
             .unwrap_or_else(|| panic!("the phone draws OK and Cancel for a dialog taller than the screen: {moved:?}"));

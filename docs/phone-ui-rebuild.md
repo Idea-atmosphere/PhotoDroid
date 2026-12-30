@@ -1919,3 +1919,28 @@ The Color Picker keeps its own row; a picker over a picker is no good.
 
 The layout test drags the title band aside, then, since the window's foot is below the glass, takes the phone's OK and
 checks the dialog closes.
+
+## 6.54 The desktop's own window, the user's own zoom, and a row that gets out of the way
+
+> «منظورم از کشیده شدن پهناش بود، نه ارتفاعش. اندازه پنجرش دقیق اندازه پنجره دسکتاپ بشه... با زوم و زوم اوت پنجره هم
+> قابلیت کوچیک شدن داشته باشه، اون دکمه‌های OK و Cancel که اومدن پایین صفحه رو به یه دکمه بشه کشیدش پایین تا صفحه
+> بیشتری قابل دید باشه.»
+
+Three things, and the source settles the first: `HostedLayerStyle` (craft, `imaging/src/ui/layer_style/hosted.rs:365`)
+builds a `FormDialog`, which builds a plain `Dialog::new` — `Overlay::dialog()`, content-capped at 80% of the width and
+90% of the height, with no size of its own. The window's width is its content's (≈ 647 pt for the effect list, the
+divider and the page), and its height is the cap. The desktop window is therefore "its content wide, 90% tall", and the
+phone now offers exactly that: `WindowShare` is **1.6 × 0.9** — wide enough that the content's 647 pt is never clipped,
+and 0.9 tall, the same ratio the desktop gives every dialog. 647 × 752 on a 407 × 836 device: the desktop window, brought
+as it is.
+
+**The user's zoom.** The phone used to forbid scaling a window, and rightly: 6.47's squeeze was the phone deciding for
+the user, and it broke the rect the rest of the phone reasons about. This is the other thing: the *user* presses `−` or
+`+` and the whole window — title, body, buttons — scales about its top-left corner, from 100% down to 60%
+(`phone_extra::dialog_zoom`, applied as a layer transform in `phone_windows`). The rect reported to the rest of the phone
+is the screen-space one (`target * own`) and egui maps the finger into the layer's own space from the same transform, so
+a scaled window is as pressable as an unscaled one.
+
+**The row.** The row the phone draws over a dialog that reaches past the screen carries `−` and `+` always, and its OK
+and Cancel only while the window's foot is below the glass. It is dragged **down by its handle** to put it away — the
+screen it was covering comes back — and a small tab at the foot of the screen brings it back.
