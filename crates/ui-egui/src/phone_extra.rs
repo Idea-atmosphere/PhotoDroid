@@ -313,7 +313,7 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
         clear(ctx);
         return;
     }
-    let (Some(id), Some(rect)) = (app.framework.dialogs.top_dialog(), crate::phone_windows::dialog_rect(ctx)) else {
+    let (Some(id), Some(rect)) = (app.framework.top_dialog(), crate::phone_windows::dialog_rect(ctx)) else {
         clear(ctx);
         return;
     };
