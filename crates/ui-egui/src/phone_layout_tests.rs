@@ -1666,6 +1666,7 @@ fn the_color_picker_has_its_ok_and_cancel_on_the_screen() {
     // The phone's chrome, then the dialogs over it, as the app's frame draws them.
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
+            eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
             phone::chrome(app, ui);
             phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
@@ -1930,6 +1931,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
+            eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
             phone::chrome(app, ui);
             phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
@@ -2021,11 +2023,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             let mut input = h.input_mut().take();
             input.events = events;
             eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut input);
-            ctx.run_ui(input, |ui| {
-                let mut body = h.state_mut().framework.test_body.take().expect("the harness body");
-                body(ui, h.state_mut());
-                h.state_mut().framework.test_body = Some(body);
-            });
+            ctx.run_ui(input, |ui| eframe::App::ui(h.state_mut(), ui, &mut eframe::Frame::_new_kittest()));
         };
         feed(h, vec![touch(egui::TouchPhase::Start, 1, start_left), touch(egui::TouchPhase::Start, 2, start_right)]);
         for step in 1..=8 {
