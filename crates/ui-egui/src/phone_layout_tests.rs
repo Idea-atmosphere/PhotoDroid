@@ -2017,7 +2017,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     let pinch = move |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2, factor: f32| {
         trace_for_pinch.borrow_mut().clear();
         let touch = |phase, id, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos, force: None };
-        let gap = 40.0;
+        let gap = 20.0;
         let start_left = at - egui::vec2(gap, 0.0);
         let start_right = at + egui::vec2(gap, 0.0);
         let end_left = at - egui::vec2(gap * factor, 0.0);
@@ -2074,8 +2074,13 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         ]);
         frames(h, 8);
     };
-    let center = egui::pos2(screen.center().x, screen.center().y - 60.0);
-    pinch(&mut h, center, 0.55);
+    // Pinch on the part of the window that is actually visible. After the title-band drag, the screen's centre can
+    // be beyond its right edge; a gesture there is not a gesture on the window (§6.57).
+    let visible_center = |rect: egui::Rect| {
+        let visible = rect.intersect(screen);
+        if visible.is_positive() { visible.center() } else { rect.center() }
+    };
+    pinch(&mut h, visible_center(moved), 0.55);
     let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
     assert!(smaller < 0.9, "two fingers together zoom the window out: {smaller}; passes {:?}", pinch_trace.borrow());
     let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the pinch");
@@ -2091,10 +2096,11 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     let (zoomed_move, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the drag");
     assert!(zoomed_move.left() > shrunk.left() + 20.0, "a zoomed window is dragged by its title band: {shrunk:?} -> {zoomed_move:?}");
     // Spreading two fingers zooms the window back up, as spreading them zooms a picture in.
-    pinch(&mut h, zoomed_move.center(), 1.8);
+    pinch(&mut h, visible_center(zoomed_move), 1.8);
     let bigger = crate::phone_extra::dialog_zoom(&h.ctx);
     assert!(bigger > smaller + 0.1, "two fingers apart zoom the window in: {smaller} -> {bigger}");
-    pinch(&mut h, screen.center(), 1.8);
+    let current = phone::popup_over(&h.ctx).map(|(rect, _)| rect).unwrap_or(zoomed_move);
+    pinch(&mut h, visible_center(current), 1.8);
     assert!(
         (crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001,
         "and spreading back takes it to its own size: {}",
