@@ -2057,6 +2057,111 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
 }
 
 #[test]
+fn the_layer_style_dialog_scrolls_to_its_true_end() {
+    // Craft's dialog body is one scroll of its own — its own trial runs a tall body under a footer that stays in
+    // view. The wheel a finger's swipe asks for must reach it: the page's rows move with the wheel, the scroll runs
+    // to its end, and where it stops the page's own end stands — no stretch of un-shown content before the foot
+    // (§6.55). The wheel goes where no value control stands, the page's title row: a slider under it would take the
+    // wheel as its own value (§6.52).
+    let mut app = app_on(400, 500);
+    app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    let ctx = app.ctx().clone();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
+    let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut Box<crate::PhotocraftApp>| {
+            phone::chrome(app, ui);
+            phone::run_dialogs(app, ui);
+            crate::phone_windows::run(app, ui);
+        },
+        app,
+    );
+    frames(&mut h, 4);
+    let layer = h.state().session.active().unwrap().active_layer.unwrap();
+    let opened = crate::layer_style::open_for_layer(h.state_mut(), layer, None);
+    frames(&mut h, 30);
+    let (own, modal) = phone::popup_over(&h.ctx).expect("the dialog is up");
+    assert!(modal, "Layer Style is a dialog: {own:?} (opened {opened:?})");
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let rect_of = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| -> Option<egui::Rect> {
+        h.query_all_by_label(label).next().map(|node| node.rect())
+    };
+    // Every labelled row the window shows, top first: the page's rows move when the body scrolls, and the footer's
+    // rows and the phone's own bands hold their place.
+    let dump = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> Vec<(String, egui::Rect)> {
+        let mut rows: Vec<(String, egui::Rect)> = h
+            .query_all_by_label_contains("")
+            .filter_map(|node| node.label().map(|label| (label.to_string(), node.rect())))
+            .filter(|(_, rect)| own.expand(2.0).intersects(*rect))
+            .collect();
+        rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()).then(a.0.cmp(&b.0)));
+        rows
+    };
+    let title = rect_of(&h, "Blending Options").expect("the page's title is in the accesskit");
+    let first = rect_of(&h, "Blend Mode").expect("the page's first field is in the accesskit");
+    let footer = rect_of(&h, "Cancel").expect("the dialog's Cancel is in the accesskit");
+    println!("§6.55 the scroll opens: own {own:?} title {title:?} first {first:?} footer {footer:?}");
+    let at = title.center();
+    let step = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, dy: f32| {
+        // The gesture a swipe's bridge makes: the wheel's Start opens it, the Move is the travel (§6.52).
+        h.input_mut().events.push(egui::Event::PointerMoved(at));
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, 0.0),
+            phase: egui::TouchPhase::Start,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Trackpad,
+        });
+        h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, dy),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+            source: egui::MouseWheelSource::Trackpad,
+        });
+        frames(h, 3);
+    };
+    step(&mut h, -400.0);
+    let moved = rect_of(&h, "Blend Mode").expect("the page's first field survives the scroll");
+    println!("§6.55 the scroll's first step: first {first:?} -> {moved:?}");
+    assert!(moved.top() < first.top() - 60.0, "the wheel scrolls the dialog's body: {first:?} -> {moved:?}");
+    assert_eq!(rect_of(&h, "Cancel"), Some(footer), "and the footer holds its place while the body scrolls: {footer:?}");
+    // On to the end: the wheel keeps asking until the scroll stops answering, then the lowest row the scroll moved
+    // is the page's own end — it stands just above the footer, with no un-shown stretch before it.
+    let mut last_seen = moved;
+    let mut stopped = 0;
+    for _ in 0..40 {
+        step(&mut h, -400.0);
+        let now = rect_of(&h, "Blend Mode");
+        if now == Some(last_seen) {
+            stopped += 1;
+            if stopped >= 2 {
+                break;
+            }
+        } else {
+            stopped = 0;
+            last_seen = now.unwrap_or(last_seen);
+        }
+    }
+    println!("§6.55 the scroll stopped: first {first:?} -> {last_seen:?} footer {:?}", rect_of(&h, "Cancel"));
+    let before = dump(&h);
+    step(&mut h, -400.0);
+    let after = dump(&h);
+    let moved_rows: Vec<(String, egui::Rect)> = after
+        .into_iter()
+        .filter(|(label, rect)| before.iter().any(|(seen, seen_rect)| seen == label && seen_rect != *rect))
+        .collect();
+    let footer_top = rect_of(&h, "Cancel").expect("the dialog is still up").top();
+    let end = moved_rows.iter().filter(|(_, rect)| rect.bottom() <= footer_top + 2.0).max_by_key(|(_, rect)| rect.bottom());
+    let end = end.unwrap_or_else(|| panic!("the page's rows moved with the wheel: {moved_rows:?}"));
+    assert!(
+        end.1.bottom() > footer_top - 90.0,
+        "the scroll runs to the page's own end: the last row it moved is {:?} at {:?} and the footer's top is {footer_top} — everything between is un-shown content (the scroll-to-end bug)",
+        end.0,
+        end.1
+    );
+}
+
+#[test]
 fn the_menu_sheet_opens_over_the_whole_picture() {
     let mut h = harness(app(), UPRIGHT);
     frames(&mut h, 4);
