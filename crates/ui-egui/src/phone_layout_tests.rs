@@ -2039,7 +2039,16 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         phone::popup_over(&h.ctx),
         h.state().framework.dialogs.stack().top()
     );
-    assert!((crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001, "and zoom-in takes it back to its own size");
+    assert!(
+        (crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001,
+        "and zoom-in takes it back to its own size: zoom {} rects {:?} bar {:?} hidden {} over {:?} top {:?}",
+        crate::phone_extra::dialog_zoom(&h.ctx),
+        crate::phone_extra::dialog_zoom_rects(&h.ctx),
+        crate::phone_extra::dialog_button_rects(&h.ctx),
+        crate::phone_extra::dialog_bar_hidden(&h.ctx),
+        phone::popup_over(&h.ctx),
+        h.state().framework.dialogs.stack().top()
+    );
     // The row's OK answers the dialog: the window's own foot stands below the glass, and the phone's is the reach.
     let bar = crate::phone_extra::dialog_button_rects(&h.ctx)
         .unwrap_or_else(|| panic!("the phone draws OK and Cancel for a dialog bigger than the screen: {moved:?}"));
@@ -2061,13 +2070,14 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     // Craft's dialog body is one scroll of its own — its own trial runs a tall body under a footer that stays in
     // view. The wheel a finger's swipe asks for must reach it: the page's rows move with the wheel, the scroll runs
     // to its end, and where it stops the page's own end stands — no stretch of un-shown content before the foot
-    // (§6.55). The wheel goes where no value control stands, the page's title row: a slider under it would take the
-    // wheel as its own value (§6.52).
+    // (§6.55). The screen here is short on purpose, so the window the 1.6 × 1.25 share gives it is shorter than its
+    // pages and the body really has to scroll — the §6.54 shape the user reported. The wheel goes where no value
+    // control stands, the page's title row: a slider under it would take the wheel as its own value (§6.52).
     let mut app = app_on(400, 500);
     app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
     let ctx = app.ctx().clone();
     craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
-    let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
+    let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(vec2(411.0, 640.0)).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
             phone::chrome(app, ui);
             phone::run_dialogs(app, ui);
