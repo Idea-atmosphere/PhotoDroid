@@ -1930,14 +1930,12 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
     // The phone's frame with the app's own UI: the pinch passes run it through the app's input stage, and every
     // ordinary pass runs it too, so the host's dialog layers stay identical between them (§6.57).
-    fn frame_body(ui: &mut egui::Ui, app: &mut Box<crate::PhotocraftApp>) {
-        eframe::App::ui(app, ui, &mut eframe::Frame::_new_kittest());
-        phone::chrome(app, ui);
-        phone::run_dialogs(app, ui);
-        crate::phone_windows::run(app, ui);
-    }
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
-        frame_body,
+        |ui, app: &mut Box<crate::PhotocraftApp>| {
+            phone::chrome(app, ui);
+            phone::run_dialogs(app, ui);
+            crate::phone_windows::run(app, ui);
+        },
         app,
     );
     frames(&mut h, 4);
@@ -2025,7 +2023,11 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             let mut input = h.input_mut().take();
             input.events = events;
             eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut input);
-            ctx.run_ui(input, |ui| frame_body(ui, h.state_mut()));
+            // One pass per frame: the harness's ordinary `frames` turns `test_body` into a nested pass of the same
+            // egui frame, so remove the body for this pass and run the whole app's UI once instead (§6.57).
+            let body = h.state_mut().framework.test_body.take();
+            ctx.run_ui(input, |ui| eframe::App::ui(h.state_mut(), ui, &mut eframe::Frame::_new_kittest()));
+            h.state_mut().framework.test_body = body;
         };
         feed(h, vec![touch(egui::TouchPhase::Start, 1, start_left), touch(egui::TouchPhase::Start, 2, start_right)]);
         for step in 1..=8 {
