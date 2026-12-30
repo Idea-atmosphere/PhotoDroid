@@ -2090,7 +2090,7 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     let dump = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> Vec<(String, egui::Rect)> {
         let mut rows: Vec<(String, egui::Rect)> = h
             .query_all_by_label_contains("")
-            .filter_map(|node| node.label().map(|label| (label.to_string(), node.rect())))
+            .filter_map(|node| node.accesskit_node().label().map(|label| (label.to_string(), node.rect())))
             .filter(|(_, rect)| own.expand(2.0).intersects(*rect))
             .collect();
         rows.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()).then(a.0.cmp(&b.0)));
@@ -2125,6 +2125,7 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     println!("§6.55 the scroll's first step: first {first:?} -> {moved:?}");
     assert!(moved.top() < first.top() - 60.0, "the wheel scrolls the dialog's body: {first:?} -> {moved:?}");
     assert_eq!(rect_of(&h, "Cancel"), Some(footer), "and the footer holds its place while the body scrolls: {footer:?}");
+    let before = dump(&h);
     // On to the end: the wheel keeps asking until the scroll stops answering, then the lowest row the scroll moved
     // is the page's own end — it stands just above the footer, with no un-shown stretch before it.
     let mut last_seen = moved;
@@ -2143,15 +2144,16 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
         }
     }
     println!("§6.55 the scroll stopped: first {first:?} -> {last_seen:?} footer {:?}", rect_of(&h, "Cancel"));
-    let before = dump(&h);
-    step(&mut h, -400.0);
     let after = dump(&h);
     let moved_rows: Vec<(String, egui::Rect)> = after
         .into_iter()
-        .filter(|(label, rect)| before.iter().any(|(seen, seen_rect)| seen == label && seen_rect != *rect))
+        .filter(|(label, rect)| before.iter().any(|(seen, seen_rect)| seen == label && *seen_rect != *rect))
         .collect();
     let footer_top = rect_of(&h, "Cancel").expect("the dialog is still up").top();
-    let end = moved_rows.iter().filter(|(_, rect)| rect.bottom() <= footer_top + 2.0).max_by_key(|(_, rect)| rect.bottom());
+    let end = moved_rows
+        .iter()
+        .filter(|(_, rect)| rect.bottom() <= footer_top + 2.0)
+        .max_by(|a, b| a.1.bottom().total_cmp(&b.1.bottom()));
     let end = end.unwrap_or_else(|| panic!("the page's rows moved with the wheel: {moved_rows:?}"));
     assert!(
         end.1.bottom() > footer_top - 90.0,
