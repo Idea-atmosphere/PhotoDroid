@@ -1969,3 +1969,44 @@ the same one egui maps the finger through, so the drag reaches the window in its
 
 The layout test holds the whole of it: 647 wide and tall enough for its pages, dragged aside by its title band, zoomed
 out to 90% and dragged again while zoomed, zoomed back to 100%, and answered by the row's OK.
+
+## 6.56 The wheel goes where the finger is: the scroll-to-end bug's root
+
+> The scroll that never reached its end was the last live defect in Layer Style, and it had to be fixed everywhere the
+> shape occurs, not in one window.
+
+The page's body scroll was never broken — craft's dialog body registers one ungated wheel taker spanning the window, as
+its own trial scrolls. What broke the phone was **who else took the wheel**: a dialog's opening focuses its first field
+(craft's focus service records that arrival as `FocusOrigin::Open`), and the wheel service's split gives **a focused
+field the whole wheel, wherever the pointer stands** — by design, for a field the user is typing into. On a phone that
+meant every swipe a dialog's page should have had went to a field the user never touched, and the page never scrolled
+at all. The probe that found it is worth keeping: the `ui-contract` fork's wheel service records the facts of the last
+pass that carried a wheel (`runtime::wheel::probe`) — what egui received, where the pointer stood, whether a modal held
+the wheel, every registered taker with its rect and its value/field/gated/scrolls flags, and the shares the split made —
+and the layout test carries that readout in its panic, because the job log keeps only the panic.
+
+The fix is one rule in the wheel service: **a focus that came with the scope's opening is not the user's hand**
+(`focus_came_with_open`), so while it lasts the wheel goes by position — the page under the finger scrolls. A press on
+the field, the keyboard, or a request moves the origin and the focused field keeps its whole wheel again, as the split's
+design has it. This is the "a swipe over a value control must scroll, not edit" rule (§6.52) carried to its real root:
+the value controls were already gated to focus and arming; it was the *opening's* focus that ate the swipes.
+
+Two smaller defects fell out of the same run's readouts:
+
+- **The row went away while a window hung past the left edge.** The row over a dialog cleared itself as "the window
+  fits" after checking only the foot and the right edge, so a window dragged to the left of the screen (as the zoom-out
+  test drags it) lost its row — and with it the `+` that would bring the window back to its own size. The zoom stuck at
+  90% with nothing to restore it. The fit is now checked on every edge: while any edge of the window stands past the
+  screen, the row stays, and the OK and Cancel are the easy reach for it (§6.55).
+- **The Color Picker stood half past the screen on every measured phone.** Its width is the theme's plot square plus
+  the dialog's own right half, and the phone's themes gave the square 168/152 pt — a 511–533 pt dialog on 320–891 pt
+  screens, centred, so it hung off both edges at once. The square is now **104/88 pt**: the picker stands wholly on the
+  480 and 891 pt screens and the rest is the drag away, with the phone's own OK and Cancel at the foot (§6.53).
+
+The scroll probe itself runs on a **short screen** (411 × 640), where the window the share gives is shorter than Layer
+Style's pages and the body really has to scroll — the shape the user reported, reproduced on demand. It aims the wheel
+at a point of the scroll's rect that no other taker covers (read from the probe's taker facts), because the split
+delivers by position and the innermost taker wins: the first attempt aimed at the title band, which no scroll contains,
+and the second at the window's middle, where a field won. Then it scrolls until the page stops answering and asserts
+the lowest row the scroll moved stands just above the footer — the page's own end, with no un-shown stretch before the
+foot — everywhere the shape occurs, because the probe tests the dialog body's scroll, not Layer Style alone.
