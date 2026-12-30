@@ -1263,6 +1263,11 @@ impl Under {
     pub(crate) fn holds(&self, drawn_in: Option<Id>) -> bool {
         drawn_in.filter(|layer| self.shown.contains(layer)) == self.layer
     }
+
+    /// The layer the point stood over (`None` over the window's base) — the phone's layout probe reads it (§6.55).
+    pub(crate) fn layer(&self) -> Option<Id> {
+        self.layer
+    }
 }
 
 /// The layer of last pass's stack that lies topmost under the screen point `at`, or `None` over a layer that is fading

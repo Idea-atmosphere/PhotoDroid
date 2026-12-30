@@ -389,8 +389,7 @@ fn scroll_owner_inside(takers: &[WheelTaker<Id>], owner: Id, at: Pos2, dy: f32) 
 /// The begin hook (H7): rotates the registrations, ends the wheel gesture a press or the gap closed, and splits this
 /// pass's wheel input.
 pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
-    let viewport = pass::current_viewport(ctx);
-    // Takes the pass's snapshot of the canvas a modal keeps open, which the input hook and the layer test read.
+    let viewport = pass::current_viewport(ctx);    // Takes the pass's snapshot of the canvas a modal keeps open, which the input hook and the layer test read.
     let hole = sampler::hole_of_pass(ctx);
     let pass_pointer = pointer::pass_pointer(ctx);
     let frame = pass_pointer.frame.clone();
@@ -433,6 +432,11 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
         || zoom_fine
         || frame.as_ref().is_some_and(|frame| frame.multi_touch.is_some() || frame.zoom != 1.0 || frame.rotation != 0.0);
     let under = hover.filter(|_| wheel_like).and_then(|at| crate::runtime::overlay::layer_under(ctx, at));
+    // The phone's layout probe (§6.55): the pass's wheel facts, filled at the end of the split and written once the
+    // pass state is done with. A pass that carries no wheel writes nothing, so the probe reads the last wheel pass.
+    let probe_carried = wheel_in.map(|(scroll, _, phase, _, _)| (scroll, phase));
+    let mut probed = WheelProbe::default();
+    let mut probed_eligible = 0usize;
     let wake = PerViewport::<State>::with(ctx, viewport, |state| {
         state.last = std::mem::take(&mut state.this);
         state.last_layers = std::mem::take(&mut state.this_layers);
@@ -543,6 +547,7 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
                         })
                     })
                     .collect();
+                probed_eligible = eligible.len();
                 let (previous_owner, held, modal, claimed) = (state.gesture.owner, state.held, state.modal, state.claim);
                 let shares = split(&eligible, at, share, focus, state.armed, &mut state.gesture, now);
                 // A momentum run resumes its swipe only on the swipe's owner; any split drops the ended swipe.
@@ -615,11 +620,59 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
         }
         // A value control that owns the running gesture hears its end without a timer of its own: a pass at the gap.
         // An owed ease pays in the passes that follow.
+        probed = WheelProbe {
+            carried: probe_carried,
+            at: hover,
+            blocked,
+            modal: modal_family.is_some(),
+            under: under.as_ref().and_then(|under| under.layer()),
+            takers: state.last.len(),
+            taker_rects: state.last.iter().take(12).map(|taker| (taker.owner, taker.rect)).collect(),
+            eligible: probed_eligible,
+            shares: state.shares.iter().take(12).map(|(owner, share)| (*owner, share.scroll, share.phase)).collect(),
+            gesture: state.gesture.owner,
+        };
         state.wake(now)
     });
+    if probe_carried.is_some() {
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("craft-ui-contract-wheel-probe"), probed));
+    }
     if let Some(seconds) = wake {
         repaint::request_after(ctx, viewport, seconds.max(0.0));
     }
+}
+
+/// The phone's layout probe (§6.55): the facts of the last pass that carried wheel input — what it carried, where the
+/// pointer stood, how many takers were registered and where, how many the pass's gates let through, and what the split
+/// gave. Nothing but `begin` writes it, and a pass without wheel input writes none, so a probe reads the last pass
+/// that carried a wheel.
+#[derive(Clone, Debug, Default)]
+pub struct WheelProbe {
+    /// The pass's wheel: its summed scroll and the last event's phase.
+    pub carried: Option<(Vec2, WheelPhase)>,
+    /// Where the pointer stood in the pass.
+    pub at: Option<Pos2>,
+    /// Whether a modal layer held the wheel at that position.
+    pub blocked: bool,
+    /// Whether a modal family stood over the pass.
+    pub modal: bool,
+    /// The layer the pointer stood over, as the overlay stack reported it.
+    pub under: Option<Id>,
+    /// How many takers stood registered from the pass before.
+    pub takers: usize,
+    /// Where the registered takers stood (`owner`, `rect`), up to twelve.
+    pub taker_rects: Vec<(Id, egui::Rect)>,
+    /// How many of them the pass's gates let through to the split.
+    pub eligible: usize,
+    /// The shares the split made (`owner`, `scroll`, `phase`), up to twelve.
+    pub shares: Vec<(Id, Vec2, WheelPhase)>,
+    /// The owner the running gesture belongs to.
+    pub gesture: Option<Id>,
+}
+
+/// The last pass's [`WheelProbe`], `None` while no pass has carried wheel input.
+pub fn probe(ctx: &Context) -> Option<WheelProbe> {
+    ctx.data(|d| d.get_temp(egui::Id::unique("craft-ui-contract-wheel-probe")))
 }
 
 /// Whether this pass's wheel reaches one of `takers`: a share of it goes to one, or one's ease owes motion it pays in

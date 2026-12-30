@@ -2079,6 +2079,24 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(vec2(411.0, 640.0)).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
+            // What egui itself carried this pass: the wheel events the harness fed it, and the smooth scroll they
+            // were folded into. Written when a pass carries a wheel, so the test reads the pass that did.
+            let wheels = ui.ctx().input(|i| {
+                (
+                    i.raw
+                        .events
+                        .iter()
+                        .filter_map(|event| match event {
+                            egui::Event::MouseWheel { delta, phase, .. } => Some((*delta, *phase)),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>(),
+                    i.smooth_scroll_delta,
+                )
+            });
+            if !wheels.0.is_empty() {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("phone-probe-egui-wheel"), wheels));
+            }
             phone::chrome(app, ui);
             phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
@@ -2138,7 +2156,14 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     step(&mut h, -400.0);
     let moved = rect_of(&h, "Blend Mode").expect("the page's first field survives the scroll");
     println!("§6.55 the scroll's first step: first {first:?} -> {moved:?}");
-    assert!(moved.top() < first.top() - 60.0, "the wheel scrolls the dialog's body: {first:?} -> {moved:?}");
+    let seen = h.ctx.data(|d| d.get_temp::<(Vec<(egui::Vec2, egui::TouchPhase)>, egui::Vec2)>(egui::Id::unique("phone-probe-egui-wheel")));
+    let split = craft::ui::runtime::wheel::probe(&h.ctx).map(|probe| {
+        (probe.carried, probe.at, probe.blocked, probe.modal, probe.under, probe.takers, probe.eligible, probe.shares, probe.gesture)
+    });
+    assert!(
+        moved.top() < first.top() - 60.0,
+        "the wheel scrolls the dialog's body: {first:?} -> {moved:?} — the point {at:?} in {own:?}, egui carried {seen:?}, the split ran {split:?}"
+    );
     assert_eq!(rect_of(&h, "Cancel"), Some(footer), "and the footer holds its place while the body scrolls: {footer:?}");
     let before = dump(&h);
     // On to the end: the wheel keeps asking until the scroll stops answering, then the lowest row the scroll moved
