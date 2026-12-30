@@ -627,7 +627,7 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
             modal: modal_family.is_some(),
             under: under.as_ref().and_then(|under| under.layer()),
             takers: state.last.len(),
-            taker_rects: state.last.iter().take(12).map(|taker| (taker.owner, taker.rect)).collect(),
+            taker_rects: state.last.iter().take(40).map(|taker| (taker.owner, taker.rect)).collect(),
             eligible: probed_eligible,
             shares: state.shares.iter().take(12).map(|(owner, share)| (*owner, share.scroll, share.phase)).collect(),
             gesture: state.gesture.owner,

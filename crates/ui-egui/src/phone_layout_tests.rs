@@ -2128,13 +2128,12 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     let first = rect_of(&h, "Blend Mode").expect("the page's first field is in the accesskit");
     let footer = rect_of(&h, "Cancel").expect("the dialog's Cancel is in the accesskit");
     println!("§6.55 the scroll opens: own {own:?} title {title:?} first {first:?} footer {footer:?}");
-    // The split delivers the wheel by position: a taker takes the pass only when its rect contains the pointer's
-    // point (craft's `split_at`), so the wheel must land **inside the body's scroll** — the title band is not in it,
-    // and a wheel at the title moved nothing (§6.55). The window's middle is the body's. A trackpad's wheel cannot
-    // step a value control (craft's split leaves value takers shut to a fingers source unless one is focused), so a
-    // row under the point is safe: the swipe edits nothing, it only scrolls (§6.52).
-    let at = own.center();
-    let step = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, dy: f32| {
+    // The split delivers by position and the innermost taker wins, so the wheel must land inside the body's scroll
+    // **and inside no field of the page**: the run's probe showed a field taking the pass at the window's middle, the
+    // page left still — a field's rect contains the point and is smaller than the scroll's. The first step is
+    // calibration: it makes the service's takers readable, and the wheel is aimed from them at a point where only the
+    // scroll stands. A swipe over a value control must scroll, not edit (§6.52).
+    let step = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2, dy: f32| {
         // The gesture a swipe's bridge makes: the wheel's Start opens it, the Move is the travel (§6.52).
         h.input_mut().events.push(egui::Event::PointerMoved(at));
         h.input_mut().events.push(egui::Event::MouseWheel {
@@ -2153,7 +2152,33 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
         });
         frames(h, 3);
     };
-    step(&mut h, -400.0);
+    step(&mut h, own.center(), -400.0);
+    let facts = craft::ui::runtime::wheel::probe(&h.ctx).expect("the calibration step's wheel pass ran");
+    let scroll = facts
+        .taker_rects
+        .iter()
+        .filter(|(_, rect)| own.contains_rect(*rect))
+        .max_by(|a, b| a.1.area().total_cmp(&b.1.area()))
+        .map(|(_, rect)| *rect)
+        .expect("the page's scroll registered its region");
+    let mut free: Vec<(bool, egui::Pos2)> = Vec::new();
+    for fy in 1..10 {
+        for fx in 1..10 {
+            let point = egui::pos2(scroll.left() + scroll.width() * fx as f32 / 10.0, scroll.top() + scroll.height() * fy as f32 / 10.0);
+            if !scroll.contains(point) || facts.taker_rects.iter().any(|(_, rect)| *rect != scroll && rect.contains(point)) {
+                continue;
+            }
+            free.push((h.ctx.content_rect().shrink(2.0).contains(point), point));
+        }
+    }
+    let at = free
+        .iter()
+        .find(|(on, _)| *on)
+        .or_else(|| free.first())
+        .map(|(_, point)| *point)
+        .unwrap_or_else(|| panic!("the page's scroll {scroll:?} is covered by its takers: {:?}", facts.taker_rects));
+    println!("§6.55 the wheel aims at {at:?} in the scroll {scroll:?} of {} takers", facts.takers);
+    step(&mut h, at, -400.0);
     let moved = rect_of(&h, "Blend Mode").expect("the page's first field survives the scroll");
     println!("§6.55 the scroll's first step: first {first:?} -> {moved:?}");
     let seen = h.ctx.data(|d| d.get_temp::<(Vec<(egui::Vec2, egui::TouchPhase)>, egui::Vec2)>(egui::Id::unique("phone-probe-egui-wheel")));
@@ -2171,7 +2196,7 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     let mut last_seen = moved;
     let mut stopped = 0;
     for _ in 0..40 {
-        step(&mut h, -400.0);
+        step(&mut h, at, -400.0);
         let now = rect_of(&h, "Blend Mode");
         if now == Some(last_seen) {
             stopped += 1;
