@@ -2017,10 +2017,11 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         let end_left = at - egui::vec2(gap * factor, 0.0);
         let end_right = at + egui::vec2(gap * factor, 0.0);
         let feed = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, events: Vec<egui::Event>| {
+            let ctx = h.ctx.clone();
             let mut input = h.input_mut().take();
             input.events = events;
-            eframe::App::raw_input_hook(h.state_mut(), &h.ctx, &mut input);
-            h.ctx().run_ui(input, |ui| {
+            eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut input);
+            ctx.run_ui(input, |ui| {
                 let mut body = h.state_mut().framework.test_body.take().expect("the harness body");
                 body(ui, h.state_mut());
                 h.state_mut().framework.test_body = Some(body);
