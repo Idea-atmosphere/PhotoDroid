@@ -1889,3 +1889,33 @@ its foot on the glass. Taller is not better in this design: `DragBounds::TitleVi
 below the screen's top, so the foot of a window taller than the screen can never be brought up — the window would hide
 its own OK and Cancel. What can be taller is the **content**: the dialog's cap makes it scroll beyond the cap, and 6.52.1
 is what lets the swipe reach that scroll.
+
+## 6.53 A longer window, and the phone answers it
+
+The user, twice:
+> «می‌گم پنجره‌ای که باز شده رو مثل layer style رو کشیده‌تر کن و تا آخر هم اسکرول نمی‌شه، کشیده برای اینکه درست نمایش داده
+> نمی‌شه و اسکرول برای اینکه برای ادیت به گزینه‌های زیرین هم نیاز هست.»
+
+### 6.53.1 Why the page does not scroll, from the source
+
+The Layer Style body (`craft-libs crates/imaging/src/ui/layer_style/dialog.rs:249`) is a `Row` of three: the effect
+list (`Stack`), a `Divider::vertical()`, and the page (`Stack`). None of the three scrolls, and the dialog frame's body
+scroll (`chrome_props()` + `Overlay::body_scroll`) cannot make up for it: the Row's content is as tall as the *shorter*
+of the two columns, because the effect list fills the row's height and scrolls itself. So the page's overflow is clipped
+by a body that believes there is nothing to scroll. The page is craft's and is not ours to wrap — the only lever the
+contract has left is the **height** of the window, and that is what the user asked for anyway.
+
+### 6.53.2 The window is longer, and the phone answers it
+
+`WindowShare` is now 1.35 × **1.15** of the screen — 549 × 961 pt on the 407 × 836 device — so the page's whole
+column of fields is laid out inside the window instead of being clipped at 794.
+
+A window taller than the screen cannot bring its foot up: `DragBounds::TitleVisible` keeps its top edge at the screen's
+top, so its own OK and Cancel stand below the glass, and no drag reaches them. So the phone draws the answer: a row of
+**OK** and **Cancel** at the foot of the screen, over the dialog, whenever the dialog on top stands past the screen's
+foot (`phone_extra::oversized_dialog_buttons`). It is opaque, a finger high, recorded as a control (a press on it is
+never a swipe's wheel), and it answers the dialog's own OK and Cancel through `dialogs::confirm` / `dialogs::cancel`.
+The Color Picker keeps its own row; a picker over a picker is no good.
+
+The layout test drags the title band aside, then, since the window's foot is below the glass, takes the phone's OK and
+checks the dialog closes.

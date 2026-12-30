@@ -288,6 +288,89 @@ pub fn color_button_rects(ctx: &egui::Context) -> Option<[egui::Rect; 2]> {
     ctx.data(|d| d.get_temp::<[egui::Rect; 2]>(confirm_rects_id()))
 }
 
+fn bar_rects_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-dialog-buttons")
+}
+
+/// Where the phone's own dialog bar was last drawn, `[cancel, ok]`, for the tests.
+pub fn dialog_button_rects(ctx: &egui::Context) -> Option<[egui::Rect; 2]> {
+    ctx.data(|d| d.get_temp::<[egui::Rect; 2]>(bar_rects_id()))
+}
+
+/// OK and Cancel for a dialog whose window is taller than the screen, in a row of their own at the screen's foot.
+///
+/// A window taller than the screen can never bring its foot up: `DragBounds::TitleVisible` keeps its top at the screen's
+/// top, so its own OK and Cancel stand below the glass with no gesture that reaches them (§6.53). The user's rule is the
+/// opposite of shrinking the window — "make it longer, I need the options below for editing" — so the window is as long as
+/// its content, and the phone answers it here: the row is opaque, a finger high, and stands over the dialog's foot.
+pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    let clear = |ctx: &egui::Context| {
+        ctx.data_mut(|d| d.remove::<[egui::Rect; 2]>(bar_rects_id()));
+        ctx.data_mut(|d| d.remove::<[egui::Rect; 2]>(bar_controls_id()));
+    };
+    // The Color Picker has a row of its own (`color_buttons`), and a picker over a picker is no good.
+    if crate::color_picker_ui::top(app).is_some() {
+        clear(ctx);
+        return;
+    }
+    let (Some(id), Some(rect)) = (app.framework.dialogs.top_dialog(), crate::phone_windows::dialog_rect(ctx)) else {
+        clear(ctx);
+        return;
+    };
+    let screen = ctx.content_rect();
+    if rect.bottom() <= screen.bottom() + 1.0 || !screen.is_positive() {
+        clear(ctx);
+        return;
+    }
+    let size = egui::vec2((screen.width() - 24.0).max(160.0), 52.0);
+    let at = egui::pos2(screen.center().x - size.x / 2.0, screen.bottom() - 12.0 - size.y);
+    let (mut ok, mut cancel) = (false, false);
+    egui::Area::new(egui::Id::unique("photocraft-phone-dialog-buttons-area"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(at)
+        .constrain(false)
+        .show(ctx, |ui| {
+            let (row, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let visuals = ui.visuals().clone();
+            let painter = ui.painter().clone();
+            painter.rect_filled(row.expand(6.0), 8.0, visuals.window_fill);
+            painter.rect_stroke(row.expand(6.0), 8.0, visuals.window_stroke, egui::StrokeKind::Inside);
+            let width = ((row.width() - 8.0) / 2.0).max(60.0);
+            let ok_rect = egui::Rect::from_min_size(egui::pos2(row.right() - width, row.top()), egui::vec2(width, row.height()));
+            let cancel_rect = egui::Rect::from_min_size(egui::pos2(row.left(), row.top()), egui::vec2(width, row.height()));
+            let mut button = |rect: egui::Rect, text: &str, strong: bool| {
+                let response = ui.interact(rect, ui.id().with(text), egui::Sense::click());
+                let fill = if strong { visuals.selection.bg_fill } else { visuals.widgets.inactive.bg_fill };
+                let ink = if strong { egui::Color32::WHITE } else { visuals.text_color() };
+                ui.painter().rect_filled(rect, 8.0, fill);
+                ui.painter().rect_stroke(rect, 8.0, visuals.widgets.inactive.fg_stroke, egui::StrokeKind::Inside);
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(17.0), ink);
+                response.clicked()
+            };
+            cancel = button(cancel_rect, t("Cancel"), false);
+            ok = button(ok_rect, t("OK"), true);
+            ui.ctx().data_mut(|d| d.insert_temp(bar_rects_id(), [cancel_rect, ok_rect]));
+            // The row is the phone's, not a scroll's: a finger that presses here must not become a swipe's wheel.
+            ui.ctx().data_mut(|d| d.insert_temp(bar_controls_id(), [cancel_rect, ok_rect]));
+        });
+    if ok {
+        crate::diag_line(|| "ui: the phone's OK for a dialog taller than the screen".to_string());
+        let _ = crate::dialogs::confirm(app, ctx, id);
+    } else if cancel {
+        crate::diag_line(|| "ui: the phone's Cancel for a dialog taller than the screen".to_string());
+        let _ = crate::dialogs::cancel(app, ctx, id);
+    }
+}
+
+fn bar_controls_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-dialog-buttons-controls")
+}
+
+/// The value controls the phone draws itself (its bar of dialog buttons): a press on one is not a scroll's.
+pub(crate) fn bar_controls(ctx: &egui::Context) -> Vec<egui::Rect> {
+    ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(bar_controls_id())).unwrap_or_default()
+}
+
 /// OK and Cancel for the Color Picker, in a row of their own at the screen's foot.
 ///
 /// The picker's own two stand in a column at its right-hand side, which a phone's screen has no room for, so on the

@@ -211,11 +211,12 @@ pub(crate) fn font_field_rect(ctx: &egui::Context) -> Option<Rect> {
 
 /// The value controls of the last pass, in every part of the screen that records them.
 fn controls(ctx: &egui::Context) -> Vec<Rect> {
-    ["chrome", "dialogs"]
+    let parts = ["chrome", "dialogs"]
         .into_iter()
         .filter_map(|part| ctx.data(|d| d.get_temp::<Vec<Rect>>(controls_id(part))))
-        .flatten()
-        .collect()
+        .flatten();
+    // The row of buttons the phone draws over a tall dialog is its own, not a scroll's.
+    parts.chain(crate::phone_extra::bar_controls(ctx)).collect()
 }
 
 /// Whether `at` is on a value control of the last pass.

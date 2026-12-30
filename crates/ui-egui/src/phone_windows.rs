@@ -33,6 +33,9 @@ pub(crate) fn run(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
     let screen = ctx.content_rect();
     keep_on_screen(&ctx, screen);
     crate::phone_extra::color_buttons(app, &ctx);
+    // A dialog whose window is taller than the screen keeps its own OK and Cancel below the glass; the phone answers them
+    // in a row at the screen's foot (§6.53).
+    crate::phone_extra::oversized_dialog_buttons(app, &ctx);
 }
 
 /// The rect of the dialog on top, as the framework's overlay stack reports it (`None` when no dialog is up).
