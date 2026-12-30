@@ -2026,7 +2026,8 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             // One pass per frame: the harness's ordinary `frames` turns `test_body` into a nested pass of the same
             // egui frame, so remove the body for this pass and run the whole app's UI once instead (§6.57).
             let body = h.state_mut().framework.test_body.take();
-            ctx.run_ui(input, |ui| eframe::App::ui(h.state_mut(), ui, &mut eframe::Frame::_new_kittest()));
+            let mut out = ctx.run_ui(input, |ui| eframe::App::ui(h.state_mut(), ui, &mut eframe::Frame::_new_kittest()));
+            out.textures_delta.clear();
             h.state_mut().framework.test_body = body;
         };
         feed(h, vec![touch(egui::TouchPhase::Start, 1, start_left), touch(egui::TouchPhase::Start, 2, start_right)]);
