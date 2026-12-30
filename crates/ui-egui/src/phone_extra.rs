@@ -315,7 +315,7 @@ pub(crate) fn dialog_zoom(ctx: &egui::Context) -> f32 {
 pub(crate) const ZOOM_MIN: f32 = 0.5;
 pub(crate) const ZOOM_MAX: f32 = 2.0;
 
-fn set_dialog_zoom(ctx: &egui::Context, zoom: f32) {
+pub(crate) fn set_dialog_zoom(ctx: &egui::Context, zoom: f32) {
     ctx.data_mut(|d| d.insert_temp(zoom_id(), zoom.clamp(ZOOM_MIN, ZOOM_MAX)));
 }
 
@@ -326,9 +326,11 @@ pub(crate) fn dialog_zoom_anchor(ctx: &egui::Context) -> Option<egui::Pos2> {
 }
 
 pub(crate) fn set_dialog_zoom_anchor(ctx: &egui::Context, at: Option<egui::Pos2>) {
-    ctx.data_mut(|d| match at {
-        Some(at) => d.insert_temp(zoom_anchor_id(), at),
-        None => d.remove::<egui::Pos2>(zoom_anchor_id()),
+    ctx.data_mut(|d| {
+        match at {
+            Some(at) => { d.insert_temp(zoom_anchor_id(), at); }
+            None => { d.remove::<egui::Pos2>(zoom_anchor_id()); }
+        }
     });
 }
 
@@ -382,9 +384,11 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
     let known: Option<DialogId> = ctx.data(|d| d.get_temp(zoom_owner_id()));
     if known != owner {
         crate::phone_extra::reset_dialog_zoom(ctx);
-        ctx.data_mut(|d| match owner {
-            Some(id) => d.insert_temp(zoom_owner_id(), id),
-            None => d.remove::<DialogId>(zoom_owner_id()),
+        ctx.data_mut(|d| {
+            match owner {
+                Some(id) => { d.insert_temp(zoom_owner_id(), id); }
+                None => { d.remove::<DialogId>(zoom_owner_id()); }
+            }
         });
     }
     let clear = |ctx: &egui::Context| {
