@@ -2006,6 +2006,9 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // Two fingers pinch the window, exactly as they zoom the picture: the fingers come together to make it smaller,
     // spread to make it bigger, and the point between them stays between them — so a window dragged past the left edge
     // does not stay cut at −117 at every scale (§6.57), and nothing in the floating row is clipped.
+    // The harness steps one pass per queued event; each of the two fingers' touches must reach egui in the same pass,
+    // as a real touch screen's frame delivers them, so feed them through `raw_input` (the app's own input stage), then
+    // let the harness run the pass. The same route a phone's frame takes on the device (§6.57).
     let pinch = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2, factor: f32| {
         let touch = |phase, id, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos, force: None };
         let gap = 40.0;
@@ -2013,24 +2016,25 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         let start_right = at + egui::vec2(gap, 0.0);
         let end_left = at - egui::vec2(gap * factor, 0.0);
         let end_right = at + egui::vec2(gap * factor, 0.0);
-        h.input_mut().events.extend([
-            touch(egui::TouchPhase::Start, 1, start_left),
-            touch(egui::TouchPhase::Start, 2, start_right),
-        ]);
-        h.step();
+        let feed = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, events: Vec<egui::Event>| {
+            let mut input = h.input_mut().take();
+            input.events = events;
+            eframe::App::raw_input_hook(h.state_mut(), &h.ctx, &mut input);
+            h.ctx().run_ui(input, |ui| {
+                let mut body = h.state_mut().framework.test_body.take().expect("the harness body");
+                body(ui, h.state_mut());
+                h.state_mut().framework.test_body = Some(body);
+            });
+        };
+        feed(h, vec![touch(egui::TouchPhase::Start, 1, start_left), touch(egui::TouchPhase::Start, 2, start_right)]);
         for step in 1..=8 {
             let t = step as f32 / 8.0;
-            h.input_mut().events.extend([
+            feed(h, vec![
                 touch(egui::TouchPhase::Move, 1, start_left.lerp(end_left, t)),
                 touch(egui::TouchPhase::Move, 2, start_right.lerp(end_right, t)),
             ]);
-            h.step();
         }
-        h.input_mut().events.extend([
-            touch(egui::TouchPhase::End, 1, end_left),
-            touch(egui::TouchPhase::End, 2, end_right),
-        ]);
-        h.step();
+        feed(h, vec![touch(egui::TouchPhase::End, 1, end_left), touch(egui::TouchPhase::End, 2, end_right)]);
         frames(h, 8);
     };
     let center = egui::pos2(screen.center().x, screen.center().y - 60.0);
