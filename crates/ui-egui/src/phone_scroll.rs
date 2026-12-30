@@ -247,8 +247,45 @@ fn clear_of_controls(ctx: &egui::Context, region: Region, at: Pos2) -> Pos2 {
     at
 }
 
+fn pinch_gesture_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-scroll-pinch")
+}
+
+/// Keeps a two-finger gesture out of the one-finger scroll bridge. egui must see both contacts to calculate its
+/// `multi_touch` delta; once the bridge turns the followed finger's move into a wheel, that delta is lost. The latch
+/// also covers the usual device sequence where the second finger lands in a later pass than the first.
+fn pinch_gate(ctx: &egui::Context, events: &[Event]) -> bool {
+    let starts = events
+        .iter()
+        .filter(|event| matches!(event, Event::Touch { phase: TouchPhase::Start, .. }))
+        .count();
+    let (touches, multi) = ctx.input(|input| (input.any_touches(), input.multi_touch().is_some()));
+    let latched = ctx.data(|d| d.get_temp::<bool>(pinch_gesture_id())).unwrap_or(false);
+    if !latched && !multi && starts < 2 && !(starts > 0 && touches) {
+        return false;
+    }
+    let active = touches
+        || events.iter().any(|event| {
+            matches!(event, Event::Touch { phase: TouchPhase::Start | TouchPhase::Move, .. })
+        });
+    ctx.data_mut(|d| {
+        // A single-finger scroll must not continue underneath the pinch.
+        d.insert_temp(drag_id(), Drag::default());
+        if active {
+            d.insert_temp(pinch_gesture_id(), true);
+        } else {
+            d.remove::<bool>(pinch_gesture_id());
+        }
+    });
+    true
+}
+
 /// This pass's events, with a finger's drag over the regions of the last pass become the wheel a scroll region takes.
 pub(crate) fn fold_recorded(ctx: &egui::Context, events: Vec<Event>) -> Vec<Event> {
+    // This gate also runs on an empty pass, so its latch is released after the last finger has lifted.
+    if pinch_gate(ctx, &events) {
+        return events;
+    }
     let regions = regions(ctx);
     if events.is_empty() || regions.is_empty() {
         return events;

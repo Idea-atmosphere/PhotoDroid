@@ -2012,7 +2012,10 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // The harness steps one pass per queued event; each of the two fingers' touches must reach egui in the same pass,
     // as a real touch screen's frame delivers them, so feed them through `raw_input` (the app's own input stage), then
     // let the harness run the pass. The same route a phone's frame takes on the device (§6.57).
-    let pinch = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2, factor: f32| {
+    let pinch_trace = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let trace_for_pinch = pinch_trace.clone();
+    let pinch = move |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2, factor: f32| {
+        trace_for_pinch.borrow_mut().clear();
         let touch = |phase, id, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos, force: None };
         let gap = 40.0;
         let start_left = at - egui::vec2(gap, 0.0);
@@ -2032,6 +2035,21 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             // finger's pointer events too: winit emits them for the finger it is emulating a mouse with (§6.57).
             h.input_mut().events = events;
             h.step();
+            let multi = h.ctx.input(|input| {
+                input.multi_touch().map(|touch| {
+                    (
+                        touch.num_touches,
+                        (touch.zoom_delta * 100.0).round() as i32,
+                        touch.center_pos.x.round() as i32,
+                        touch.center_pos.y.round() as i32,
+                    )
+                })
+            });
+            trace_for_pinch.borrow_mut().push(format!(
+                "{multi:?} dialog={:.3} rect={:?}",
+                crate::phone_extra::dialog_zoom(&h.ctx),
+                crate::phone_windows::dialog_rect(&h.ctx)
+            ));
         };
         feed(h, vec![
             touch(egui::TouchPhase::Start, 1, start_left),
@@ -2059,7 +2077,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     let center = egui::pos2(screen.center().x, screen.center().y - 60.0);
     pinch(&mut h, center, 0.55);
     let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
-    assert!(smaller < 0.9, "two fingers together zoom the window out: {smaller}");
+    assert!(smaller < 0.9, "two fingers together zoom the window out: {smaller}; passes {:?}", pinch_trace.borrow());
     let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the pinch");
     assert!(shrunk.height() < moved.height() - 40.0, "and the window shrank: {moved:?} -> {shrunk:?}");
     assert!(
