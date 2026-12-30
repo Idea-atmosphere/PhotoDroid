@@ -402,7 +402,11 @@ pub(crate) fn begin(ctx: &Context, pointer_scoped_field_wheel: bool) {
     let pinched = ctx.input(|input| input.raw.events.iter().any(|event| matches!(event, egui::Event::Zoom(_))));
     let (zoom_lines, zoom_fine) = input::zoom_wheel_lines(ctx);
     let now = crate::runtime::frame::clock(ctx);
-    let focused = focus::focused_stop(ctx).map(|(owner, _)| owner);
+    // A stop the scope's opening focused (a dialog's first field) has not had the user's hand on it: the wheel goes by
+    // position, so the page a dialog opens with scrolls under a swipe — on a phone a dialog that focused its first
+    // field took every swipe the page should have had (§6.55). A focus the user made — a press on the field, the
+    // keyboard, a request — keeps the whole wheel, as the split has it.
+    let focused = if focus::focus_came_with_open(ctx) { None } else { focus::focused_stop(ctx).map(|(owner, _)| owner) };
     // A text field the app drew itself holds key focus: it reads its own wheel.
     let app_field = wheel_in.is_some() && focus::record(ctx, viewport).host_text;
     let hover = pass_pointer.hover.or(frame.as_ref().and_then(|frame| frame.pos));
