@@ -1934,7 +1934,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     let mut h = egui_kittest::Harness::builder().with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_app(
         |ui, app: &mut crate::PhotocraftApp| {
             phone::chrome(app, ui);
-            phone::run_dialogs(app, ui);
+            crate::phone_scroll::record_controls(ui, "dialogs", |ui| phone::run_dialogs(app, ui));
             crate::phone_windows::run(app, ui);
         },
         app,

@@ -176,7 +176,7 @@ pub(crate) fn record_controls<R>(ui: &mut egui::Ui, part: &'static str, body: im
     let ctx = ui.ctx().clone();
     let (out, recorded) = craft::ui::runtime::inspect::record(ui, egui::Id::unique(("photocraft-phone-controls", part)), body);
     if let Some(recorded) = recorded {
-        let rects: Vec<Rect> = recorded
+        let mut rects: Vec<Rect> = recorded
             .elements
             .iter()
             .filter(|element| is_value_control(element.component))
@@ -185,6 +185,16 @@ pub(crate) fn record_controls<R>(ui: &mut egui::Ui, part: &'static str, body: im
                 std::iter::once(element.rect).chain(hits)
             })
             .collect();
+        // A dialog's title is a move band, not a scroll region. Without this exclusion the bridge turns the first
+        // title drag into a wheel and the window never moves (§6.57). The part key is the framework's public `move_band`
+        // name; keeping the geometry here also makes it follow the dialog's layer transform.
+        rects.extend(
+            recorded
+                .elements
+                .iter()
+                .filter(|element| element.part.is_some_and(|part| part.key.name() == "move_band"))
+                .map(|element| element.rect),
+        );
         ctx.data_mut(|d| d.insert_temp(controls_id(part), rects));
         if part == "chrome" {
             // The options row's font field, which the phone answers with its own large sheet.
