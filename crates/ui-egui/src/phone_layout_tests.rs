@@ -15,6 +15,7 @@ use egui::vec2;
 
 use serde_json::json;
 
+use crate::app::framework::BuildApp as _;
 use crate::phone;
 
 /// A phone held upright, as the old layout's tests measured it.
@@ -1928,10 +1929,10 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // The root the app's own frame builds on a phone: the dialogs are laid out at the phone's widths under it.
     let ctx = app.ctx().clone();
     craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
-    // The phone's frame with the app's own UI: the pinch passes run it through the app's input stage, and every
-    // ordinary pass runs it too, so the host's dialog layers stay identical between them (§6.57).
-    let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
-        |ui, app: &mut Box<crate::PhotocraftApp>| {
+    // The app's real input hook and frame hooks around the phone's UI. In particular, a pinch must be delivered to
+    // egui as the platform delivers it; a UI-only harness skips that hook (§6.57).
+    let mut h = egui_kittest::Harness::builder().with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_app(
+        |ui, app: &mut crate::PhotocraftApp| {
             phone::chrome(app, ui);
             phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
@@ -2018,27 +2019,41 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         let start_right = at + egui::vec2(gap, 0.0);
         let end_left = at - egui::vec2(gap * factor, 0.0);
         let end_right = at + egui::vec2(gap * factor, 0.0);
-        let feed = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, events: Vec<egui::Event>| {
-            let ctx = h.ctx.clone();
-            let mut input = h.input_mut().take();
-            input.events = events;
-            eframe::App::raw_input_hook(h.state_mut(), &ctx, &mut input);
-            // One pass per frame: the harness's ordinary `frames` turns `test_body` into a nested pass of the same
-            // egui frame, so remove the body for this pass and run the whole app's UI once instead (§6.57).
-            let body = h.state_mut().framework.test_body.take();
-            let mut out = ctx.run_ui(input, |ui| eframe::App::ui(h.state_mut(), ui, &mut eframe::Frame::_new_kittest()));
-            out.textures_delta.clear();
-            h.state_mut().framework.test_body = body;
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
         };
-        feed(h, vec![touch(egui::TouchPhase::Start, 1, start_left), touch(egui::TouchPhase::Start, 2, start_right)]);
+        let feed = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, events: Vec<egui::Event>| {
+            let at = h.input().time.unwrap_or(0.0) + 1.0 / 60.0;
+            h.input_mut().time = Some(at);
+            // Both fingers in one pass, not `Harness::step`'s one-pass-per-queued-event route. egui needs the first
+            // finger's pointer events too: winit emits them for the finger it is emulating a mouse with (§6.57).
+            h.input_mut().events = events;
+            h.step();
+        };
+        feed(h, vec![
+            touch(egui::TouchPhase::Start, 1, start_left),
+            egui::Event::PointerMoved(start_left),
+            press(start_left, true),
+            touch(egui::TouchPhase::Start, 2, start_right),
+        ]);
         for step in 1..=8 {
             let t = step as f32 / 8.0;
+            let left = start_left.lerp(end_left, t);
             feed(h, vec![
-                touch(egui::TouchPhase::Move, 1, start_left.lerp(end_left, t)),
+                touch(egui::TouchPhase::Move, 1, left),
+                egui::Event::PointerMoved(left),
                 touch(egui::TouchPhase::Move, 2, start_right.lerp(end_right, t)),
             ]);
         }
-        feed(h, vec![touch(egui::TouchPhase::End, 1, end_left), touch(egui::TouchPhase::End, 2, end_right)]);
+        feed(h, vec![
+            touch(egui::TouchPhase::End, 1, end_left),
+            press(end_left, false),
+            egui::Event::PointerGone,
+            touch(egui::TouchPhase::End, 2, end_right),
+        ]);
         frames(h, 8);
     };
     let center = egui::pos2(screen.center().x, screen.center().y - 60.0);

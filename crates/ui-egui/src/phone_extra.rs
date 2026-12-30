@@ -538,26 +538,6 @@ pub(crate) fn bar_controls(ctx: &egui::Context) -> Vec<egui::Rect> {
     ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(bar_controls_id())).unwrap_or_default()
 }
 
-/// While a phone dialog is up, a two-finger pinch scales its window and not the picture behind it: the canvas'
-/// pinch-zoom service would otherwise take the same egui touch events by position (the framework's wheel split admits
-/// no canvas taker over a modal, so the canvas keeps zooming during the pinch — §6.57). Remove the touch events that
-/// make egui report a multi-touch when the gesture's fingers stand on the window; the window's own [`zoom_from_pinch`]
-/// reads them first in the same pass.
-pub(crate) fn take_dialog_pinch(ctx: &egui::Context, events: &mut Vec<egui::Event>) {
-    if ctx.data(|d| d.get_temp::<bool>(pinch_consumed_id())).unwrap_or(false) {
-        events.retain(|event| !matches!(event, egui::Event::Touch { .. } | egui::Event::PointerMoved(_)));
-    }
-    ctx.data_mut(|d| d.remove::<bool>(pinch_consumed_id()));
-}
-
-pub(crate) fn mark_pinch_consumed(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(pinch_consumed_id(), true));
-}
-
-fn pinch_consumed_id() -> egui::Id {
-    egui::Id::unique("photocraft-phone-dialog-pinch-consumed")
-}
-
 /// OK and Cancel for the Color Picker, in a row of their own at the screen's foot.
 ///
 /// The picker's own two stand in a column at its right-hand side, which a phone's screen has no room for, so on the

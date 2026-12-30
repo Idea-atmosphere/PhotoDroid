@@ -117,28 +117,56 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
                         crate::phone_extra::set_dialog_zoom(ctx, zoom_new);
                         crate::phone_extra::set_dialog_zoom_anchor(ctx, Some(anchor.to_pos2()));
                     }
-                    crate::phone_extra::mark_pinch_consumed(ctx);
                     ctx.request_repaint();
                 }
             }
             let zoom = crate::phone_extra::dialog_zoom(ctx);
-            let target = if (zoom - 1.0).abs() < 0.001 {
+            let zoomed = (zoom - 1.0).abs() >= 0.001;
+            let mut target = if !zoomed {
                 egui::emath::TSTransform::IDENTITY
             } else {
                 // The zoom keeps the anchor still — the pinch's own centre — or, when no pinch set one, the middle of
                 // the part of the window the screen shows. A window made smaller gathers toward what the user is
                 // looking at, never toward a corner it was dragged past: the device log's zoomed window stood at
                 // −117, 43 at every scale, cut on both edges however small it went (§6.57).
-                let visible = own.intersect(screen);
+                let visible = (current * own).intersect(screen);
                 let at = crate::phone_extra::dialog_zoom_anchor(ctx)
                     .unwrap_or_else(|| if visible.is_positive() { visible.center() } else { own.center() });
                 egui::emath::TSTransform::new(at.to_vec2() * (1.0 - zoom), zoom)
             };
+            let mut landed = target * own;
+            if zoomed {
+                // Once the scaled window fits, keep it wholly on the glass, just as picture zoom keeps the picture in
+                // view. Preserving the pinch centre alone could leave its left edge at −117 after every zoom-out.
+                // Change the anchor with the translation, or the next pass would compute the unclamped rect again.
+                if landed.width() <= bounds.width() {
+                    let dx = if landed.left() < bounds.left() {
+                        bounds.left() - landed.left()
+                    } else if landed.right() > bounds.right() {
+                        bounds.right() - landed.right()
+                    } else {
+                        0.0
+                    };
+                    target.translation.x += dx;
+                    landed = target * own;
+                }
+                if landed.height() <= bounds.height() {
+                    let dy = if landed.top() < bounds.top() {
+                        bounds.top() - landed.top()
+                    } else if landed.bottom() > bounds.bottom() {
+                        bounds.bottom() - landed.bottom()
+                    } else {
+                        0.0
+                    };
+                    target.translation.y += dy;
+                    landed = target * own;
+                }
+                crate::phone_extra::set_dialog_zoom_anchor(ctx, Some((target.translation / (1.0 - zoom)).to_pos2()));
+            }
             if (current.translation - target.translation).length_sq() > 0.25 || (current.scaling - target.scaling).abs() > 0.001 {
                 ctx.set_transform_layer(layer, target);
                 ctx.request_repaint();
             }
-            let landed = target * own;
             let off = wanted.map_or(0.0, |wanted| (own.min - wanted.min).length() + (own.max - wanted.max).length());
             if dialog.is_none_or(|seen: (egui::Rect, f32)| off < seen.1) {
                 dialog = Some((landed, off));
