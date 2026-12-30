@@ -186,14 +186,15 @@ pub(crate) fn record_controls<R>(ui: &mut egui::Ui, part: &'static str, body: im
             })
             .collect();
         // A dialog's title is a move band, not a scroll region. Without this exclusion the bridge turns the first
-        // title drag into a wheel and the window never moves (§6.57). The part key is the framework's public `move_band`
-        // name; keeping the geometry here also makes it follow the dialog's layer transform.
+        // title drag into a wheel and the window never moves (§6.57). The band is pointer-only, so it is in the hit
+        // areas rather than the access elements; `bounds` is its actual title strip, before the minimum touch size
+        // grows it. The record has already mapped this geometry through the dialog's layer transform.
         rects.extend(
             recorded
-                .elements
+                .hits
                 .iter()
-                .filter(|element| element.part.is_some_and(|part| part.key.name() == "move_band"))
-                .map(|element| element.rect),
+                .filter(|hit| hit.part.is_some_and(|part| part.key.name() == "move_band"))
+                .map(|hit| hit.bounds),
         );
         ctx.data_mut(|d| d.insert_temp(controls_id(part), rects));
         if part == "chrome" {

@@ -40,6 +40,12 @@ pub(crate) fn run(app: &mut PhotocraftApp, ui: &mut egui::Ui) {
 
 /// The rect of the dialog on top, as the framework's overlay stack reports it (`None` when no dialog is up).
 fn modal_rect(ctx: &egui::Context) -> Option<egui::Rect> {
+    modal_entry(ctx).map(|(rect, _)| rect)
+}
+
+/// The top modal's rect and the id of its actual egui area. The area id is derived by craft's overlay host as
+/// `sub(entry.id, "area")`; using it avoids mistaking a modal's cover or chrome for the window that owns the title band.
+fn modal_entry(ctx: &egui::Context) -> Option<(egui::Rect, egui::Id)> {
     use craft::ui::runtime::overlay::{self, Rank};
     let mut entry = overlay::entry(ctx, overlay::top(ctx)?)?;
     if !matches!(entry.rank, Rank::Modal { .. } | Rank::ModalChrome) || entry.exiting {
@@ -48,7 +54,8 @@ fn modal_rect(ctx: &egui::Context) -> Option<egui::Rect> {
     while let Some(parent) = entry.parent.and_then(|parent| overlay::entry(ctx, parent)) {
         entry = parent;
     }
-    Some(entry.rect)
+    let area = craft::ui::runtime::memory::sub(entry.id, "area");
+    Some((entry.rect, area))
 }
 
 /// Moves floating windows that fit the screen back inside it, and remembers the dialog's rect.
@@ -57,11 +64,12 @@ fn modal_rect(ctx: &egui::Context) -> Option<egui::Rect> {
 /// user put it, so a phone's window is a floating window that is dragged to the side it is wanted on (§6.49).
 pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
     let wanted = modal_rect(ctx);
+    let wanted_area = wanted.and_then(|_| modal_entry(ctx).map(|(_, area)| area));
     if !screen.is_positive() {
         return;
     }
     // The layer the dialog was found on last frame, while a dialog is still up (`None` once it closes, so the
-    // next window is recognised afresh).
+    // next window is recognised afresh). It is only a fallback: the overlay entry's own area id is authoritative.
     let known: Option<egui::LayerId> = wanted.and_then(|_| ctx.data(|d| d.get_temp::<egui::LayerId>(dialog_layer_id())));
     let mut sheet: Option<(egui::LayerId, egui::Rect)> = None;
     let margin = 8.0;
@@ -72,14 +80,26 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             .filter_map(|layer| Some((layer, memory.area_rect(layer.id)?)))
             .collect()
     });
+    // Select one layer before applying any transform. A modal can have a cover and a chrome layer with the same or a
+    // nearby rect; letting each of them claim `is_dialog` would zoom one and report another as the dialog's rect.
+    let identified = wanted_area.and_then(|area| shown.iter().find(|(layer, _)| layer.id == area).map(|(layer, _)| *layer));
+    let mut nearest: Option<(f32, egui::LayerId)> = None;
+    if identified.is_none() {
+        for (layer, own) in &shown {
+            if let Some(wanted) = wanted {
+                let off = (own.min - wanted.min).length() + (own.max - wanted.max).length();
+                if off < 48.0 && nearest.is_none_or(|(best, _)| off < best) {
+                    nearest = Some((off, *layer));
+                }
+            }
+        }
+    }
+    let dialog_layer = identified
+        .or_else(|| nearest.map(|(_, layer)| layer))
+        .or_else(|| known.filter(|known| shown.iter().any(|(layer, _)| layer == known)));
     let mut dialog = None;
     for (layer, own) in shown {
-        // Is this layer the dialog that the overlay stack says is on top? It is when it is the layer the dialog was on
-        // last frame, or when it is drawn where the overlay stack says the dialog is.
-        let is_dialog = wanted.is_some_and(|wanted| {
-            known == Some(layer)
-                || ((own.min - wanted.min).length() + (own.max - wanted.max).length()) < 48.0
-        });
+        let is_dialog = dialog_layer == Some(layer);
         let current = ctx.layer_transform_to_global(layer).unwrap_or(egui::emath::TSTransform::IDENTITY);
         if is_dialog {
             // The host has already placed and measured this layer at its requested rect. Remove a transform left by
@@ -168,9 +188,7 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
                 ctx.request_repaint();
             }
             let off = wanted.map_or(0.0, |wanted| (own.min - wanted.min).length() + (own.max - wanted.max).length());
-            if dialog.is_none_or(|seen: (egui::Rect, f32)| off < seen.1) {
-                dialog = Some((landed, off));
-            }
+            dialog = Some((landed, off));
             sheet = Some((layer, landed));
             continue;
         }
@@ -188,12 +206,6 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
         // all. A dialog on a phone is a floating window, as on a desktop: it is dragged to the side it is needed on,
         // its title band always left to grab.
         if own.width() > bounds.width() + 0.5 || own.height() > bounds.height() + 0.5 {
-            if let Some(wanted) = wanted {
-                let off = (own.min - wanted.min).length() + (own.max - wanted.max).length();
-                if off < 48.0 && dialog.is_none_or(|seen: (egui::Rect, f32)| off < seen.1) {
-                    dialog = Some((own, off));
-                }
-            }
             continue;
         }
         let (wx0, wx1) = (bounds.left(), bounds.right());
@@ -207,14 +219,7 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             ctx.set_transform_layer(layer, target);
             ctx.request_repaint();
         }
-        let landed = target * own;
-        // The window the overlay stack names as the dialog: the layer shown nearest the rect it reports.
-        if let Some(wanted) = wanted {
-            let off = (own.min - wanted.min).length() + (own.max - wanted.max).length();
-            if off < 48.0 && dialog.is_none_or(|seen: (egui::Rect, f32)| off < seen.1) {
-                dialog = Some((landed, off));
-            }
-        }
+        let _landed = target * own;
     }
     ctx.data_mut(|d| {
         if let Some((rect, _)) = dialog {
