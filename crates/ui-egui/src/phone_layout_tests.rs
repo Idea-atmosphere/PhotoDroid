@@ -1964,6 +1964,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // part being used is on, as a desktop's are (§6.49). A dialog that does fit keeps its place on the screen whole.
     let own = parts.iter().find(|(name, _)| name == "Layer Style").map(|(_, rect)| *rect);
     let own = own.unwrap_or_else(|| panic!("the Layer Style dialog is in the access kit: {:?}", said(&parts)));
+    println!("§6.55 the dialog opened: own {own:?} screen {screen:?} parts {:?}", said(&parts));
     let fits = screen.expand(1.0).contains_rect(own);
     assert!(
         fits || (own.width() > screen.width() || own.height() > screen.height()),
@@ -2020,10 +2021,24 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     finger_drag(&mut h, title, title + egui::vec2(60.0, 0.0));
     let (zoomed_move, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the drag");
     assert!(zoomed_move.left() > shrunk.left() + 20.0, "a zoomed window is dragged by its title band: {shrunk:?} -> {zoomed_move:?}");
+    println!(
+        "§6.55 after the zoomed drag: zoom {} rects {:?} over {:?} top {:?}",
+        crate::phone_extra::dialog_zoom(&h.ctx),
+        crate::phone_extra::dialog_zoom_rects(&h.ctx),
+        phone::popup_over(&h.ctx),
+        h.state().framework.dialogs.stack().top()
+    );
     if let Some(again) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
         finger_tap(&mut h, again[1].center());
         frames(&mut h, 8);
     }
+    println!(
+        "§6.55 after the zoom-in tap: zoom {} rects {:?} over {:?} top {:?}",
+        crate::phone_extra::dialog_zoom(&h.ctx),
+        crate::phone_extra::dialog_zoom_rects(&h.ctx),
+        phone::popup_over(&h.ctx),
+        h.state().framework.dialogs.stack().top()
+    );
     assert!((crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001, "and zoom-in takes it back to its own size");
     // The row's OK answers the dialog: the window's own foot stands below the glass, and the phone's is the reach.
     let bar = crate::phone_extra::dialog_button_rects(&h.ctx)

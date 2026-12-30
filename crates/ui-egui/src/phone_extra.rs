@@ -335,6 +335,21 @@ pub(crate) fn dialog_bar_hidden(ctx: &egui::Context) -> bool {
 /// hand* — "with zoom in and out the window should be able to get smaller" (§6.54) — so the row carries `−` and `+`,
 /// which scale the whole window (title, body, buttons) about its top-left corner. And the row itself must not steal the
 /// screen: it is dragged down out of the way by its handle, and a tab at the foot of the screen brings it back.
+/// The row's state as the tests read it: written when it moves, so a failing run says which way the row went.
+#[cfg(test)]
+fn bar_trace(ctx: &egui::Context, path: &str, rect: Option<egui::Rect>) {
+    let said = format!(
+        "{path} rect={rect:?} hidden={} zoom={}",
+        dialog_bar_hidden(ctx),
+        dialog_zoom(ctx)
+    );
+    let key = egui::Id::unique("photocraft-phone-bar-trace");
+    if ctx.data(|d| d.get_temp::<String>(key)).as_deref() != Some(said.as_str()) {
+        eprintln!("phone bar: {said}");
+        ctx.data_mut(|d| d.insert_temp(key, said));
+    }
+}
+
 pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Context) {
     let clear = |ctx: &egui::Context| {
         ctx.data_mut(|d| {
@@ -345,10 +360,14 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
     };
     // The Color Picker has a row of its own (`color_buttons`), and a picker over a picker is no good.
     if crate::color_picker_ui::top(app).is_some() {
+        #[cfg(test)]
+        bar_trace(ctx, "clear: the picker is up", crate::phone_windows::dialog_rect(ctx));
         clear(ctx);
         return;
     }
     let (Some(id), Some(rect)) = (app.top_dialog(), crate::phone_windows::dialog_rect(ctx)) else {
+        #[cfg(test)]
+        bar_trace(ctx, "clear: no dialog or no rect", crate::phone_windows::dialog_rect(ctx));
         clear(ctx);
         return;
     };
@@ -361,11 +380,17 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
     // only when its own foot stands below the glass — its OK and Cancel.
     let foot_cut = rect.bottom() > screen.bottom() + 1.0;
     if !foot_cut && rect.right() <= screen.right() + 1.0 {
+        #[cfg(test)]
+        bar_trace(ctx, "clear: the window fits", Some(rect));
         clear(ctx);
         return;
     }
+    #[cfg(test)]
+    bar_trace(ctx, "row", Some(rect));
     let mut hidden = dialog_bar_hidden(ctx);
     if hidden {
+        #[cfg(test)]
+        bar_trace(ctx, "hidden: only the tab", Some(rect));
         // A tab at the screen's foot brings the row back.
         let size = egui::vec2(56.0, 28.0);
         let at = egui::pos2(screen.right() - size.x - 8.0, screen.bottom() - size.y - 4.0);
@@ -456,6 +481,13 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
     } else if cancel {
         crate::diag_line(|| "ui: the phone's Cancel for a dialog taller than the screen".to_string());
         let _ = crate::dialogs::cancel(app, ctx, id);
+    }
+    #[cfg(test)]
+    if out || into || ok || cancel {
+        eprintln!(
+            "phone bar: clicks out={out} into={into} ok={ok} cancel={cancel} zoom now {}",
+            dialog_zoom(ctx)
+        );
     }
 }
 
