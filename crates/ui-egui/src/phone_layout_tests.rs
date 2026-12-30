@@ -2110,7 +2110,12 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
     let first = rect_of(&h, "Blend Mode").expect("the page's first field is in the accesskit");
     let footer = rect_of(&h, "Cancel").expect("the dialog's Cancel is in the accesskit");
     println!("§6.55 the scroll opens: own {own:?} title {title:?} first {first:?} footer {footer:?}");
-    let at = title.center();
+    // The split delivers the wheel by position: a taker takes the pass only when its rect contains the pointer's
+    // point (craft's `split_at`), so the wheel must land **inside the body's scroll** — the title band is not in it,
+    // and a wheel at the title moved nothing (§6.55). The window's middle is the body's. A trackpad's wheel cannot
+    // step a value control (craft's split leaves value takers shut to a fingers source unless one is focused), so a
+    // row under the point is safe: the swipe edits nothing, it only scrolls (§6.52).
+    let at = own.center();
     let step = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, dy: f32| {
         // The gesture a swipe's bridge makes: the wheel's Start opens it, the Move is the travel (§6.52).
         h.input_mut().events.push(egui::Event::PointerMoved(at));

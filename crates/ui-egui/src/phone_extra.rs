@@ -377,9 +377,17 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
         return;
     }
     // A window that reaches past the screen's edge on either axis gets the row: `−` and `+` to size it by hand, and —
-    // only when its own foot stands below the glass — its OK and Cancel.
+    // A window that fits the screen **on every edge** needs no row: its own foot is on the glass and nothing was cut
+    // away. One that hangs past the LEFT edge or the top still needs its row — the user dragged it aside to work on
+    // the part that shows (§6.51), and the OK and Cancel remain the easy reach for it. The old check looked only at
+    // the foot and the right edge, so a window dragged left counted as "fits", the row went away, and with it the `+`
+    // that would have brought the window back to its own size (§6.55, the zoom stuck at 0.9 with no row to restore).
     let foot_cut = rect.bottom() > screen.bottom() + 1.0;
-    if !foot_cut && rect.right() <= screen.right() + 1.0 {
+    let fits = rect.left() >= screen.left() - 1.0
+        && rect.right() <= screen.right() + 1.0
+        && rect.top() >= screen.top() - 1.0
+        && !foot_cut;
+    if fits {
         #[cfg(test)]
         bar_trace(ctx, "clear: the window fits", Some(rect));
         clear(ctx);
