@@ -2003,52 +2003,83 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         moved.left() + moved.width() > screen.left() + 24.0,
         "and its title band stays on the screen to take it back: {moved:?} in {screen:?}"
     );
-    // The phone's row over a window bigger than the screen: its OK and Cancel as the easy reach, and `−`/`+` to size the
-    // window by hand — "with zoom in and out the window should be able to get smaller" (§6.54), and the window is still
-    // moved by its title band while it is zoomed (§6.55).
-    let zoom = crate::phone_extra::dialog_zoom_rects(&h.ctx).unwrap_or_else(|| panic!("the phone draws its row over {moved:?}"));
-    assert!(screen.contains_rect(zoom[0]), "the zoom-out button stands on the screen: {zoom:?}");
-    finger_tap(&mut h, zoom[0].center());
-    frames(&mut h, 8);
+    // Two fingers pinch the window, exactly as they zoom the picture: the fingers come together to make it smaller,
+    // spread to make it bigger, and the point between them stays between them — so a window dragged past the left edge
+    // does not stay cut at −117 at every scale (§6.57), and nothing in the floating row is clipped.
+    let pinch = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, at: egui::Pos2, factor: f32| {
+        let touch = |phase, id, pos| egui::Event::Touch { device_id: egui::TouchDeviceId(1), id: egui::TouchId(id), phase, pos, force: None };
+        let gap = 40.0;
+        let start_left = at - egui::vec2(gap, 0.0);
+        let start_right = at + egui::vec2(gap, 0.0);
+        let end_left = at - egui::vec2(gap * factor, 0.0);
+        let end_right = at + egui::vec2(gap * factor, 0.0);
+        h.input_mut().events.extend([
+            touch(egui::TouchPhase::Start, 1, start_left),
+            touch(egui::TouchPhase::Start, 2, start_right),
+        ]);
+        h.step();
+        for step in 1..=8 {
+            let t = step as f32 / 8.0;
+            h.input_mut().events.extend([
+                touch(egui::TouchPhase::Move, 1, start_left.lerp(end_left, t)),
+                touch(egui::TouchPhase::Move, 2, start_right.lerp(end_right, t)),
+            ]);
+            h.step();
+        }
+        h.input_mut().events.extend([
+            touch(egui::TouchPhase::End, 1, end_left),
+            touch(egui::TouchPhase::End, 2, end_right),
+        ]);
+        h.step();
+        frames(h, 8);
+    };
+    let center = egui::pos2(screen.center().x, screen.center().y - 60.0);
+    pinch(&mut h, center, 0.55);
     let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
-    assert!(smaller < 1.0, "zoom-out makes the window smaller than its own size: {smaller}");
-    let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after zooming out");
-    assert!(shrunk.height() < moved.height() - 20.0, "and the window shrank: {moved:?} -> {shrunk:?}");
+    assert!(smaller < 0.9, "two fingers together zoom the window out: {smaller}");
+    let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the pinch");
+    assert!(shrunk.height() < moved.height() - 40.0, "and the window shrank: {moved:?} -> {shrunk:?}");
+    assert!(
+        shrunk.left() >= screen.left() - 1.0 && shrunk.right() <= screen.right() + 1.0,
+        "the smaller window is no longer cut at the edge: {shrunk:?} on {screen:?} (was {moved:?})"
+    );
     assert!(shrunk.top() >= screen.top() - 1.0, "and stands on the screen: {shrunk:?} in {screen:?}");
-    // Dragged by its title band while it is zoomed: the transform scales the finger into the window's own space, so a
-    // zoomed window is moved by the same hand as an unzoomed one.
+    // A zoomed window is still moved by its title band: the transform scales the finger into the window's own space.
     let title = egui::pos2(shrunk.center().x, shrunk.top() + 14.0);
     finger_drag(&mut h, title, title + egui::vec2(60.0, 0.0));
     let (zoomed_move, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the drag");
     assert!(zoomed_move.left() > shrunk.left() + 20.0, "a zoomed window is dragged by its title band: {shrunk:?} -> {zoomed_move:?}");
-    println!(
-        "§6.55 after the zoomed drag: zoom {} rects {:?} over {:?} top {:?}",
-        crate::phone_extra::dialog_zoom(&h.ctx),
-        crate::phone_extra::dialog_zoom_rects(&h.ctx),
-        phone::popup_over(&h.ctx),
-        h.state().framework.dialogs.stack().top()
-    );
-    if let Some(again) = crate::phone_extra::dialog_zoom_rects(&h.ctx) {
-        finger_tap(&mut h, again[1].center());
-        frames(&mut h, 8);
-    }
-    println!(
-        "§6.55 after the zoom-in tap: zoom {} rects {:?} over {:?} top {:?}",
-        crate::phone_extra::dialog_zoom(&h.ctx),
-        crate::phone_extra::dialog_zoom_rects(&h.ctx),
-        phone::popup_over(&h.ctx),
-        h.state().framework.dialogs.stack().top()
-    );
+    // Spreading two fingers zooms the window back up, as spreading them zooms a picture in.
+    pinch(&mut h, zoomed_move.center(), 1.8);
+    let bigger = crate::phone_extra::dialog_zoom(&h.ctx);
+    assert!(bigger > smaller + 0.1, "two fingers apart zoom the window in: {smaller} -> {bigger}");
+    pinch(&mut h, screen.center(), 1.8);
     assert!(
         (crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001,
-        "and zoom-in takes it back to its own size: zoom {} rects {:?} bar {:?} hidden {} over {:?} top {:?}",
-        crate::phone_extra::dialog_zoom(&h.ctx),
-        crate::phone_extra::dialog_zoom_rects(&h.ctx),
-        crate::phone_extra::dialog_button_rects(&h.ctx),
-        crate::phone_extra::dialog_bar_hidden(&h.ctx),
-        phone::popup_over(&h.ctx),
-        h.state().framework.dialogs.stack().top()
+        "and spreading back takes it to its own size: {}",
+        crate::phone_extra::dialog_zoom(&h.ctx)
     );
+    // The floating row has no `−`/`+` buttons to be clipped: it is OK and Cancel, and the whole row (or the band
+    // above it) drags down to put it away; a tab at the foot of the screen brings it back (§6.55, §6.57).
+    let bar = crate::phone_extra::dialog_button_rects(&h.ctx)
+        .unwrap_or_else(|| panic!("the phone draws OK and Cancel for a dialog bigger than the screen: {moved:?}"));
+    assert!(screen.expand(1.0).contains_rect(bar[1]), "its OK {} stands on the screen {screen:?}", bar[1]);
+    assert!(screen.expand(1.0).contains_rect(bar[0]), "and its Cancel {}: {moved:?}", bar[0]);
+    let row_middle = egui::pos2((bar[0].left() + bar[1].right()) / 2.0, bar[0].center().y);
+    finger_drag(&mut h, row_middle, row_middle + egui::vec2(0.0, 90.0));
+    assert!(
+        crate::phone_extra::dialog_bar_hidden(&h.ctx),
+        "dragging the floating row down puts it away (§6.57), bar {bar:?}"
+    );
+    let tab = crate::phone_extra::bar_controls(&h.ctx)
+        .first()
+        .copied()
+        .unwrap_or_else(|| panic!("the tab that brings the row back is on the screen"));
+    assert!(screen.contains_rect(tab), "the tab stands on the screen: {tab:?} in {screen:?}");
+    finger_tap(&mut h, tab.center());
+    frames(&mut h, 6);
+    assert!(!crate::phone_extra::dialog_bar_hidden(&h.ctx), "the tab brings the row back");
+    let bar = crate::phone_extra::dialog_button_rects(&h.ctx).expect("the row is back");
     // The row's OK answers the dialog: the window's own foot stands below the glass, and the phone's is the reach.
     let bar = crate::phone_extra::dialog_button_rects(&h.ctx)
         .unwrap_or_else(|| panic!("the phone draws OK and Cancel for a dialog bigger than the screen: {moved:?}"));

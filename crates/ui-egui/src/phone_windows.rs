@@ -98,10 +98,41 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             // pressable as an unscaled one — which is what §6.47 got wrong when it scaled one layer and reported the
             // other's rect.
             let zoom = crate::phone_extra::dialog_zoom(ctx);
+            // The pinch (§6.57): two fingers over the window scale it as a photo is scaled — the point between the
+            // fingers stays between them, and the fingers' travel carries the window with them. The pinch is the
+            // window's own zoom now; the row's `−` and `+` are gone (§6.55).
+            if let Some(multi) = ctx.input(|i| i.multi_touch()) {
+                let landed_now = current * own;
+                let center = multi.center_pos;
+                if landed_now.is_positive() && landed_now.expand(8.0).contains(center) {
+                    let zoom_new = (zoom * multi.zoom_delta).clamp(crate::phone_extra::ZOOM_MIN, crate::phone_extra::ZOOM_MAX);
+                    if (zoom_new - 1.0).abs() < 0.001 {
+                        crate::phone_extra::reset_dialog_zoom(ctx);
+                    } else {
+                        // The window's own point the fingers' centre stood over last frame, and the screen point the
+                        // new scale must keep it at — the centre the fingers have moved it to.
+                        let centre_prev = center - multi.translation_delta;
+                        let point = (centre_prev.to_vec2() - current.translation) / current.scaling;
+                        let anchor = (center.to_vec2() - point * zoom_new) / (1.0 - zoom_new);
+                        crate::phone_extra::set_dialog_zoom(ctx, zoom_new);
+                        crate::phone_extra::set_dialog_zoom_anchor(ctx, Some(anchor.to_pos2()));
+                    }
+                    crate::phone_extra::mark_pinch_consumed(ctx);
+                    ctx.request_repaint();
+                }
+            }
+            let zoom = crate::phone_extra::dialog_zoom(ctx);
             let target = if (zoom - 1.0).abs() < 0.001 {
                 egui::emath::TSTransform::IDENTITY
             } else {
-                egui::emath::TSTransform::new(own.min.to_vec2() * (1.0 - zoom), zoom)
+                // The zoom keeps the anchor still — the pinch's own centre — or, when no pinch set one, the middle of
+                // the part of the window the screen shows. A window made smaller gathers toward what the user is
+                // looking at, never toward a corner it was dragged past: the device log's zoomed window stood at
+                // −117, 43 at every scale, cut on both edges however small it went (§6.57).
+                let visible = own.intersect(screen);
+                let at = crate::phone_extra::dialog_zoom_anchor(ctx)
+                    .unwrap_or_else(|| if visible.is_positive() { visible.center() } else { own.center() });
+                egui::emath::TSTransform::new(at.to_vec2() * (1.0 - zoom), zoom)
             };
             if (current.translation - target.translation).length_sq() > 0.25 || (current.scaling - target.scaling).abs() > 0.001 {
                 ctx.set_transform_layer(layer, target);

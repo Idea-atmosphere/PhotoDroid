@@ -342,6 +342,8 @@ impl eframe::App for PhotocraftApp {
             // A finger's drag over a page or a sheet is a scroll: the framework's scroll regions take no finger drag
             // (`phone_scroll`), so the drag becomes the wheel they do take. Taps reach them untouched.
             raw_input.events = crate::phone_scroll::fold_recorded(ctx, processed.events);
+            // A pinch on the dialog is the window's zoom, not the canvas's (§6.57).
+            crate::phone_extra::take_dialog_pinch(ctx, &mut raw_input.events);
             crate::phone::type_keys(self, &mut raw_input.events);
         }
         // The OS's moves.

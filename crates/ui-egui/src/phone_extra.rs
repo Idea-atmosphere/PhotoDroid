@@ -21,7 +21,7 @@ use photocraft_doc::LayerId;
 use craft::ui::buttons::Button;
 use craft::ui::contract::{Bind, Props as _, Show as _, ShowContainer as _, Sizing};
 use craft::color_ui::ui::ColorPickerDialog;
-use craft::ui::dialog::{ButtonPlace, Dialog};
+use craft::ui::dialog::{ButtonPlace, Dialog, DialogId};
 use craft::ui::sections::{DialogRole, FooterButton};
 
 use crate::i18n::t;
@@ -292,10 +292,6 @@ fn bar_rects_id() -> egui::Id {
     egui::Id::unique("photocraft-phone-dialog-buttons")
 }
 
-fn zoom_rects_id() -> egui::Id {
-    egui::Id::unique("photocraft-phone-dialog-zoom-buttons")
-}
-
 fn zoom_id() -> egui::Id {
     egui::Id::unique("photocraft-phone-dialog-zoom")
 }
@@ -309,18 +305,43 @@ pub fn dialog_button_rects(ctx: &egui::Context) -> Option<[egui::Rect; 2]> {
     ctx.data(|d| d.get_temp::<[egui::Rect; 2]>(bar_rects_id()))
 }
 
-/// Where the bar's zoom-out and zoom-in buttons were last drawn, `[out, in]`.
-pub fn dialog_zoom_rects(ctx: &egui::Context) -> Option<[egui::Rect; 2]> {
-    ctx.data(|d| d.get_temp::<[egui::Rect; 2]>(zoom_rects_id()))
-}
-
-/// The scale the phone's dialog is drawn at: 1 is its own size, and zooming out makes the whole window smaller.
+/// The scale the phone's dialog is drawn at: 1 is its own size, and a pinch makes the whole window smaller and bigger,
+/// as a photo is scaled.
 pub(crate) fn dialog_zoom(ctx: &egui::Context) -> f32 {
     ctx.data(|d| d.get_temp::<f32>(zoom_id())).unwrap_or(1.0)
 }
 
+/// The range a user's pinch scales a phone's window over, as a photo is scaled: half its own size to twice it.
+pub(crate) const ZOOM_MIN: f32 = 0.5;
+pub(crate) const ZOOM_MAX: f32 = 2.0;
+
 fn set_dialog_zoom(ctx: &egui::Context, zoom: f32) {
-    ctx.data_mut(|d| d.insert_temp(zoom_id(), zoom.clamp(0.6, 1.0)));
+    ctx.data_mut(|d| d.insert_temp(zoom_id(), zoom.clamp(ZOOM_MIN, ZOOM_MAX)));
+}
+
+/// The screen point the zoom keeps where it stands — the pinch's own centre, so the window gathers toward what the
+/// user is looking at and never toward a corner it was dragged past. `None` at the window's own size.
+pub(crate) fn dialog_zoom_anchor(ctx: &egui::Context) -> Option<egui::Pos2> {
+    ctx.data(|d| d.get_temp::<egui::Pos2>(zoom_anchor_id()))
+}
+
+pub(crate) fn set_dialog_zoom_anchor(ctx: &egui::Context, at: Option<egui::Pos2>) {
+    ctx.data_mut(|d| match at {
+        Some(at) => d.insert_temp(zoom_anchor_id(), at),
+        None => d.remove::<egui::Pos2>(zoom_anchor_id()),
+    });
+}
+
+/// A window the size it opened at: its zoom is 1 and no anchor stands.
+pub(crate) fn reset_dialog_zoom(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        d.insert_temp(zoom_id(), 1.0);
+        d.remove::<egui::Pos2>(zoom_anchor_id());
+    });
+}
+
+fn zoom_anchor_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-dialog-zoom-anchor")
 }
 
 /// Whether the user dragged the phone's dialog bar down out of the way.
@@ -350,11 +371,25 @@ fn bar_trace(ctx: &egui::Context, path: &str, rect: Option<egui::Rect>) {
     }
 }
 
+fn zoom_owner_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-dialog-zoom-owner")
+}
+
 pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Context) {
+    // The pinch's zoom belongs to the window it pinched: a new dialog on top — or no dialog at all — opens at its own
+    // size, and the window the user pinched keeps its scale while it stays the top (§6.57).
+    let owner = app.top_dialog();
+    let known: Option<DialogId> = ctx.data(|d| d.get_temp(zoom_owner_id()));
+    if known != owner {
+        crate::phone_extra::reset_dialog_zoom(ctx);
+        ctx.data_mut(|d| match owner {
+            Some(id) => d.insert_temp(zoom_owner_id(), id),
+            None => d.remove::<DialogId>(zoom_owner_id()),
+        });
+    }
     let clear = |ctx: &egui::Context| {
         ctx.data_mut(|d| {
             d.remove::<[egui::Rect; 2]>(bar_rects_id());
-            d.remove::<[egui::Rect; 2]>(zoom_rects_id());
             d.remove::<Vec<egui::Rect>>(bar_controls_id());
         });
     };
@@ -365,7 +400,7 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
         clear(ctx);
         return;
     }
-    let (Some(id), Some(rect)) = (app.top_dialog(), crate::phone_windows::dialog_rect(ctx)) else {
+    let (Some(id), Some(rect)) = (owner, crate::phone_windows::dialog_rect(ctx)) else {
         #[cfg(test)]
         bar_trace(ctx, "clear: no dialog or no rect", crate::phone_windows::dialog_rect(ctx));
         clear(ctx);
@@ -421,12 +456,11 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
             ctx.request_repaint();
         }
         ctx.data_mut(|d| d.remove::<[egui::Rect; 2]>(bar_rects_id()));
-        ctx.data_mut(|d| d.remove::<[egui::Rect; 2]>(zoom_rects_id()));
         return;
     }
     let size = egui::vec2((screen.width() - 16.0).max(160.0), 52.0);
     let at = egui::pos2(screen.center().x - size.x / 2.0, screen.bottom() - 8.0 - size.y);
-    let (mut ok, mut cancel, mut out, mut into, mut hide) = (false, false, false, false, false);
+    let (mut ok, mut cancel, mut hide) = (false, false, false);
     egui::Area::new(egui::Id::unique("photocraft-phone-dialog-buttons-area"))
         .order(egui::Order::Tooltip)
         .fixed_pos(at)
@@ -437,13 +471,15 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
             let painter = ui.painter().clone();
             painter.rect_filled(row.expand(6.0), 8.0, visuals.window_fill);
             painter.rect_stroke(row.expand(6.0), 8.0, visuals.window_stroke, egui::StrokeKind::Inside);
-            // The handle along the row's top edge: a drag down puts the row away and gives the screen back.
-            let handle = egui::Rect::from_min_size(row.min - egui::vec2(0.0, 4.0), egui::vec2(row.width(), 14.0));
-            let dragging = ui.interact(handle, ui.id().with("handle"), egui::Sense::drag());
-            painter.rect_filled(egui::Rect::from_center_size(handle.center(), egui::vec2(36.0, 3.0)), 2.0, visuals.widgets.inactive.fg_stroke.color);
-            if dragging.dragged() && dragging.drag_delta().y > 0.0 {
-                hidden = true;
-            }
+            // The whole row goes down by the drag, and the band above it with it: a finger anywhere on the row that is
+            // not a button takes it, not only a 14 pt band (§6.57 — the band stood over the dialog, and the swipe's
+            // bridge turned a drag there into the page's scroll before the row ever saw it; the user's readout was
+            // "the floating part cannot go down").
+            let band = egui::Rect::from_min_size(row.min - egui::vec2(0.0, 14.0), egui::vec2(row.width(), 14.0));
+            let take = band.union(row);
+            let drag = ui.interact(take, ui.id().with("row"), egui::Sense::drag());
+            painter.rect_filled(egui::Rect::from_center_size(band.center(), egui::vec2(36.0, 3.0)), 2.0, visuals.widgets.inactive.fg_stroke.color);
+            hide = drag.dragged_by(egui::PointerButton::Primary) && drag.drag_delta().y > 6.0;
             let mut button = |rect: egui::Rect, text: &str, strong: bool| {
                 let response = ui.interact(rect, ui.id().with(text), egui::Sense::click());
                 let fill = if strong { visuals.selection.bg_fill } else { visuals.widgets.inactive.bg_fill };
@@ -453,23 +489,19 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
                 ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(17.0), ink);
                 response.clicked()
             };
-            let zoom_w = 44.0;
-            let out_rect = egui::Rect::from_min_size(row.min, egui::vec2(zoom_w, row.height()));
-            let in_rect = egui::Rect::from_min_size(egui::pos2(row.min.x + zoom_w + 6.0, row.top()), egui::vec2(zoom_w, row.height()));
-            out = button(out_rect, "\u{2212}", false);
-            into = button(in_rect, "+", false);
-            ui.ctx().data_mut(|d| d.insert_temp(zoom_rects_id(), [out_rect, in_rect]));
             // OK and Cancel are the row's own: the user asked for them to be the easy reach, whether or not the
             // window's foot is on the screen — they answer the dialog's own two, and the window's are the ones a phone's
-            // hand cannot get to (§6.55). The zoom is the smaller pair beside them.
-            let width = ((row.width() - (zoom_w * 2.0 + 30.0) - 8.0) / 2.0).max(60.0);
+            // hand cannot get to (§6.55). The middle between them stays the row's grab: the drag down takes the row
+            // away, and a tab at the foot of the screen brings it back.
+            let width = ((row.width() - 72.0) / 2.0).max(60.0);
             let ok_rect = egui::Rect::from_min_size(egui::pos2(row.right() - width, row.top()), egui::vec2(width, row.height()));
             let cancel_rect = egui::Rect::from_min_size(egui::pos2(ok_rect.left() - width - 8.0, row.top()), egui::vec2(width, row.height()));
             cancel = button(cancel_rect, t("Cancel"), false);
             ok = button(ok_rect, t("OK"), true);
             ui.ctx().data_mut(|d| d.insert_temp(bar_rects_id(), [cancel_rect, ok_rect]));
-            let mut controls = vec![out_rect, in_rect, cancel_rect, ok_rect];
-            // The row is the phone's, not a scroll's: a finger that presses here must not become a swipe's wheel.
+            // The row and the band above it are the phone's own controls: a finger that presses there must not become
+            // a swipe's wheel — the drag down is the row's going away, not the page's scroll.
+            let controls = vec![take, cancel_rect, ok_rect];
             ui.ctx().data_mut(|d| d.insert_temp(bar_controls_id(), controls));
         });
     if hidden {
@@ -477,13 +509,7 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
         ctx.request_repaint();
         return;
     }
-    if out {
-        set_dialog_zoom(ctx, dialog_zoom(ctx) - 0.1);
-        ctx.request_repaint();
-    } else if into {
-        set_dialog_zoom(ctx, dialog_zoom(ctx) + 0.1);
-        ctx.request_repaint();
-    } else if ok {
+    if ok {
         crate::diag_line(|| "ui: the phone's OK for a dialog taller than the screen".to_string());
         let _ = crate::dialogs::confirm(app, ctx, id);
     } else if cancel {
@@ -491,9 +517,9 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
         let _ = crate::dialogs::cancel(app, ctx, id);
     }
     #[cfg(test)]
-    if out || into || ok || cancel {
+    if ok || cancel {
         eprintln!(
-            "phone bar: clicks out={out} into={into} ok={ok} cancel={cancel} zoom now {}",
+            "phone bar: clicks ok={ok} cancel={cancel} zoom now {}",
             dialog_zoom(ctx)
         );
     }
@@ -506,6 +532,26 @@ fn bar_controls_id() -> egui::Id {
 /// The value controls the phone draws itself (its row over a dialog): a press on one is not a scroll's.
 pub(crate) fn bar_controls(ctx: &egui::Context) -> Vec<egui::Rect> {
     ctx.data(|d| d.get_temp::<Vec<egui::Rect>>(bar_controls_id())).unwrap_or_default()
+}
+
+/// While a phone dialog is up, a two-finger pinch scales its window and not the picture behind it: the canvas'
+/// pinch-zoom service would otherwise take the same egui touch events by position (the framework's wheel split admits
+/// no canvas taker over a modal, so the canvas keeps zooming during the pinch — §6.57). Remove the touch events that
+/// make egui report a multi-touch when the gesture's fingers stand on the window; the window's own [`zoom_from_pinch`]
+/// reads them first in the same pass.
+pub(crate) fn take_dialog_pinch(ctx: &egui::Context, events: &mut Vec<egui::Event>) {
+    if ctx.data(|d| d.get_temp::<bool>(pinch_consumed_id())).unwrap_or(false) {
+        events.retain(|event| !matches!(event, egui::Event::Touch { .. } | egui::Event::PointerMoved(_)));
+    }
+    ctx.data_mut(|d| d.remove::<bool>(pinch_consumed_id()));
+}
+
+pub(crate) fn mark_pinch_consumed(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(pinch_consumed_id(), true));
+}
+
+fn pinch_consumed_id() -> egui::Id {
+    egui::Id::unique("photocraft-phone-dialog-pinch-consumed")
 }
 
 /// OK and Cancel for the Color Picker, in a row of their own at the screen's foot.
