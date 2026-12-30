@@ -1975,9 +1975,11 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // the effect list used to be dropped because the phone placed the dialog in 382 pt (§6.50). And it is a window,
     // not the screen: the phone offers it a little more than the columns need and no more (§6.51).
     assert!(own.width() >= 500.0, "Layer Style lays out at its own width, not the phone's room: {own:?} in {screen:?}");
+    // Its width is its content's — the same 647 pt the desktop window has, with the effect list, the divider and the
+    // page laid out in it — and its height the theme's 0.9 of the screen, as on a desktop (§6.54).
     assert!(
-        own.width() <= 600.0 && own.height() <= screen.height() * 1.2,
-        "and stays a window rather than filling the screen: {own:?} in {screen:?}"
+        own.width() <= 700.0 && own.height() <= screen.height() * 1.01,
+        "and stays the desktop's window rather than filling the screen: {own:?} in {screen:?}"
     );
     // A window wider than the screen is dragged aside by its title band, as a desktop's floating window is: the title
     // band takes the finger, and the window goes to the left edge and past it while that band stays reachable.
