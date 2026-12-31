@@ -2041,7 +2041,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
                 input.multi_touch().map(|touch| {
                     (
                         touch.num_touches,
-                        (touch.zoom_delta * 100.0).round() as i32,
+                        (touch.zoom_delta * 1_000_000.0).round() as i32,
                         touch.center_pos.x.round() as i32,
                         touch.center_pos.y.round() as i32,
                     )
@@ -2122,8 +2122,9 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     pinch(&mut h, visible_center(current), 1.0 / (pinch_out * spread));
     assert!(
         (crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001,
-        "and spreading back takes it to its own size: {}",
-        crate::phone_extra::dialog_zoom(&h.ctx)
+        "and spreading back takes it to its own size: {} (after {smaller} -> {bigger}); passes {:?}",
+        crate::phone_extra::dialog_zoom(&h.ctx),
+        pinch_trace.borrow()
     );
     // The floating row has no `−`/`+` buttons to be clipped: it is OK and Cancel, and the whole row (or the band
     // above it) drags down to put it away; a tab at the foot of the screen brings it back (§6.55, §6.57).
