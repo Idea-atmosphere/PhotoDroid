@@ -118,6 +118,7 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             // pressable as an unscaled one — which is what §6.47 got wrong when it scaled one layer and reported the
             // other's rect.
             let zoom = crate::phone_extra::dialog_zoom(ctx);
+            let touching = ctx.input(|i| i.any_touches());
             // The pinch (§6.57): two fingers over the window scale it as a photo is scaled — the point between the
             // fingers stays between them, and the fingers' travel carries the window with them. The pinch is the
             // window's own zoom now; the row's `−` and `+` are gone (§6.55).
@@ -129,19 +130,24 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
                 let center = multi.center_pos;
                 if landed_now.is_positive() && landed_now.expand(8.0).contains(center) {
                     let zoom_new = (zoom * multi.zoom_delta).clamp(crate::phone_extra::ZOOM_MIN, crate::phone_extra::ZOOM_MAX);
-                    if (zoom_new - 1.0).abs() < 0.001 {
-                        crate::phone_extra::reset_dialog_zoom(ctx);
-                    } else {
+                    // Do not snap in the middle of a gesture. If this delta crosses `1`, the next delta must multiply
+                    // the accumulated zoom, not start again from the snapped value; otherwise the last steps of a
+                    // spread are lost and the window is left slightly off its own size. The snap below runs after the
+                    // last contact lifts instead.
+                    crate::phone_extra::set_dialog_zoom(ctx, zoom_new);
+                    if (zoom_new - 1.0).abs() >= 0.001 {
                         // The window's own point the fingers' centre stood over last frame, and the screen point the
                         // new scale must keep it at — the centre the fingers have moved it to.
                         let centre_prev = center - multi.translation_delta;
                         let point = (centre_prev.to_vec2() - current.translation) / current.scaling;
                         let anchor = (center.to_vec2() - point * zoom_new) / (1.0 - zoom_new);
-                        crate::phone_extra::set_dialog_zoom(ctx, zoom_new);
                         crate::phone_extra::set_dialog_zoom_anchor(ctx, Some(anchor.to_pos2()));
                     }
                     ctx.request_repaint();
                 }
+            }
+            if !touching && (crate::phone_extra::dialog_zoom(ctx) - 1.0).abs() < 0.001 {
+                crate::phone_extra::reset_dialog_zoom(ctx);
             }
             let zoom = crate::phone_extra::dialog_zoom(ctx);
             let zoomed = (zoom - 1.0).abs() >= 0.001;
