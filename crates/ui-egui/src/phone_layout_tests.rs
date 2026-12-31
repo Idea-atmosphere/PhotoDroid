@@ -2059,6 +2059,13 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             press(start_left, true),
             touch(egui::TouchPhase::Start, 2, start_right),
         ]);
+        // egui deliberately reports a neutral delta when contacts are added or removed. Give that contact batch a
+        // settle pass of its own, so the eight moves below measure the requested factor rather than losing the first
+        // move to contact initialization (the runtime can also hold the second contact behind an emulated press).
+        feed(h, vec![
+            touch(egui::TouchPhase::Move, 1, start_left),
+            touch(egui::TouchPhase::Move, 2, start_right),
+        ]);
         for step in 1..=8 {
             let t = step as f32 / 8.0;
             let left = start_left.lerp(end_left, t);
@@ -2082,7 +2089,9 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         let visible = rect.intersect(screen);
         if visible.is_positive() { visible.center() } else { rect.center() }
     };
-    pinch(&mut h, visible_center(moved), 0.55);
+    let pinch_out = 0.55;
+    let spread = 1.8;
+    pinch(&mut h, visible_center(moved), pinch_out);
     let smaller = crate::phone_extra::dialog_zoom(&h.ctx);
     assert!(smaller < 0.9, "two fingers together zoom the window out: {smaller}; passes {:?}", pinch_trace.borrow());
     let (shrunk, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the pinch");
@@ -2098,7 +2107,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     let (zoomed_move, _) = phone::popup_over(&h.ctx).expect("the dialog is still up after the drag");
     assert!(zoomed_move.left() > shrunk.left() + 20.0, "a zoomed window is dragged by its title band: {shrunk:?} -> {zoomed_move:?}");
     // Spreading two fingers zooms the window back up, as spreading them zooms a picture in.
-    pinch(&mut h, visible_center(zoomed_move), 1.8);
+    pinch(&mut h, visible_center(zoomed_move), spread);
     let bigger = crate::phone_extra::dialog_zoom(&h.ctx);
     assert!(
         bigger > smaller + 0.1,
@@ -2107,7 +2116,10 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         pinch_trace.borrow()
     );
     let current = phone::popup_over(&h.ctx).map(|(rect, _)| rect).unwrap_or(zoomed_move);
-    pinch(&mut h, visible_center(current), 1.8);
+    // The first spread takes the pinch-out factor to `pinch_out * spread`. This second spread is its reciprocal, so
+    // the two gestures together return to the window's own size. Another `spread` would overshoot: 0.55 * 1.8 * 1.8
+    // is 1.782, not 1. Keep the assertion strict; choose a gesture that actually asks for the restoration.
+    pinch(&mut h, visible_center(current), 1.0 / (pinch_out * spread));
     assert!(
         (crate::phone_extra::dialog_zoom(&h.ctx) - 1.0).abs() < 0.001,
         "and spreading back takes it to its own size: {}",
