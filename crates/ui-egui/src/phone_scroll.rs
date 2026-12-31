@@ -188,14 +188,25 @@ pub(crate) fn record_controls<R>(ui: &mut egui::Ui, part: &'static str, body: im
         // A dialog's title is a move band, not a scroll region. Without this exclusion the bridge turns the first
         // title drag into a wheel and the window never moves (§6.57). The band is pointer-only, so it is in the hit
         // areas rather than the access elements; `bounds` is its actual title strip, before the minimum touch size
-        // grows it. The record has already mapped this geometry through the dialog's layer transform.
-        rects.extend(
-            recorded
-                .hits
-                .iter()
-                .filter(|hit| hit.part.is_some_and(|part| part.key.name() == "move_band"))
-                .map(|hit| hit.bounds),
-        );
+        // grows it. The record has already mapped this geometry through the dialog's layer transform. Keep the
+        // pointer-only records on the dialog path only: a chrome-wide move band must not swallow a menu's swipe.
+        if part == "dialogs" {
+            rects.extend(
+                recorded
+                    .hits
+                    .iter()
+                    .filter(|hit| hit.part.is_some_and(|part| part.key.name() == "move_band"))
+                    .map(|hit| hit.bounds),
+            );
+        } else {
+            rects.extend(
+                recorded
+                    .elements
+                    .iter()
+                    .filter(|element| element.part.is_some_and(|part| part.key.name() == "move_band"))
+                    .map(|element| element.rect),
+            );
+        }
         ctx.data_mut(|d| d.insert_temp(controls_id(part), rects));
         if part == "chrome" {
             // The options row's font field, which the phone answers with its own large sheet.

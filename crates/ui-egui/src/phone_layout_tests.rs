@@ -2100,7 +2100,12 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     // Spreading two fingers zooms the window back up, as spreading them zooms a picture in.
     pinch(&mut h, visible_center(zoomed_move), 1.8);
     let bigger = crate::phone_extra::dialog_zoom(&h.ctx);
-    assert!(bigger > smaller + 0.1, "two fingers apart zoom the window in: {smaller} -> {bigger}");
+    assert!(
+        bigger > smaller + 0.1,
+        "two fingers apart zoom the window in: {smaller} -> {bigger}; at {:?} on {zoomed_move:?}; passes {:?}",
+        visible_center(zoomed_move),
+        pinch_trace.borrow()
+    );
     let current = phone::popup_over(&h.ctx).map(|(rect, _)| rect).unwrap_or(zoomed_move);
     pinch(&mut h, visible_center(current), 1.8);
     assert!(

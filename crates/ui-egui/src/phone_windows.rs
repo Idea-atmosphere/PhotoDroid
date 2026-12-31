@@ -122,7 +122,10 @@ pub(crate) fn keep_on_screen(ctx: &egui::Context, screen: egui::Rect) {
             // fingers stays between them, and the fingers' travel carries the window with them. The pinch is the
             // window's own zoom now; the row's `−` and `+` are gone (§6.55).
             if let Some(multi) = ctx.input(|i| i.multi_touch()) {
-                let landed_now = current * own;
+                // The last displayed rect is the hit target the fingers saw. Craft may already have changed the
+                // layer's raw placement for a title-band drag this pass; `current * own` would then describe a
+                // different rectangle from the one the pinch started on, and a valid pinch would be ignored.
+                let landed_now = dialog_rect(ctx).unwrap_or(current * own);
                 let center = multi.center_pos;
                 if landed_now.is_positive() && landed_now.expand(8.0).contains(center) {
                     let zoom_new = (zoom * multi.zoom_delta).clamp(crate::phone_extra::ZOOM_MIN, crate::phone_extra::ZOOM_MAX);
