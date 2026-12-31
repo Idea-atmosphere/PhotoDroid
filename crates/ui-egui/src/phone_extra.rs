@@ -484,40 +484,6 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
             let drag = ui.interact(take, ui.id().with("row"), egui::Sense::drag());
             painter.rect_filled(egui::Rect::from_center_size(band.center(), egui::vec2(36.0, 3.0)), 2.0, visuals.widgets.inactive.fg_stroke.color);
             hide = drag.dragged_by(egui::PointerButton::Primary) && drag.drag_delta().y > 6.0;
-            #[cfg(test)]
-            if ctx.input(|i| {
-                i.pointer.interact_pos().is_some_and(|p| p.y >= 800.0)
-                    || i.raw.events.iter().any(|event| match event {
-                        egui::Event::Touch { pos, .. }
-                        | egui::Event::PointerMoved(pos)
-                        | egui::Event::PointerButton { pos, .. } => pos.y >= 800.0,
-                        _ => false,
-                    })
-            }) {
-                let input = ctx.input(|i| {
-                    (
-                        i.pointer.interact_pos(),
-                        i.pointer.latest_pos(),
-                        i.pointer.any_down(),
-                        i.pointer.button_down(egui::PointerButton::Primary),
-                        i.pointer.delta(),
-                        i.any_touches(),
-                        i.multi_touch().map(|touch| touch.num_touches),
-                    )
-                });
-                eprintln!(
-                    "phone row trace: input={input:?} id={:?} rect={:?} interact={:?} contains={} down_on={} dragged={} delta={:?} total={:?} hide={hide} layer={:?}",
-                    drag.id,
-                    drag.rect,
-                    drag.interact_rect,
-                    drag.contains_pointer(),
-                    drag.is_pointer_button_down_on(),
-                    drag.dragged(),
-                    drag.drag_delta(),
-                    drag.total_drag_delta(),
-                    ctx.layer_id_at(row.center()),
-                );
-            }
             let mut button = |rect: egui::Rect, text: &str, strong: bool| {
                 let response = ui.interact(rect, ui.id().with(text), egui::Sense::click());
                 let fill = if strong { visuals.selection.bg_fill } else { visuals.widgets.inactive.bg_fill };
@@ -542,7 +508,7 @@ pub(crate) fn oversized_dialog_buttons(app: &mut PhotocraftApp, ctx: &egui::Cont
             let controls = vec![take, cancel_rect, ok_rect];
             ui.ctx().data_mut(|d| d.insert_temp(bar_controls_id(), controls));
         });
-    if hidden {
+    if hide {
         ctx.data_mut(|d| d.insert_temp(bar_hidden_id(), true));
         ctx.request_repaint();
         return;
