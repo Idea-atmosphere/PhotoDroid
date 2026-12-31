@@ -2134,9 +2134,15 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     assert!(screen.expand(1.0).contains_rect(bar[0]), "and its Cancel {}: {moved:?}", bar[0]);
     let row_middle = egui::pos2((bar[0].left() + bar[1].right()) / 2.0, bar[0].center().y);
     finger_drag(&mut h, row_middle, row_middle + egui::vec2(0.0, 90.0));
+    let pinch_latched = h.ctx.data(|d| {
+        d.get_temp::<bool>(egui::Id::unique("photocraft-phone-scroll-pinch"))
+    }).unwrap_or(false);
+    let touch_state = h.ctx.input(|i| (i.any_touches(), i.multi_touch().map(|touch| touch.num_touches)));
     assert!(
         crate::phone_extra::dialog_bar_hidden(&h.ctx),
-        "dragging the floating row down puts it away (§6.57), bar {bar:?}"
+        "dragging the floating row down puts it away (§6.57), bar {bar:?}; latched={pinch_latched}, touches={touch_state:?}, zoom={}, rect={:?}",
+        crate::phone_extra::dialog_zoom(&h.ctx),
+        crate::phone_windows::dialog_rect(&h.ctx)
     );
     let tab = crate::phone_extra::bar_controls(&h.ctx)
         .first()
