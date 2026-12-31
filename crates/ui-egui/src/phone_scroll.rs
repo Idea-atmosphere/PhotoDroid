@@ -302,6 +302,35 @@ fn pinch_gate(ctx: &egui::Context, events: &[Event]) -> bool {
     true
 }
 
+/// A batched first contact and second contact can carry the first contact's emulated primary press in the same pass.
+/// Craft checks a gesture cancellation before it consumes that press, so the press would open a fresh widget press (and
+/// a popup) after the cancellation. A dialog pinch must keep the contacts for egui's `multi_touch`, but not start that
+/// press. Leave an ordinary single-finger press and the canvas's own virtual-mouse input alone.
+pub(crate) fn without_dialog_pinch_press(events: Vec<Event>, dialog_open: bool) -> Vec<Event> {
+    if !dialog_open {
+        return events;
+    }
+    let starts: Vec<Pos2> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Touch { phase: TouchPhase::Start, pos, .. } => Some(*pos),
+            _ => None,
+        })
+        .collect();
+    if starts.len() < 2 {
+        return events;
+    }
+    events
+        .into_iter()
+        .filter(|event| {
+            !matches!(
+                event,
+                Event::PointerButton { button: egui::PointerButton::Primary, pressed: true, pos, .. } if starts.contains(pos)
+            )
+        })
+        .collect()
+}
+
 /// This pass's events, with a finger's drag over the regions of the last pass become the wheel a scroll region takes.
 pub(crate) fn fold_recorded(ctx: &egui::Context, events: Vec<Event>) -> Vec<Event> {
     // This gate also runs on an empty pass, so its latch is released after the last finger has lifted.
@@ -555,6 +584,51 @@ mod tests {
 
     fn press(pos: Pos2, pressed: bool) -> Event {
         Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() }
+    }
+
+    #[test]
+    fn a_batched_dialog_pinch_does_not_start_a_widget_press() {
+        let first = pos2(200.0, 300.0);
+        let second = pos2(240.0, 300.0);
+        let mouse = pos2(400.0, 400.0);
+        let batch = || {
+            vec![
+                touch(TouchPhase::Start, first),
+                Event::PointerMoved(first),
+                press(first, true),
+                Event::Touch {
+                    device_id: egui::TouchDeviceId(1),
+                    id: egui::TouchId(2),
+                    phase: TouchPhase::Start,
+                    pos: second,
+                    force: None,
+                },
+                press(second, true),
+                press(mouse, true),
+            ]
+        };
+        let out = without_dialog_pinch_press(batch(), true);
+        assert!(
+            !out.iter().any(|event| matches!(
+                event,
+                Event::PointerButton { button: egui::PointerButton::Primary, pressed: true, pos, .. }
+                    if *pos == first || *pos == second
+            )),
+            "the two contacts' emulated presses must not open a widget: {out:?}"
+        );
+        assert!(out.iter().any(|event| matches!(
+            event,
+            Event::PointerButton { button: egui::PointerButton::Primary, pressed: true, pos, .. } if *pos == mouse
+        )), "an unrelated mouse press is not a touch twin: {out:?}");
+        assert_eq!(out.iter().filter(|event| matches!(event, Event::Touch { phase: TouchPhase::Start, .. })).count(), 2);
+        assert!(out.iter().any(|event| matches!(event, Event::PointerMoved(_))));
+
+        let single = vec![touch(TouchPhase::Start, first), Event::PointerMoved(first), press(first, true)];
+        assert!(without_dialog_pinch_press(single, true).iter().any(|event| matches!(
+            event,
+            Event::PointerButton { button: egui::PointerButton::Primary, pressed: true, .. }
+        )), "one finger still presses a dialog control");
+        assert_eq!(without_dialog_pinch_press(batch(), false).len(), batch().len(), "the canvas keeps its own input");
     }
 
     /// The bug of the run `48834073225`: a finger's whole drag has to pass through the slop before any wheel exists, and

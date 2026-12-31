@@ -2036,7 +2036,6 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
             // Both fingers in one pass, not `Harness::step`'s one-pass-per-queued-event route. egui needs the first
             // finger's pointer events too: winit emits them for the finger it is emulating a mouse with (§6.57).
             h.input_mut().events = events;
-            let before = crate::phone_windows::dialog_rect(&h.ctx);
             h.step();
             let multi = h.ctx.input(|input| {
                 input.multi_touch().map(|touch| {
@@ -2048,12 +2047,8 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
                     )
                 })
             });
-            let top = craft::ui::runtime::overlay::top(&h.ctx)
-                .and_then(|id| craft::ui::runtime::overlay::entry(&h.ctx, id))
-                .map(|entry| (entry.id, entry.rank));
-            let owner = h.state().top_dialog();
             trace_for_pinch.borrow_mut().push(format!(
-                "{multi:?} zoom={:.3} before={before:?} rect={:?} top={top:?} owner={owner:?}",
+                "{multi:?} dialog={:.3} rect={:?}",
                 crate::phone_extra::dialog_zoom(&h.ctx),
                 crate::phone_windows::dialog_rect(&h.ctx)
             ));

@@ -331,6 +331,9 @@ impl eframe::App for PhotocraftApp {
             // The modifiers the keyboard holds: `RawInput` carries none of its own.
             let mods = ctx.input(|i| i.modifiers);
             let mut events = std::mem::take(&mut raw_input.events);
+            // A dialog pinch can arrive with the first contact's emulated press and the second contact in one pass.
+            // Filter that press before the virtual mouse sees it; the contacts themselves still reach egui.
+            events = crate::phone_scroll::without_dialog_pinch_press(events, self.dialog_open());
             // The pointer is taken out for the pass: its `on_canvas` reads the app, which the mouse is a part of.
             let mut mouse = std::mem::take(&mut self.virtual_mouse);
             // A menu, a window or a sheet over the picture keeps its own touches: the pointer takes only those that
