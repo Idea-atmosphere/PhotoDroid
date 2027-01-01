@@ -2518,10 +2518,13 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     finger_tap(&mut h, at);
     frames(&mut h, 6);
     let tap_probes = craft::ui::runtime::pointer::tap_probe_take();
-    let near: Vec<&String> = tap_probes
+    let mut near: Vec<&String> = tap_probes
         .iter()
         .filter(|e| e.contains(&format!("at=({:.0},{:.0})", at.x, at.y)))
         .collect();
+    if near.len() > 10 {
+        near.drain(..near.len() - 10);
+    }
     assert!(
         heading_of(&h).as_deref() == Some("Stroke"),
         "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; probe {probe_log:?}; resolutions {near:?}; shapes {}",
