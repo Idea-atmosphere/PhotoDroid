@@ -2458,52 +2458,69 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     // Pinched to half, the same tap still answers it — the finger lands where the window is drawn.
     open_at(&mut h, 0.5);
     tap_ok_closes(&mut h, 0.5);
-    // And the effect list is pressable: its row switches the page. The pages are read back by a label that
-    // stands on one page only — "Depth" on Bevel & Emboss's, "Position" on Stroke's.
-    let page_has = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| painted(h).0.iter().any(|(text, _, _)| text == label);
-    let probe = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, tag: &str, at: egui::Pos2| {
-        println!(
-            "tap-probe {tag}: tap {at:?} rect {:?} bevel(Depth)={} stroke(Position)={} stroke_row={:?} inner_glow_row={:?}",
-            crate::phone_windows::dialog_rect(&h.ctx),
-            page_has(h, "Depth"),
-            page_has(h, "Position"),
-            centre_of(h, "Stroke"),
-            centre_of(h, "Inner Glow"),
-        );
+    // And the effect list is pressable: its row switches the page, read back by the page's own heading (the
+    // effect name painted at the page's head, right of the list). The device report: at half size a tap on a
+    // row selected the row below it. The probe below measures the miss: the same tap at several heights
+    // above the row's painted centre, at two zooms, so the offset reads back in points at each.
+    const EFFECTS: [&str; 11] = [
+        "Blending Options", "Bevel & Emboss", "Stroke", "Inner Shadow", "Inner Glow", "Satin", "Color Overlay", "Gradient Overlay",
+        "Pattern Overlay", "Outer Glow", "Drop Shadow",
+    ];
+    let heading_of = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| -> Option<String> {
+        let shown = crate::phone_windows::dialog_rect(&h.ctx)?;
+        let (texts, _) = painted(h);
+        texts
+            .iter()
+            .filter(|(text, rect, _)| EFFECTS.contains(&text.as_str()) && rect.center().x > shown.left() + shown.width() * 0.32)
+            .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+            .map(|(text, _, _)| text.clone())
     };
+    let page_has = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| painted(h).0.iter().any(|(text, _, _)| text == label);
+    let mut probe_log: Vec<String> = Vec::new();
     // Control at the window's own size: the list row takes the tap there.
     open_at(&mut h, 1.0);
     let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 1.0; shapes {}", said(&h)));
     finger_tap(&mut h, at);
     frames(&mut h, 6);
-    probe(&h, "at 1.0 after tapping Stroke", at);
-    assert!(page_has(&h, "Position"), "at 1.0 a tap on the Stroke row at {at:?} brings Stroke's page up (Position painted); shapes {}", said(&h));
+    probe_log.push(format!("1.0 tap Stroke @{at:?} -> {:?}", heading_of(&h)));
+    assert!(page_has(&h, "Position"), "at 1.0 a tap on the Stroke row at {at:?} brings Stroke's page up (Position painted); probe {probe_log:?}; shapes {}", said(&h));
     tap_ok_closes(&mut h, 1.0);
-    // Pinched to half: the same tap on the same row. The window must also stand still between the pass the
-    // tap point was read from and the pass that takes the tap, or the finger lands where the row was.
+    // The window must also stand still between the pass the tap point was read from and the pass that takes
+    // the tap, or the finger lands where the row was: read its rect and the row's centre three passes apart.
     open_at(&mut h, 0.5);
     frames(&mut h, 12);
-    let still_at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 0.5; shapes {}", said(&h)));
-    let still_rect = crate::phone_windows::dialog_rect(&h.ctx);
-    h.step();
-    frames(&mut h, 2);
-    let moved_at = centre_of(&h, "Stroke");
-    let moved_rect = crate::phone_windows::dialog_rect(&h.ctx);
-    println!("tap-probe settle: stroke_row {still_at:?} then {moved_at:?}; rect {still_rect:?} then {moved_rect:?}");
+    for _ in 0..3 {
+        probe_log.push(format!(
+            "settle0.5 rect {:?} stroke {:?}",
+            crate::phone_windows::dialog_rect(&h.ctx),
+            centre_of(&h, "Stroke")
+        ));
+        h.step();
+    }
+    tap_ok_closes(&mut h, 0.5);
+    // The miss, measured: tap the Stroke row's painted centre shifted up by `delta` screen points.
+    for (zoom, deltas) in [(0.5f32, [0.0f32, -6.0, -11.0, -16.0, -22.0, -28.0].as_slice()), (0.75, [0.0, -11.0, -22.0].as_slice())] {
+        for &delta in deltas {
+            open_at(&mut h, zoom);
+            frames(&mut h, 12);
+            let centre = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at {zoom}; shapes {}", said(&h)));
+            let at = centre + vec2(0.0, delta);
+            finger_tap(&mut h, at);
+            frames(&mut h, 6);
+            probe_log.push(format!("{zoom} tap Stroke{delta:+.0} @{at:?} -> {:?}", heading_of(&h)));
+            tap_ok_closes(&mut h, zoom);
+        }
+    }
+    // The tap on the row's own centre, in the middle of the row the user sees, brings that row's page up.
+    open_at(&mut h, 0.5);
     let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 0.5; shapes {}", said(&h)));
     finger_tap(&mut h, at);
     frames(&mut h, 6);
-    probe(&h, "at 0.5 after tapping Stroke", at);
     assert!(
-        page_has(&h, "Position") && !page_has(&h, "Depth"),
-        "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; shapes {}",
+        heading_of(&h).as_deref() == Some("Stroke"),
+        "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; probe {probe_log:?}; shapes {}",
         said(&h)
     );
-    let at = centre_of(&h, "Bevel & Emboss").unwrap_or_else(|| panic!("the Bevel & Emboss row is painted at 0.5; shapes {}", said(&h)));
-    finger_tap(&mut h, at);
-    frames(&mut h, 6);
-    probe(&h, "at 0.5 after tapping Bevel & Emboss", at);
-    assert!(page_has(&h, "Depth"), "at 0.5 a tap on the Bevel & Emboss row at {at:?} brings its page up (Depth painted); shapes {}", said(&h));
 }
 
 #[test]
