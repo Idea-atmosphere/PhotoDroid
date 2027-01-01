@@ -2458,10 +2458,11 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     // Pinched to half, the same tap still answers it — the finger lands where the window is drawn.
     open_at(&mut h, 0.5);
     tap_ok_closes(&mut h, 0.5);
-    // And the effect list is pressable: its row switches the page, read back by the page's own heading (the
-    // effect name painted at the page's head, right of the list). The device report: at half size a tap on a
-    // row selected the row below it. The probe below measures the miss: the same tap at several heights
-    // above the row's painted centre, at two zooms, so the offset reads back in points at each.
+    // And the effect list is pressable: a tap on a row's painted centre switches to that row's page, read
+    // back by the page's own heading (the effect name painted at the page's head, right of the list). The
+    // device report: at half size a tap on a row brought up the row below it — the press point was read
+    // against the rows' rect in the pinched layer's space without the layer's own transform, so the row
+    // it named was one row off. At the window's own size first (the control), then pinched.
     const EFFECTS: [&str; 11] = [
         "Blending Options", "Bevel & Emboss", "Stroke", "Inner Shadow", "Inner Glow", "Satin", "Color Overlay", "Gradient Overlay",
         "Pattern Overlay", "Outer Glow", "Drop Shadow",
@@ -2475,61 +2476,19 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
             .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
             .map(|(text, _, _)| text.clone())
     };
-    let page_has = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| painted(h).0.iter().any(|(text, _, _)| text == label);
-    let mut probe_log: Vec<String> = Vec::new();
-    // Control at the window's own size: the list row takes the tap there.
-    open_at(&mut h, 1.0);
-    let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 1.0; shapes {}", said(&h)));
-    finger_tap(&mut h, at);
-    frames(&mut h, 6);
-    probe_log.push(format!("1.0 tap Stroke @{at:?} -> {:?}", heading_of(&h)));
-    assert!(page_has(&h, "Position"), "at 1.0 a tap on the Stroke row at {at:?} brings Stroke's page up (Position painted); probe {probe_log:?}; shapes {}", said(&h));
-    tap_ok_closes(&mut h, 1.0);
-    // The window must also stand still between the pass the tap point was read from and the pass that takes
-    // the tap, or the finger lands where the row was: read its rect and the row's centre three passes apart.
-    open_at(&mut h, 0.5);
-    frames(&mut h, 12);
-    for _ in 0..3 {
-        probe_log.push(format!(
-            "settle0.5 rect {:?} stroke {:?}",
-            crate::phone_windows::dialog_rect(&h.ctx),
-            centre_of(&h, "Stroke")
-        ));
-        h.step();
+    for zoom in [1.0f32, 0.75, 0.5] {
+        open_at(&mut h, zoom);
+        let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at {zoom}; shapes {}", said(&h)));
+        finger_tap(&mut h, at);
+        frames(&mut h, 6);
+        assert!(
+            heading_of(&h).as_deref() == Some("Stroke"),
+            "at {zoom} a tap on the Stroke row at {at:?} brings Stroke's page up; heading {:?}; shapes {}",
+            heading_of(&h),
+            said(&h)
+        );
+        tap_ok_closes(&mut h, zoom);
     }
-    tap_ok_closes(&mut h, 0.5);
-    // The miss, measured: tap the Stroke row's painted centre shifted up by `delta` screen points.
-    for (zoom, deltas) in [(0.5f32, [0.0f32, -6.0, -11.0, -16.0, -22.0, -28.0].as_slice()), (0.75, [0.0, -11.0, -22.0].as_slice())] {
-        for &delta in deltas {
-            open_at(&mut h, zoom);
-            frames(&mut h, 12);
-            let centre = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at {zoom}; shapes {}", said(&h)));
-            let at = centre + vec2(0.0, delta);
-            finger_tap(&mut h, at);
-            frames(&mut h, 6);
-            probe_log.push(format!("{zoom} tap Stroke{delta:+.0} @{at:?} -> {:?}", heading_of(&h)));
-            tap_ok_closes(&mut h, zoom);
-        }
-    }
-    // The tap on the row's own centre, in the middle of the row the user sees, brings that row's page up.
-    open_at(&mut h, 0.5);
-    let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 0.5; shapes {}", said(&h)));
-    let _ = craft::ui::runtime::pointer::tap_probe_take();
-    finger_tap(&mut h, at);
-    frames(&mut h, 6);
-    let tap_probes = craft::ui::runtime::pointer::tap_probe_take();
-    let mut near: Vec<&String> = tap_probes
-        .iter()
-        .filter(|e| e.contains(&format!("at=({:.0},{:.0})", at.x, at.y)))
-        .collect();
-    if near.len() > 1 {
-        near.drain(..near.len() - 1);
-    }
-    assert!(
-        heading_of(&h).as_deref() == Some("Stroke"),
-        "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; probe {probe_log:?}; resolutions {near:?}; shapes {}",
-        said(&h)
-    );
 }
 
 #[test]

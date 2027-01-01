@@ -271,7 +271,18 @@ pub(crate) struct Outcome {
     /// The target of a secondary press made beside the open press that came up this pass, and where
     /// (`PressStep::aside`).
     pub aside: Option<(Hit, Pos2)>,
+    /// The transformed body layer's map to the screen, when the arena's members lie in one.
     xf: Option<LayerMap>,
+    /// The root layer's map to the screen: the space a member not in a transformed body reads its points in,
+    /// under any transform the root layer itself stands in (a pinched dialog layer).
+    layer_xf: Option<LayerMap>,
+}
+
+impl Outcome {
+    /// The screen-to-owner map for a shape: the body layer's for a body shape (`local`), else the root layer's.
+    fn map_for(&self, local: bool) -> Option<LayerMap> {
+        if local { self.xf } else { self.layer_xf }
+    }
 }
 
 /// A real run reuses its buffer; a replay borrows the immutable registration it
@@ -956,6 +967,13 @@ pub(crate) fn body_rect_in_root(ctx: &Context, id: Id, rect: Rect) -> Rect {
     }
 }
 
+/// The layer the root `id` registered on at its latest step 8: the space the root's rects are in, under any
+/// transform that layer itself stands in.
+pub(crate) fn root_layer(ctx: &Context, id: Id) -> Option<Layer> {
+    let pass_nr = pass::pass_nr(ctx, pass::current_viewport(ctx));
+    with_arena(ctx, ArenaId::new(id), pass_nr, |state| state.last_layer)
+}
+
 fn over_widget(root: Id, part: &PartDecl) -> Id {
     sub(root, ("over", part.key, part.index))
 }
@@ -1167,7 +1185,7 @@ fn member_view(outcome: &Outcome, id: Id, local: bool, pointer_pos: Option<Pos2>
     MemberView {
         hovered: outcome.hover.find(|hit| hit.owner == id).is_some(),
         press: press_view(outcome, |hit| hit.owner == id, |hit| hit.owner == id && hit.part.is_none()),
-        pointer: pointer_pos.map(|at| if local { outcome.xf.map_or(at, |map| map.to_layer(at)) } else { at }),
+        pointer: pointer_pos.map(|at| outcome.map_for(local).map_or(at, |map| map.to_layer(at))),
     }
 }
 
@@ -1303,6 +1321,7 @@ fn outcome_in(ctx: &Context, read: &PassRead, arena: ArenaId, layer: Layer, enab
             activated: step.activated,
             aside,
             xf,
+            layer_xf: areas::layer_map(ctx, layer),
         };
         state.outcome = Some(outcome);
         outcome
@@ -1393,11 +1412,13 @@ pub(crate) fn read_outcome(ctx: &Context, arena: ArenaId) -> Outcome {
     with_arena(ctx, arena, pass_nr, |state| state.outcome.filter(|outcome| outcome.pass == pass_nr)).unwrap_or_default()
 }
 
-/// A phase in the owner's space: a member of a transformed body reads positions in the body layer.
-fn in_owner_space(phase: PressPhase, target: &Hit, xf: Option<LayerMap>) -> PressPhase {
-    match xf {
-        Some(map) if target.local => phase.mapped(|at| map.to_layer(at), |delta| map.delta_to_layer(delta)),
-        _ => phase,
+/// A phase in the owner's space, under `map`: the body layer's for a body shape, the root layer's otherwise,
+/// so a member of a transformed body reads positions in the body layer and any member under a transformed
+/// layer above its root reads them in that layer.
+fn in_owner_space(phase: PressPhase, map: Option<LayerMap>) -> PressPhase {
+    match map {
+        Some(map) => phase.mapped(|at| map.to_layer(at), |delta| map.delta_to_layer(delta)),
+        None => phase,
     }
 }
 
@@ -1493,9 +1514,9 @@ fn part_press_in(
     let won = outcome.target.filter(|target| mine(target));
     let hover = outcome.hover.find(|hit| mine(hit));
     let hovered = hover.is_some();
-    let hover_pos = hover.zip(at).map(|(hit, at)| if hit.local { outcome.xf.map_or(at, |map| map.to_layer(at)) } else { at });
+    let hover_pos = hover.zip(at).map(|(hit, at)| outcome.map_for(hit.local).map_or(at, |map| map.to_layer(at)));
     let phase = match (won, outcome.phase) {
-        (Some(target), Some(phase)) => in_owner_space(phase, &target, outcome.xf),
+        (Some(target), Some(phase)) => in_owner_space(phase, outcome.map_for(target.local)),
         _ if hovered => PressPhase::Hover,
         _ => PressPhase::Idle,
     };
@@ -1509,9 +1530,9 @@ fn part_press_in(
 /// Where the aside secondary press of the pass came up, in its target's space, when `mine` takes its target.
 fn aside_at(outcome: &Outcome, mine: impl Fn(&Hit) -> bool) -> Option<Pos2> {
     let (hit, at) = outcome.aside.filter(|(hit, _)| mine(hit))?;
-    Some(match outcome.xf {
-        Some(map) if hit.local => map.to_layer(at),
-        _ => at,
+    Some(match outcome.map_for(hit.local) {
+        Some(map) => map.to_layer(at),
+        None => at,
     })
 }
 
@@ -1519,7 +1540,7 @@ fn aside_at(outcome: &Outcome, mine: impl Fn(&Hit) -> bool) -> Option<Pos2> {
 fn shape_press_in(outcome: &Outcome, mods: Mods, sample: Option<PointerSample>, owner: Id) -> PressState {
     let won = outcome.target.filter(|target| target.owner == owner && target.part.is_none());
     let phase = match (won, outcome.phase) {
-        (Some(target), Some(phase)) => in_owner_space(phase, &target, outcome.xf),
+        (Some(target), Some(phase)) => in_owner_space(phase, outcome.map_for(target.local)),
         _ if outcome.hover.find(|hit| hit.owner == owner && hit.part.is_none()).is_some() => PressPhase::Hover,
         _ => PressPhase::Idle,
     };

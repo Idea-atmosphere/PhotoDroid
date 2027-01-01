@@ -52,14 +52,22 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         let ctx = cx.core.ctx.clone();
         let flow = Flow::new(Rect::from_min_size(Pos2::ZERO, rect.size()), rtl);
         let xf = self.xf;
+        // The root's layer first: above the collection a layer may stand transformed on its own (the phone's
+        // pinched dialog layer), and the rows' rect is in that layer's space, not the screen's — a press origin
+        // read straight against it lands a row off at any zoom but the window's own. Through the body transform
+        // after, when the rows lie in a transformed body.
+        let root_map = crate::primitives::sensing::root_layer(&ctx, cx.core.id)
+            .and_then(|layer| crate::runtime::egui::areas::layer_map(&ctx, layer));
+        let on_root = |at: Pos2| root_map.map_or(at, |map| map.to_layer(at));
         // A screen point in the layout's logical coordinates, relative to the rows' rect.
         let local = |at: Pos2| {
-            let at = xf.map_or(at, |map| map.to_layer(at)) - rect.min.to_vec2();
+            let at = xf.map_or(on_root(at), |map| map.to_layer(on_root(at))) - rect.min.to_vec2();
             if layout.mirrors() && rtl { flow.to_physical(Rect::from_min_size(at, Vec2::ZERO)).min } else { at }
         };
-        // Whether a screen point is below the header, over the rows: read on screen, since under a body transform an
-        // item's layer point can lie above the rows' rect (a graph node at a negative document y).
-        let in_rows = |at: Pos2| at.y >= rect.min.y;
+        // Whether a screen point is below the header, over the rows: read in the root layer's space (the rows'
+        // rect's), since under a body transform an item's body point can lie above the rows' rect (a graph node
+        // at a negative document y).
+        let in_rows = |at: Pos2| on_root(at).y >= rect.min.y;
         let mods_now = crate::runtime::pointer::frame_raw(&ctx).mods;
         // What a click decides and reports reads the modifiers of its release, which a quick click can let go of in the
         // same frame.

@@ -1361,26 +1361,15 @@ pub(crate) fn resolutions(ctx: &Context) -> u32 {
 
 /// What lies under `at` ([`Under`]); with `context`, for a secondary press: its press winners only among the shapes
 /// that sense `Sense::CONTEXT_CLICK`.
-/// TEMP-PROBE (remove after the pinched-dialog tap diagnosis): resolutions of points on transformed layers,
-/// read back by `the_pinched_layer_style_dialog_takes_its_own_taps`.
-pub static TAP_PROBE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// TEMP-PROBE: drains [`TAP_PROBE`].
-pub fn tap_probe_take() -> Vec<String> {
-    std::mem::take(&mut *TAP_PROBE.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
 fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTargets, context: bool) -> Under {
     #[cfg(feature = "testing")]
     PerViewport::<Shapes>::with(ctx, viewport, |record| record.resolutions += 1);
     let Some(layer) = areas::layer_at(ctx, at).or_else(|| layer_past_window(ctx, viewport, at)) else {
         return Under::default();
     };
-    let probe_map = areas::layer_map(ctx, layer);
     let to_layer = |layer: Layer| areas::layer_map(ctx, layer).map_or(at, |map| map.to_layer(at));
     let body = PerViewport::<Shapes>::with(ctx, viewport, |record| record.last_bodies.get(&layer).copied());
     let beneath = body.map(|(root, parent)| (root, parent, to_layer(parent)));
-    let beneath_probe = beneath.map(|(r, p, _)| (r, p));
     let on_layer = to_layer(layer);
     let withheld = withheld_roots(ctx, viewport);
     PerViewport::<Shapes>::with(ctx, viewport, |record| {
@@ -1404,8 +1393,6 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
         // that recorded it.
         let mut top: Option<((u8, u32), Winner<Id>, Id)> = None;
         let mut ranked = Vec::new();
-        // TEMP-PROBE: every shape of the stack's entries, for the resolution log below.
-        let mut probe_rows: Vec<(f32, String)> = Vec::new();
         for (tier, root, entry, point) in stack {
             let members = !withheld.contains(&root);
             let shows = |index: usize| {
@@ -1415,32 +1402,6 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
             let kept: Vec<usize> = (0..entry.shapes.len())
                 .filter(|&index| (members || entry.shapes[index].owner == root) && entry.shapes[index].hits(point) && shows(index))
                 .collect();
-            // TEMP-PROBE: the entry's shapes (owner hash, kind, y span, position, takes-press, part), sorted by y.
-            if probe_map.is_some() && probe_rows.len() < 64 {
-                use std::hash::{Hash, Hasher};
-                for shape in &entry.shapes {
-                    let b = shape.shape.bounds();
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    shape.owner.hash(&mut h);
-                    let part_s = shape.part.map_or(String::new(), |part| {
-                        let s = format!("/{part:?}");
-                        format!("/{}", &s[..s.len().min(16)])
-                    });
-                    probe_rows.push((
-                        b.min.y,
-                        format!(
-                            "{:06x}{}:{:.0}..{:.0}p{}s{}{}",
-                            h.finish() & 0xffffff,
-                            if shape.part.is_some() { "P" } else { "r" },
-                            b.min.y,
-                            b.max.y,
-                            shape.position,
-                            u8::from(shape.sense.takes_press()),
-                            part_s,
-                        ),
-                    ));
-                }
-            }
             if kept.is_empty() {
                 continue;
             }
@@ -1523,29 +1484,6 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
                 if let Some((_, under)) = below {
                     ranked.push((rank, under, root, entry.click));
                 }
-            }
-        }
-        // TEMP-PROBE: only on transformed layers, only the resolution's shape (see `TAP_PROBE`).
-        if probe_map.is_some() {
-            let mut log = TAP_PROBE.lock().unwrap_or_else(|e| e.into_inner());
-            if log.len() < 600 {
-                use std::hash::{Hash, Hasher};
-                let top_s = ranked.last().map_or("-".into(), |(_, w, _, _)| {
-                    let mut h = std::collections::hash_map::DefaultHasher::new();
-                    w.owner.hash(&mut h);
-                    format!("{:06x}", h.finish() & 0xffffff)
-                });
-                probe_rows.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let rows_s: Vec<String> = probe_rows.into_iter().map(|(_, s)| s).collect();
-                log.push(format!(
-                    "fu at=({:.0},{:.0}) map=({:.0},{:.0}) top={top_s} n={} rows=[{}]",
-                    at.x,
-                    at.y,
-                    on_layer.x,
-                    on_layer.y,
-                    ranked.len(),
-                    rows_s.join(" "),
-                ));
             }
         }
         if foreign {
