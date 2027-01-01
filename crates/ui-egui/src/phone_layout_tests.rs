@@ -2478,6 +2478,18 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     };
     for zoom in [1.0f32, 0.75, 0.5] {
         open_at(&mut h, zoom);
+        // The pinched window is still finding its place for a few passes (its transform settles against the
+        // glass); the tap must be aimed at the row's centre as it stands when the finger lands, so wait until
+        // the window and the row stand still between passes.
+        let mut stood = None;
+        for _ in 0..60 {
+            h.step();
+            let now = (crate::phone_windows::dialog_rect(&h.ctx), centre_of(&h, "Stroke"));
+            if now == stood {
+                break;
+            }
+            stood = now;
+        }
         let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at {zoom}; shapes {}", said(&h)));
         finger_tap(&mut h, at);
         frames(&mut h, 6);
