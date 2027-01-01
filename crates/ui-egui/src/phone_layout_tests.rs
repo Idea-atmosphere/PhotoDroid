@@ -2391,7 +2391,8 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     // first row of the Layers sheet underneath took the selection instead, even for taps well above that row.
     // A tap is delivered here exactly as the platform delivers a finger, at the painted centre of the control
     // the user sees, and the thing it drives is read back: the dialog's own OK answers it, and a list row
-    // switches the page. At the window's own size first (the control), then pinched to half.
+    // switches the page (read back by a label that stands on one page only). At the window's own size first
+    // (the control), then pinched to half.
     let mut app = app_on(400, 500);
     app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
     let ctx = app.ctx().clone();
@@ -2457,18 +2458,52 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     // Pinched to half, the same tap still answers it — the finger lands where the window is drawn.
     open_at(&mut h, 0.5);
     tap_ok_closes(&mut h, 0.5);
-    // And the effect list is pressable at half size: its row switches the page. "Technique" stands only on
-    // Bevel & Emboss's page, so its coming and going reads the switch back.
+    // And the effect list is pressable: its row switches the page. The pages are read back by a label that
+    // stands on one page only — "Depth" on Bevel & Emboss's, "Position" on Stroke's.
+    let page_has = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| painted(h).0.iter().any(|(text, _, _)| text == label);
+    let probe = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, tag: &str, at: egui::Pos2| {
+        println!(
+            "tap-probe {tag}: tap {at:?} rect {:?} bevel(Depth)={} stroke(Position)={} stroke_row={:?} inner_glow_row={:?}",
+            crate::phone_windows::dialog_rect(&h.ctx),
+            page_has(h, "Depth"),
+            page_has(h, "Position"),
+            centre_of(h, "Stroke"),
+            centre_of(h, "Inner Glow"),
+        );
+    };
+    // Control at the window's own size: the list row takes the tap there.
+    open_at(&mut h, 1.0);
+    let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 1.0; shapes {}", said(&h)));
+    finger_tap(&mut h, at);
+    frames(&mut h, 6);
+    probe(&h, "at 1.0 after tapping Stroke", at);
+    assert!(page_has(&h, "Position"), "at 1.0 a tap on the Stroke row at {at:?} brings Stroke's page up (Position painted); shapes {}", said(&h));
+    tap_ok_closes(&mut h, 1.0);
+    // Pinched to half: the same tap on the same row. The window must also stand still between the pass the
+    // tap point was read from and the pass that takes the tap, or the finger lands where the row was.
     open_at(&mut h, 0.5);
-    let has_technique = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| painted(h).0.iter().any(|(text, _, _)| text == "Technique");
-    let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted; shapes {}", said(&h)));
+    frames(&mut h, 12);
+    let still_at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 0.5; shapes {}", said(&h)));
+    let still_rect = crate::phone_windows::dialog_rect(&h.ctx);
+    h.step();
+    frames(&mut h, 2);
+    let moved_at = centre_of(&h, "Stroke");
+    let moved_rect = crate::phone_windows::dialog_rect(&h.ctx);
+    println!("tap-probe settle: stroke_row {still_at:?} then {moved_at:?}; rect {still_rect:?} then {moved_rect:?}");
+    let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 0.5; shapes {}", said(&h)));
     finger_tap(&mut h, at);
-    frames(&mut h, 4);
-    assert!(!has_technique(&h), "a tap on the Stroke row at {at:?} leaves Bevel & Emboss's page; shapes {}", said(&h));
-    let at = centre_of(&h, "Bevel & Emboss").unwrap_or_else(|| panic!("the Bevel & Emboss row is painted; shapes {}", said(&h)));
+    frames(&mut h, 6);
+    probe(&h, "at 0.5 after tapping Stroke", at);
+    assert!(
+        page_has(&h, "Position") && !page_has(&h, "Depth"),
+        "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; shapes {}",
+        said(&h)
+    );
+    let at = centre_of(&h, "Bevel & Emboss").unwrap_or_else(|| panic!("the Bevel & Emboss row is painted at 0.5; shapes {}", said(&h)));
     finger_tap(&mut h, at);
-    frames(&mut h, 4);
-    assert!(has_technique(&h), "a tap on the Bevel & Emboss row at {at:?} brings its page up; shapes {}", said(&h));
+    frames(&mut h, 6);
+    probe(&h, "at 0.5 after tapping Bevel & Emboss", at);
+    assert!(page_has(&h, "Depth"), "at 0.5 a tap on the Bevel & Emboss row at {at:?} brings its page up (Depth painted); shapes {}", said(&h));
 }
 
 #[test]
