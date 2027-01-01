@@ -2514,11 +2514,17 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
     // The tap on the row's own centre, in the middle of the row the user sees, brings that row's page up.
     open_at(&mut h, 0.5);
     let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at 0.5; shapes {}", said(&h)));
+    let _ = craft::ui::runtime::pointer::tap_probe_take();
     finger_tap(&mut h, at);
     frames(&mut h, 6);
+    let tap_probes = craft::ui::runtime::pointer::tap_probe_take();
+    let near: Vec<&String> = tap_probes
+        .iter()
+        .filter(|e| e.contains(&format!("at=({:.0},{:.0})", at.x, at.y)))
+        .collect();
     assert!(
         heading_of(&h).as_deref() == Some("Stroke"),
-        "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; probe {probe_log:?}; shapes {}",
+        "at 0.5 a tap on the Stroke row at {at:?} brings Stroke's page up; probe {probe_log:?}; resolutions {near:?}; shapes {}",
         said(&h)
     );
 }

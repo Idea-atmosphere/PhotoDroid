@@ -1361,15 +1361,26 @@ pub(crate) fn resolutions(ctx: &Context) -> u32 {
 
 /// What lies under `at` ([`Under`]); with `context`, for a secondary press: its press winners only among the shapes
 /// that sense `Sense::CONTEXT_CLICK`.
+/// TEMP-PROBE (remove after the pinched-dialog tap diagnosis): resolutions of points on transformed layers,
+/// read back by `the_pinched_layer_style_dialog_takes_its_own_taps`.
+pub static TAP_PROBE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// TEMP-PROBE: drains [`TAP_PROBE`].
+pub fn tap_probe_take() -> Vec<String> {
+    std::mem::take(&mut *TAP_PROBE.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTargets, context: bool) -> Under {
     #[cfg(feature = "testing")]
     PerViewport::<Shapes>::with(ctx, viewport, |record| record.resolutions += 1);
     let Some(layer) = areas::layer_at(ctx, at).or_else(|| layer_past_window(ctx, viewport, at)) else {
         return Under::default();
     };
+    let probe_map = areas::layer_map(ctx, layer);
     let to_layer = |layer: Layer| areas::layer_map(ctx, layer).map_or(at, |map| map.to_layer(at));
     let body = PerViewport::<Shapes>::with(ctx, viewport, |record| record.last_bodies.get(&layer).copied());
     let beneath = body.map(|(root, parent)| (root, parent, to_layer(parent)));
+    let beneath_probe = beneath.map(|(r, p, _)| (r, p));
     let on_layer = to_layer(layer);
     let withheld = withheld_roots(ctx, viewport);
     PerViewport::<Shapes>::with(ctx, viewport, |record| {
@@ -1484,6 +1495,22 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
                 if let Some((_, under)) = below {
                     ranked.push((rank, under, root, entry.click));
                 }
+            }
+        }
+        // TEMP-PROBE: only on transformed layers, only the resolution's shape (see `TAP_PROBE`).
+        if probe_map.is_some() {
+            let mut log = TAP_PROBE.lock().unwrap_or_else(|e| e.into_inner());
+            if log.len() < 400 {
+                let ranked_s: Vec<String> = ranked.iter().map(|(_, w, r, _)| format!("{r:?}>{:?}", w.owner)).collect();
+                log.push(format!(
+                    "fu at=({:.0},{:.0}) layer={:?} mapped=({:.0},{:.0}) beneath={beneath_probe:?} click={click:?} txt={text_of:?} foreign={foreign} ranked=[{}]",
+                    at.x,
+                    at.y,
+                    layer.id,
+                    on_layer.x,
+                    on_layer.y,
+                    ranked_s.join(" "),
+                ));
             }
         }
         if foreign {
