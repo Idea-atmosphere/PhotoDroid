@@ -267,6 +267,9 @@ impl PhotocraftApp {
             updates_ui::show(self, &ctx);
             crate::phone_scroll::record_controls(ui, "dialogs", |ui| {
                 prefs_ui::show_shortcuts(self, ui);
+                // Apply the dialog's pinch/zoom transform before the host lays out and clips it, so its clip rect is
+                // un-transformed with this frame's transform rather than the previous frame's.
+                crate::phone_windows::before_dialogs(ui.ctx());
                 crate::phone::run_dialogs(self, ui);
                 canvas::extra_windows(self, ui);
                 // Whatever window is up is moved wholly onto the screen, and the Color Picker gets its own large OK

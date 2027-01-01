@@ -227,6 +227,11 @@ pub(crate) fn host(ctx: &Context, layer: &Layer<'_>, body: &mut dyn FnMut(&mut U
     overlay::begin_layer(ctx, layer.id, tier, layer.exiting, placed.side);
     let shown = areas::show_layer(ctx, &spec, |ui| {
         if let Some(region) = layer.region {
+            // `region` is in screen space; the layer's clip is in its own (possibly
+            // transformed) space after `show_layer` un-transforms it. Map the region
+            // through the inverse transform so the intersect stays in layer space.
+            let layer_id = areas::layer_of(tier, area);
+            let region = ui.ctx().layer_transform_to_global(layer_id).map_or(region, |t| t.inverse() * region);
             ui.set_clip_rect(ui.clip_rect().intersect(region));
         }
         areas::fade(ui, layer.fade * overlay.opacity);

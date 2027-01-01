@@ -338,6 +338,18 @@ pub(crate) fn show_layer(ctx: &Context, spec: &LayerSpec, body: impl FnOnce(&mut
     }
     let shown = area.show(ctx, |ui| {
         sizing = ui.is_sizing_pass();
+        // A transformed overlay layer (the phone's pinch-zoomed dialog) lays out in its own
+        // space, but `Area::show` starts `ui.clip_rect()` as the untransformed viewport
+        // `content_rect` (screen space). Clipping the desktop-sized dialog to the phone
+        // screen in local coordinates first, then scaling the cropped rectangle down,
+        // clips all four edges (title, effect list, buttons, footer). Map the clip
+        // through the inverse transform, as `show_body_layer` does, so the whole
+        // dialog stays visible in the transformed screen bounds.
+        let layer = layer_of(spec.tier, spec.id);
+        if let Some(transform) = ui.ctx().layer_transform_to_global(layer) {
+            let clip = ui.clip_rect();
+            ui.set_clip_rect(transform.inverse() * clip);
+        }
         body(ui);
     });
     register_area(ctx, shown.response.layer_id, sizing);

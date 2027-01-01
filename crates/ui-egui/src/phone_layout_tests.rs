@@ -86,6 +86,7 @@ fn harness(app: Box<crate::PhotocraftApp>, size: egui::Vec2) -> egui_kittest::Ha
         .build_ui_state(
             |ui, app: &mut Box<crate::PhotocraftApp>| {
                 phone::chrome(app, ui);
+                crate::phone_windows::before_dialogs(ui.ctx());
                 phone::run_dialogs(app, ui);
                 crate::phone_windows::run(app, ui);
             },
@@ -1668,6 +1669,7 @@ fn the_color_picker_has_its_ok_and_cancel_on_the_screen() {
     let mut h = egui_kittest::Harness::builder().with_context(app.ctx().clone()).with_size(UPRIGHT).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut Box<crate::PhotocraftApp>| {
             phone::chrome(app, ui);
+            crate::phone_windows::before_dialogs(ui.ctx());
             phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
         },
@@ -1935,6 +1937,7 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
         |ui, app: &mut crate::PhotocraftApp| {
             phone::chrome(app, ui);
             crate::phone_scroll::record_controls(ui, "dialogs", |ui| {
+                crate::phone_windows::before_dialogs(ui.ctx());
                 phone::run_dialogs(app, ui);
                 crate::phone_windows::run(app, ui);
             });
@@ -2169,6 +2172,180 @@ fn the_layer_style_dialog_opens_wholly_on_the_screen_at_its_own_size() {
     assert!((h.ctx.zoom_factor() - 1.0).abs() < 1e-3, "and nothing was scaled to fit it: {}", h.ctx.zoom_factor());
 }
 
+/// Every shape of the last pass, flattened the way egui paints it: the shape's own rect moved by its
+/// post-tessellation transform, and the clip rect it shows inside, both in screen space. A paint chunk's members
+/// keep their own clips and transforms, composed after the chunk's.
+fn flatten_painted<'a>(
+    shape: &'a egui::Shape,
+    transform: egui::emath::TSTransform,
+    clip: egui::Rect,
+    out: &mut Vec<(&'a egui::Shape, egui::emath::TSTransform, egui::Rect)>,
+) {
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| flatten_painted(shape, transform, clip, out)),
+        egui::Shape::PaintChunk(shapes) => shapes.iter().for_each(|clipped| {
+            let clip = clip.intersect(transform * clipped.clip_rect);
+            flatten_painted(&clipped.shape, transform * clipped.transform_after_tessellation, clip, out);
+        }),
+        other => out.push((other, transform, clip)),
+    }
+}
+
+/// What the last pass actually painted, in screen space: every text with the rect it was painted at and the clip
+/// it was painted under, and every filled rect shape the same way. This is what a finger can see — the rects the
+/// access kit and the overlay stack report are laid out before any clip is applied.
+fn painted(
+    h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>,
+) -> (Vec<(String, egui::Rect, egui::Rect)>, Vec<(egui::Rect, egui::Color32, egui::Rect)>) {
+    let mut flat = Vec::new();
+    for clipped in &h.output().shapes {
+        flatten_painted(&clipped.shape, clipped.transform_after_tessellation, clipped.clip_rect, &mut flat);
+    }
+    let mut texts = Vec::new();
+    let mut fills = Vec::new();
+    for (shape, transform, clip) in flat {
+        match shape {
+            egui::Shape::Text(text) => {
+                texts.push((text.galley.job.text.clone(), transform * shape.visual_bounding_rect(), clip));
+            }
+            egui::Shape::Rect(rect) if rect.fill != egui::Color32::TRANSPARENT => {
+                fills.push((transform * rect.rect, rect.fill, clip));
+            }
+            _ => {}
+        }
+    }
+    (texts, fills)
+}
+
+#[test]
+fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
+    // The device bug this pins: pinching the Layer Style dialog down to ~0.5x cropped all four edges — the title
+    // bar gone, the effect names cut mid-word, the footer's slider sliced through, and a sliver of the blue OK
+    // button showing past the dark frame. The dialog's clip rect was the phone screen in *untransformed*
+    // coordinates, applied before the layer's pinch transform scaled the already-cropped rectangle down, and the
+    // transform itself was applied a frame late. The assertions here read the painted shapes' rects and clips in
+    // screen space — what the user sees — not the layout rects behind them.
+    let mut app = app_on(400, 500);
+    app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    let ctx = app.ctx().clone();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(407.0, 891.0)).with_step_dt(1.0 / 60.0).build_app(
+        |ui, app: &mut crate::PhotocraftApp| {
+            phone::chrome(app, ui);
+            crate::phone_scroll::record_controls(ui, "dialogs", |ui| {
+                crate::phone_windows::before_dialogs(ui.ctx());
+                phone::run_dialogs(app, ui);
+                crate::phone_windows::run(app, ui);
+            });
+        },
+        app,
+    );
+    frames(&mut h, 4);
+    let layer = h.state().session.active().unwrap().active_layer.unwrap();
+    let opened = crate::layer_style::open_for_layer(h.state_mut(), layer, None);
+    frames(&mut h, 30);
+    assert!(phone::popup_over(&h.ctx).is_some_and(|(_, modal)| modal), "the dialog is up: {opened:?}");
+
+    // Title bar, the effect list's names, the page's first fields, and the side button column.
+    const LABELS: [&str; 8] = ["Layer Style", "Bevel & Emboss", "Drop Shadow", "Blend Mode", "Opacity", "OK", "Cancel", "New Style"];
+    let check = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, zoom: f32, whole: bool| {
+        let screen = h.ctx.content_rect();
+        let shown_zoom = crate::phone_extra::dialog_zoom(&h.ctx);
+        assert!((shown_zoom - zoom).abs() < 0.01, "the dialog stands at zoom {zoom}: {shown_zoom}");
+        let (texts, fills) = painted(h);
+        let said: Vec<String> = texts.iter().map(|(text, rect, clip)| format!("{text:?} at {rect:?} clip {clip:?}")).collect();
+        let center_of = |rect: egui::Rect| rect.center();
+        let title = texts
+            .iter()
+            .find(|(text, _, _)| text == "Layer Style")
+            .unwrap_or_else(|| panic!("zoom {zoom}: the title bar is painted; shapes {said:?}"));
+        // The dialog's own dark surface: the largest filled rect drawn over the title's centre.
+        let background = fills
+            .iter()
+            .filter(|(rect, _, _)| rect.contains(center_of(title.1)))
+            .max_by(|(a, _, _), (b, _, _)| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+            .unwrap_or_else(|| panic!("zoom {zoom}: the dialog paints its surface; shapes {said:?}"))
+            .0;
+        let near = |a: f32, b: f32| (a - b).abs() <= 2.0;
+        for label in LABELS {
+            // The dialog's own instance of the label: painted inside the dialog's surface. The phone's own
+            // floating OK/Cancel row stands over the surface at 1.0x, so the side column's first (topmost) wins.
+            let inside: Vec<&(String, egui::Rect, egui::Rect)> =
+                texts.iter().filter(|(text, rect, _)| text == label && background.contains(center_of(*rect))).collect();
+            let item = inside
+                .iter()
+                .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+                .unwrap_or_else(|| panic!("zoom {zoom}: {label:?} is painted inside the dialog {background:?}; shapes {said:?}"));
+            let (_, rect, clip) = *item;
+            // Nothing of the dialog is clipped by anything but the glass itself: what shows of the label is
+            // exactly the part of it that stands on the screen. A clip in untransformed coordinates cuts it
+            // short of that on all four edges at once.
+            let visible = rect.intersect(*clip);
+            let on_screen = rect.intersect(screen);
+            let same = visible.is_positive() == on_screen.is_positive()
+                && (!visible.is_positive()
+                    || (near(visible.left(), on_screen.left())
+                        && near(visible.right(), on_screen.right())
+                        && near(visible.top(), on_screen.top())
+                        && near(visible.bottom(), on_screen.bottom())));
+            assert!(
+                same,
+                "zoom {zoom}: {label:?} paints {rect:?} clipped to {clip:?} (shows {visible:?}); its part on the screen {screen:?} is {on_screen:?}; shapes {said:?}"
+            );
+            if whole {
+                assert!(
+                    screen.expand(1.0).contains_rect(*rect),
+                    "zoom {zoom}: {label:?} at {rect:?} stands wholly on the screen {screen:?}; shapes {said:?}"
+                );
+            }
+        }
+        // The blue OK button stands wholly inside the dark surface — never a sliver past its edge.
+        let ok = texts
+            .iter()
+            .filter(|(text, rect, _)| text == "OK" && background.contains(center_of(*rect)))
+            .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+            .expect("the dialog's OK is painted");
+        let button = fills
+            .iter()
+            .filter(|(rect, _, _)| rect.contains_rect(ok.1) && rect.width() * rect.height() < background.width() * background.height())
+            .min_by(|(a, _, _), (b, _, _)| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+            .unwrap_or_else(|| panic!("zoom {zoom}: the OK button paints its own surface inside {background:?}; shapes {said:?}"))
+            .0;
+        assert!(
+            background.expand(2.0).contains_rect(button),
+            "zoom {zoom}: the OK button {button:?} stands wholly inside the dialog's surface {background:?}; shapes {said:?}"
+        );
+        (background, title.1)
+    };
+
+    // At its own size the window is bigger than the phone and stands as a floating window: clipped by the glass
+    // alone, with its buttons inside its frame.
+    check(&h, 1.0, false);
+    // Half and three-quarter size: the same painted whole, scaled — at 0.5x the whole window, frame included,
+    // stands on the glass.
+    crate::phone_extra::set_dialog_zoom(&h.ctx, 0.75);
+    frames(&mut h, 8);
+    check(&h, 0.75, false);
+    crate::phone_extra::set_dialog_zoom(&h.ctx, 0.5);
+    frames(&mut h, 8);
+    let (background, _) = check(&h, 0.5, true);
+    let screen = h.ctx.content_rect();
+    assert!(
+        screen.expand(1.0).contains_rect(background),
+        "at 0.5x the dialog's frame {background:?} stands wholly on the screen {screen:?}"
+    );
+    assert!(background.width() < screen.width(), "and it is the scaled window that fits, not the unscaled one: {background:?} in {screen:?}");
+    // Panning the zoomed window by its title band keeps it whole: the transform and the clip move together.
+    let grab = egui::pos2(background.left() + 40.0, background.top() + 9.0);
+    finger_drag(&mut h, grab, grab + vec2(30.0, 20.0));
+    frames(&mut h, 8);
+    check(&h, 0.5, true);
+    // Back to its own size, still clipped by the glass alone.
+    crate::phone_extra::set_dialog_zoom(&h.ctx, 1.0);
+    frames(&mut h, 8);
+    check(&h, 1.0, false);
+}
+
 #[test]
 fn the_layer_style_dialog_scrolls_to_its_true_end() {
     // Craft's dialog body is one scroll of its own — its own trial runs a tall body under a footer that stays in
@@ -2202,6 +2379,7 @@ fn the_layer_style_dialog_scrolls_to_its_true_end() {
                 ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("phone-probe-egui-wheel"), wheels));
             }
             phone::chrome(app, ui);
+            crate::phone_windows::before_dialogs(ui.ctx());
             phone::run_dialogs(app, ui);
             crate::phone_windows::run(app, ui);
         },
