@@ -70,11 +70,12 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                     let t = root_map.map_or(Pos2::ZERO, |m| m.to_screen(Pos2::ZERO));
                     let s = root_map.map_or(0.0, |m| m.to_screen(Pos2::new(1.0, 0.0)).x - t.x);
                     log.push(format!(
-                        "pp at=({:.1},{:.1}) local=({:.1},{:.1}) rectmin=({:.1},{:.1}) {}x{} t=({:.1},{:.1}) s={s:.3}",
+                        "pp at=({:.1},{:.1}) local=({:.1},{:.1}) off={:.1} rectmin=({:.1},{:.1}) {}x{} t=({:.1},{:.1}) s={s:.3}",
                         at.x,
                         at.y,
                         p.x,
                         p.y,
+                        offset.y,
                         rect.min.x,
                         rect.min.y,
                         rect.width() as i32,
@@ -130,7 +131,19 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
             // A second press, slow or not, ends the wait of the first.
             self.drags.slow = None;
             let primary = start.button == craft_behavior::PointerButton::Primary;
-            if let Some(at) = layout.hit(local(start.origin), offset).filter(|&at| self.source.enabled(at) && layout.shown(at)) {
+            let picked = layout.hit(local(start.origin), offset);
+            // TEMP-PROBE: the Down-branch pick under a transformed root layer (raw hit, shown, enabled).
+            if root_map.is_some() {
+                let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
+                if log.len() < 400 {
+                    log.push(format!(
+                        "pp-hit raw={picked:?} shown={:?} enabled={:?}",
+                        picked.map(|at| layout.shown(at)),
+                        picked.map(|at| self.source.enabled(at)),
+                    ));
+                }
+            }
+            if let Some(at) = picked.filter(|&at| self.source.enabled(at) && layout.shown(at)) {
                 let on_toggle = self.toggle_cell(props, layout, at, offset, local(start.origin));
                 // A secondary press on a toggle cell asks for the cell's menu and neither toggles nor picks.
                 let secondary_on_toggle = !primary && on_toggle.is_some();

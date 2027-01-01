@@ -2498,9 +2498,12 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
         finger_tap(&mut h, at);
         frames(&mut h, 6);
         let probes = craft::ui::runtime::pointer::press_probe_take();
-        let mut near: Vec<&String> = probes.iter().filter(|e| e.contains(&format!("at=({:.1},{:.1})", at.x, at.y))).collect();
-        if near.len() > 4 {
-            near.drain(..near.len() - 4);
+        let mut near: Vec<&String> = probes
+            .iter()
+            .filter(|e| e.contains(&format!("at=({:.1},{:.1})", at.x, at.y)) || e.starts_with("pp-hit"))
+            .collect();
+        if near.len() > 6 {
+            near.drain(..near.len() - 6);
         }
         results.push(format!("{zoom} tap @{at:?} -> {:?} probes {near:?}", heading_of(&h)));
         tap_ok_closes(&mut h, zoom);
