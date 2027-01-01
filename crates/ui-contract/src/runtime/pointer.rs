@@ -1404,8 +1404,8 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
         // that recorded it.
         let mut top: Option<((u8, u32), Winner<Id>, Id)> = None;
         let mut ranked = Vec::new();
-        // TEMP-PROBE: the kept shapes' bounds near the point, for the resolution log below.
-        let mut probe_kept: Vec<String> = Vec::new();
+        // TEMP-PROBE: every shape of the stack's entries, for the resolution log below.
+        let mut probe_rows: Vec<(f32, String)> = Vec::new();
         for (tier, root, entry, point) in stack {
             let members = !withheld.contains(&root);
             let shows = |index: usize| {
@@ -1415,25 +1415,30 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
             let kept: Vec<usize> = (0..entry.shapes.len())
                 .filter(|&index| (members || entry.shapes[index].owner == root) && entry.shapes[index].hits(point) && shows(index))
                 .collect();
-            // TEMP-PROBE: bounds of the kept shapes near the point (owner hash, y span, stack position, part flag).
-            if probe_map.is_some() {
+            // TEMP-PROBE: the entry's shapes (owner hash, kind, y span, position, takes-press, part), sorted by y.
+            if probe_map.is_some() && probe_rows.len() < 64 {
                 use std::hash::{Hash, Hasher};
-                for &index in &kept {
-                    let shape = &entry.shapes[index];
+                for shape in &entry.shapes {
                     let b = shape.shape.bounds();
-                    if (b.center().y - point.y).abs() <= 100.0 && probe_kept.len() < 24 {
-                        let mut h = std::collections::hash_map::DefaultHasher::new();
-                        shape.owner.hash(&mut h);
-                        probe_kept.push(format!(
-                            "{:06x}{}:{:.0}..{:.0}p{}{}",
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    shape.owner.hash(&mut h);
+                    let part_s = shape.part.map_or(String::new(), |part| {
+                        let s = format!("/{part:?}");
+                        format!("/{}", &s[..s.len().min(16)])
+                    });
+                    probe_rows.push((
+                        b.min.y,
+                        format!(
+                            "{:06x}{}:{:.0}..{:.0}p{}s{}{}",
                             h.finish() & 0xffffff,
                             if shape.part.is_some() { "P" } else { "r" },
                             b.min.y,
                             b.max.y,
                             shape.position,
-                            if shape.local { "L" } else { "" },
-                        ));
-                    }
+                            u8::from(shape.sense.takes_press()),
+                            part_s,
+                        ),
+                    ));
                 }
             }
             if kept.is_empty() {
@@ -1530,15 +1535,16 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
                     w.owner.hash(&mut h);
                     format!("{:06x}", h.finish() & 0xffffff)
                 });
+                probe_rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let rows_s: Vec<String> = probe_rows.into_iter().map(|(_, s)| s).collect();
                 log.push(format!(
-                    "fu at=({:.0},{:.0}) map=({:.0},{:.0}) ben={} top={top_s} n={} kept=[{}]",
+                    "fu at=({:.0},{:.0}) map=({:.0},{:.0}) top={top_s} n={} rows=[{}]",
                     at.x,
                     at.y,
                     on_layer.x,
                     on_layer.y,
-                    beneath_probe.is_some(),
                     ranked.len(),
-                    probe_kept.join(" "),
+                    rows_s.join(" "),
                 ));
             }
         }
