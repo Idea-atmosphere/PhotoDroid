@@ -61,8 +61,30 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         let on_root = |at: Pos2| root_map.map_or(at, |map| map.to_layer(at));
         // A screen point in the layout's logical coordinates, relative to the rows' rect.
         let local = |at: Pos2| {
-            let at = xf.map_or(on_root(at), |map| map.to_layer(on_root(at))) - rect.min.to_vec2();
-            if layout.mirrors() && rtl { flow.to_physical(Rect::from_min_size(at, Vec2::ZERO)).min } else { at }
+            let p = xf.map_or(on_root(at), |map| map.to_layer(on_root(at))) - rect.min.to_vec2();
+            let p = if layout.mirrors() && rtl { flow.to_physical(Rect::from_min_size(p, Vec2::ZERO)).min } else { p };
+            // TEMP-PROBE: the mapping under a transformed root layer, for the pinched-dialog tap diagnosis.
+            if root_map.is_some() {
+                let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
+                if log.len() < 400 {
+                    let t = root_map.map_or(Pos2::ZERO, |m| m.to_screen(Pos2::ZERO));
+                    let s = root_map.map_or(0.0, |m| m.to_screen(Pos2::new(1.0, 0.0)).x - t.x);
+                    log.push(format!(
+                        "pp at=({:.1},{:.1}) local=({:.1},{:.1}) rectmin=({:.1},{:.1}) {}x{} t=({:.1},{:.1}) s={s:.3}",
+                        at.x,
+                        at.y,
+                        p.x,
+                        p.y,
+                        rect.min.x,
+                        rect.min.y,
+                        rect.width() as i32,
+                        rect.height() as i32,
+                        t.x,
+                        t.y,
+                    ));
+                }
+            }
+            p
         };
         // Whether a screen point is below the header, over the rows: read in the root layer's space (the rows'
         // rect's), since under a body transform an item's body point can lie above the rows' rect (a graph node

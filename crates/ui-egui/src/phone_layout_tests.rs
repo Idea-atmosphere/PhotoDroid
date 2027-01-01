@@ -2476,6 +2476,9 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
             .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
             .map(|(text, _, _)| text.clone())
     };
+    // TEMPORARY (pinched-dialog press diagnosis): report every zoom's tap result and the press-step point
+    // mappings in one assert, instead of stopping at the first miss.
+    let mut results: Vec<String> = Vec::new();
     for zoom in [1.0f32, 0.75, 0.5] {
         open_at(&mut h, zoom);
         // The pinched window is still finding its place for a few passes (its transform settles against the
@@ -2491,16 +2494,23 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
             stood = now;
         }
         let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted at {zoom}; shapes {}", said(&h)));
+        let _ = craft::ui::runtime::pointer::press_probe_take();
         finger_tap(&mut h, at);
         frames(&mut h, 6);
-        assert!(
-            heading_of(&h).as_deref() == Some("Stroke"),
-            "at {zoom} a tap on the Stroke row at {at:?} brings Stroke's page up; heading {:?}; shapes {}",
-            heading_of(&h),
-            said(&h)
-        );
+        let probes = craft::ui::runtime::pointer::press_probe_take();
+        let mut near: Vec<&String> = probes.iter().filter(|e| e.contains(&format!("at=({:.1},{:.1})", at.x, at.y))).collect();
+        if near.len() > 4 {
+            near.drain(..near.len() - 4);
+        }
+        results.push(format!("{zoom} tap @{at:?} -> {:?} probes {near:?}", heading_of(&h)));
         tap_ok_closes(&mut h, zoom);
     }
+    assert!(
+        results.iter().all(|r| r.contains("Some(\"Stroke\")")),
+        "row taps at every zoom bring Stroke's page up; shapes {};\n{}",
+        said(&h),
+        results.join("\n")
+    );
 }
 
 #[test]
