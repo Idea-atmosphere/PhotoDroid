@@ -1361,15 +1361,6 @@ pub(crate) fn resolutions(ctx: &Context) -> u32 {
 
 /// What lies under `at` ([`Under`]); with `context`, for a secondary press: its press winners only among the shapes
 /// that sense `Sense::CONTEXT_CLICK`.
-/// TEMP-PROBE (remove after the pinched-dialog press diagnosis): press-step point mappings on transformed root
-/// layers, read back by `the_pinched_layer_style_dialog_takes_its_own_taps`.
-pub static PRESS_PROBE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
-
-/// TEMP-PROBE: drains [`PRESS_PROBE`].
-pub fn press_probe_take() -> Vec<String> {
-    std::mem::take(&mut *PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
 fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTargets, context: bool) -> Under {
     #[cfg(feature = "testing")]
     PerViewport::<Shapes>::with(ctx, viewport, |record| record.resolutions += 1);

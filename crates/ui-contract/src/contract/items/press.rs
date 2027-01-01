@@ -64,28 +64,6 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         let local = |at: Pos2| {
             let p = xf.map_or(on_root(at), |map| map.to_layer(on_root(at))) - rect.min.to_vec2();
             let p = if layout.mirrors() && rtl { flow.to_physical(Rect::from_min_size(p, Vec2::ZERO)).min } else { p };
-            // TEMP-PROBE: the mapping under a transformed root layer, for the pinched-dialog tap diagnosis.
-            if root_map.is_some() {
-                let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
-                if log.len() < 400 {
-                    let t = root_map.map_or(Pos2::ZERO, |m| m.to_screen(Pos2::ZERO));
-                    let s = root_map.map_or(0.0, |m| m.to_screen(Pos2::new(1.0, 0.0)).x - t.x);
-                    log.push(format!(
-                        "pp at=({:.1},{:.1}) local=({:.1},{:.1}) off={:.1} rectmin=({:.1},{:.1}) {}x{} t=({:.1},{:.1}) s={s:.3}",
-                        at.x,
-                        at.y,
-                        p.x,
-                        p.y,
-                        offset.y,
-                        rect.min.x,
-                        rect.min.y,
-                        rect.width() as i32,
-                        rect.height() as i32,
-                        t.x,
-                        t.y,
-                    ));
-                }
-            }
             p
         };
         // Whether a screen point is below the header, over the rows: read in the root layer's space (the rows'
@@ -141,27 +119,6 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
             self.drags.slow = None;
             let primary = start.button == craft_behavior::PointerButton::Primary;
             let picked = layout.hit(local_owner(start.origin), offset);
-            // TEMP-PROBE: the Down-branch pick under a transformed root layer (origin, xf, root map, rect).
-            if root_map.is_some() {
-                let org = local_owner(start.origin);
-                let desc = |m: Option<crate::runtime::egui::areas::LayerMap>| match m {
-                    Some(m) => {
-                        let z = m.to_screen(Pos2::ZERO);
-                        let o = m.to_screen(Pos2::new(1.0, 0.0));
-                        format!("{:.1},{:.1}/{:.3}", z.x, z.y, o.x - z.x)
-                    }
-                    None => "none".to_string(),
-                };
-                let xfd = desc(self.xf);
-                let rootd = desc(root_map);
-                let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
-                if log.len() < 400 {
-                    log.push(format!(
-                        "pp-hit raw={picked:?} org=({:.1},{:.1}) so=({:.1},{:.1}) xf={xfd} root={rootd} rmin=({:.1},{:.1})",
-                        org.x, org.y, start.origin.x, start.origin.y, rect.min.x, rect.min.y,
-                    ));
-                }
-            }
             if let Some(at) = picked.filter(|&at| self.source.enabled(at) && layout.shown(at)) {
                 let on_toggle = self.toggle_cell(props, layout, at, offset, local_owner(start.origin));
                 // A secondary press on a toggle cell asks for the cell's menu and neither toggles nor picks.
