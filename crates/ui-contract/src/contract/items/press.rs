@@ -53,30 +53,13 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         let flow = Flow::new(Rect::from_min_size(Pos2::ZERO, rect.size()), rtl);
         let xf = self.xf;
         // The root's layer first: above the collection a layer may stand transformed on its own (the phone's
-        // pinched dialog layer), and the rows' rect is in that layer's space, not the screen's — a press origin
+        // pinched dialog layer), and the rows' rect is in that layer's space, not the screen's — a screen point
         // read straight against it lands a row off at any zoom but the window's own. Through the body transform
-        // after, when the rows lie in a transformed body.
+        // after, when the rows lie in a transformed body. The press phase sensing delivers is already in the
+        // owner's space (the root layer's, or the body's for a body shape), so its points take no map.
         let root_map = crate::primitives::sensing::root_layer(&ctx, cx.core.id)
             .and_then(|layer| crate::runtime::egui::areas::layer_map(&ctx, layer));
         let on_root = |at: Pos2| root_map.map_or(at, |map| map.to_layer(at));
-        // The body transform duplicates the root layer's own transform when the container's transform is the
-        // layer's pinch (the phone's pinched dialog: the window layer and the dialog body carry the same zoom).
-        // Applying both would un-zoom the point twice, off by a row at any zoom but the window's own.
-        let xf = if let (Some(body), Some(root)) = (xf, root_map) {
-            let near = |a: Pos2, b: Pos2| {
-                let d = a - b;
-                d.x.abs() < 0.5 && d.y.abs() < 0.5
-            };
-            if near(body.to_screen(Pos2::ZERO), root.to_screen(Pos2::ZERO))
-                && near(body.to_screen(Pos2::new(1.0, 1.0)), root.to_screen(Pos2::new(1.0, 1.0)))
-            {
-                None
-            } else {
-                xf
-            }
-        } else {
-            xf
-        };
         // A screen point in the layout's logical coordinates, relative to the rows' rect.
         let local = |at: Pos2| {
             let p = xf.map_or(on_root(at), |map| map.to_layer(on_root(at))) - rect.min.to_vec2();
@@ -109,6 +92,14 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         // rect's), since under a body transform an item's body point can lie above the rows' rect (a graph node
         // at a negative document y).
         let in_rows = |at: Pos2| on_root(at).y >= rect.min.y;
+        // A point already in the owner's space — the press phase sensing delivers, in the root layer's for a
+        // row, in the body layer's for a body shape — takes no map: only the rows' rect comes off. Mapping it
+        // again would un-zoom twice, off by a row under any pinch but the window's own.
+        let local_owner = |at: Pos2| {
+            let p = at - rect.min.to_vec2();
+            if layout.mirrors() && rtl { flow.to_physical(Rect::from_min_size(p, Vec2::ZERO)).min } else { p }
+        };
+        let in_rows_owner = |at: Pos2| at.y >= rect.min.y;
         let mods_now = crate::runtime::pointer::frame_raw(&ctx).mods;
         // What a click decides and reports reads the modifiers of its release, which a quick click can let go of in the
         // same frame.
@@ -126,9 +117,9 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         }
         self.pressed = match cx.core.press.phase {
             PressPhase::Down { start, .. } | PressPhase::Held { start, .. }
-                if start.button == craft_behavior::PointerButton::Primary && in_rows(start.origin) =>
+                if start.button == craft_behavior::PointerButton::Primary && in_rows_owner(start.origin) =>
             {
-                let origin = local(start.origin);
+                let origin = local_owner(start.origin);
                 layout.hit(origin, offset).filter(|&at| self.source.enabled(at) && layout.shown(at)).and_then(|at| {
                     match self.toggle_cell(props, layout, at, offset, origin) {
                         Some((column, ..)) => self.toggle_open(at, &column).then_some((at, RowPressed::Cell(column))),
@@ -143,16 +134,16 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         // (`CollectionEvent::MiddleClick`: a tab strip closes the tab), so the press picks no row there either.
         let middle_clicks = cx.core.root_sense.contains(craft_behavior::Sense::MIDDLE_CLICK);
         if let PressPhase::Down { start, .. } = cx.core.press.phase
-            && in_rows(start.origin)
+            && in_rows_owner(start.origin)
             && !(start.button == PointerButton::Middle && (props.middle_button == MiddleButton::AutoScroll || middle_clicks))
         {
             // A second press, slow or not, ends the wait of the first.
             self.drags.slow = None;
             let primary = start.button == craft_behavior::PointerButton::Primary;
-            let picked = layout.hit(local(start.origin), offset);
+            let picked = layout.hit(local_owner(start.origin), offset);
             // TEMP-PROBE: the Down-branch pick under a transformed root layer (origin, xf, root map, rect).
             if root_map.is_some() {
-                let org = local(start.origin);
+                let org = local_owner(start.origin);
                 let desc = |m: Option<crate::runtime::egui::areas::LayerMap>| match m {
                     Some(m) => {
                         let z = m.to_screen(Pos2::ZERO);
@@ -166,13 +157,13 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                 let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
                 if log.len() < 400 {
                     log.push(format!(
-                        "pp-hit raw={picked:?} org=({:.1},{:.1}) xf={xfd} root={rootd} rmin=({:.1},{:.1})",
-                        org.x, org.y, rect.min.x, rect.min.y,
+                        "pp-hit raw={picked:?} org=({:.1},{:.1}) so=({:.1},{:.1}) xf={xfd} root={rootd} rmin=({:.1},{:.1})",
+                        org.x, org.y, start.origin.x, start.origin.y, rect.min.x, rect.min.y,
                     ));
                 }
             }
             if let Some(at) = picked.filter(|&at| self.source.enabled(at) && layout.shown(at)) {
-                let on_toggle = self.toggle_cell(props, layout, at, offset, local(start.origin));
+                let on_toggle = self.toggle_cell(props, layout, at, offset, local_owner(start.origin));
                 // A secondary press on a toggle cell asks for the cell's menu and neither toggles nor picks.
                 let secondary_on_toggle = !primary && on_toggle.is_some();
                 let toggle = on_toggle.filter(|_| primary);
@@ -185,7 +176,7 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                 } else if !secondary_on_toggle && (primary || !props.primary_picks) {
                     let mods = crate::runtime::pointer::frame_raw(&ctx).mods;
                     let key = self.source.key(at);
-                    let column = if Self::selects_cells(comp) { layout.column_at(local(start.origin), offset) } else { None };
+                    let column = if Self::selects_cells(comp) { layout.column_at(local_owner(start.origin), offset) } else { None };
                     // By default a plain press on a selected row of a multiple selection leaves the selection whole, so a drag
                     // carries all of it; the release as a click narrows it to the row. In a single selection that
                     // allows an empty one, the release as a click empties it. A plain press on a row outside the
@@ -238,7 +229,7 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                         layout,
                         key,
                         at,
-                        RowPress { primary, clicks: start.clicks, origin: local(start.origin), offset },
+                        RowPress { primary, clicks: start.clicks, origin: local_owner(start.origin), offset },
                     );
                 }
             } else {
@@ -342,9 +333,9 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                         .hover
                         .find(|hit| hit.part.is_some() && hit.sense.takes_press())
                         .is_none()
-                    && let Some(row) = layout.hit(local(pos), offset).filter(|&row| self.source.enabled(row) && layout.shown(row))
+                    && let Some(row) = layout.hit(local_owner(pos), offset).filter(|&row| self.source.enabled(row) && layout.shown(row))
                 {
-                    let request = self.menu_request(layout, Placement { rect, offset, rtl }, row, local(pos));
+                    let request = self.menu_request(layout, Placement { rect, offset, rtl }, row, local_owner(pos));
                     self.ask_menu(request);
                 }
                 match self.drags.slow.as_mut() {
@@ -367,8 +358,8 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
                 if click
                     && start.button == PointerButton::Middle
                     && props.middle_button != MiddleButton::AutoScroll
-                    && in_rows(start.origin)
-                    && let Some(at) = layout.hit(local(start.origin), offset).filter(|&at| self.source.enabled(at) && layout.shown(at))
+                    && in_rows_owner(start.origin)
+                    && let Some(at) = layout.hit(local_owner(start.origin), offset).filter(|&at| self.source.enabled(at) && layout.shown(at))
                 {
                     self.events.push(CollectionEvent::MiddleClick(self.source.key(at)));
                 }
