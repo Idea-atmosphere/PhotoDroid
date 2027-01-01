@@ -1498,17 +1498,21 @@ fn find_under(ctx: &Context, viewport: ViewportId, at: Pos2, targets: PressTarge
             }
         }
         // TEMP-PROBE: only on transformed layers, only the resolution's shape (see `TAP_PROBE`).
-        if probe_map.is_some() {
+        if let Some(map) = probe_map {
             let mut log = TAP_PROBE.lock().unwrap_or_else(|e| e.into_inner());
             if log.len() < 400 {
                 let ranked_s: Vec<String> = ranked.iter().map(|(_, w, r, _)| format!("{r:?}>{:?}", w.owner)).collect();
+                let own = egui::AreaState::load(ctx, layer.id).map(|s| s.rect());
+                let t = map.to_screen(Pos2::ZERO);
                 log.push(format!(
-                    "fu at=({:.0},{:.0}) layer={:?} mapped=({:.0},{:.0}) beneath={beneath_probe:?} click={click:?} txt={text_of:?} foreign={foreign} ranked=[{}]",
+                    "fu at=({:.0},{:.0}) layer={:?} mapped=({:.0},{:.0}) own={own:?} t=({:.0},{:.0}) beneath={beneath_probe:?} foreign={foreign} ranked=[{}]",
                     at.x,
                     at.y,
                     layer.id,
                     on_layer.x,
                     on_layer.y,
+                    t.x,
+                    t.y,
                     ranked_s.join(" "),
                 ));
             }
