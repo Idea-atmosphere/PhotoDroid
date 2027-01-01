@@ -132,14 +132,20 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
             self.drags.slow = None;
             let primary = start.button == craft_behavior::PointerButton::Primary;
             let picked = layout.hit(local(start.origin), offset);
-            // TEMP-PROBE: the Down-branch pick under a transformed root layer (raw hit, shown, enabled).
+            // TEMP-PROBE: the Down-branch pick under a transformed root layer (raw hit, shown, enabled, layout tops).
             if root_map.is_some() {
                 let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
                 if log.len() < 400 {
+                    let tops: Vec<String> = (0..6)
+                        .map(|at| format!("{:.0}", self.screen(layout, rect, at, offset, rtl).min.y - rect.min.y))
+                        .collect();
                     log.push(format!(
-                        "pp-hit raw={picked:?} shown={:?} enabled={:?}",
+                        "pp-hit raw={picked:?} shown={:?} enabled={:?} tops=[{}]@{:.0} hdr={:.0}",
                         picked.map(|at| layout.shown(at)),
                         picked.map(|at| self.source.enabled(at)),
+                        tops.join(","),
+                        layout.content_size().y,
+                        self.header.height,
                     ));
                 }
             }
