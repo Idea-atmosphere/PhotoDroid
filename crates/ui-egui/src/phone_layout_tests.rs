@@ -2385,6 +2385,93 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
 }
 
 #[test]
+fn the_pinched_layer_style_dialog_takes_its_own_taps() {
+    // The device bug this pins: with the Layer Style dialog pinched down, a tap on one of its options did not
+    // select it — the tap went past the window (the painting was right, so the eye blamed the hit) and the
+    // first row of the Layers sheet underneath took the selection instead, even for taps well above that row.
+    // A tap is delivered here exactly as the platform delivers a finger, at the painted centre of the control
+    // the user sees, and the thing it drives is read back: the dialog's own OK answers it, and a list row
+    // switches the page. At the window's own size first (the control), then pinched to half.
+    let mut app = app_on(400, 500);
+    app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
+    let ctx = app.ctx().clone();
+    craft::ui::runtime::frame::set_input(&ctx, craft::ui::runtime::frame::FrameInput::new(crate::testing::root_with_phone_sizes()));
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(407.0, 891.0)).with_step_dt(1.0 / 60.0).build_app(
+        |ui, app: &mut crate::PhotocraftApp| {
+            phone::chrome(app, ui);
+            crate::phone_scroll::record_controls(ui, "dialogs", |ui| {
+                crate::phone_windows::before_dialogs(ui.ctx());
+                phone::run_dialogs(app, ui);
+                crate::phone_windows::run(app, ui);
+            });
+        },
+        app,
+    );
+    frames(&mut h, 4);
+    let layer = h.state().session.active().unwrap().active_layer.unwrap();
+    let said = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| {
+        let (texts, _) = painted(h);
+        texts.iter().map(|(text, rect, clip)| format!("{text:?} at {rect:?} clip {clip:?}")).collect::<Vec<_>>().join("; ")
+    };
+    // The centre of the dialog's own painted `label` (the topmost, leftmost instance still standing inside
+    // the window's displayed rect: the list's row, not the page's heading of the same name).
+    let centre_of = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, label: &str| {
+        let shown = crate::phone_windows::dialog_rect(&h.ctx);
+        let (texts, _) = painted(h);
+        texts
+            .iter()
+            .filter(|(text, rect, _)| text == label && shown.is_some_and(|shown| shown.contains(rect.center())))
+            .min_by(|a, b| a.1.left().total_cmp(&b.1.left()).then(a.1.top().total_cmp(&b.1.top())))
+            .map(|(_, rect, _)| rect.center())
+    };
+    let open_at = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, zoom: f32| {
+        crate::layer_style::open_for_layer(h.state_mut(), layer, None);
+        frames(h, 30);
+        assert!(phone::popup_over(&h.ctx).is_some_and(|(_, modal)| modal), "the dialog is up at zoom {zoom}; shapes {}", said(h));
+        crate::phone_extra::set_dialog_zoom(&h.ctx, zoom);
+        frames(h, 8);
+        let shown_zoom = crate::phone_extra::dialog_zoom(&h.ctx);
+        assert!((shown_zoom - zoom).abs() < 0.01, "the dialog stands at zoom {zoom}: {shown_zoom}");
+    };
+    let tap_ok_closes = |h: &mut egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>, zoom: f32| {
+        // The dialog's own OK: the topmost painted OK (the phone's floating row over an oversized window
+        // stands at the screen's foot).
+        let (texts, _) = painted(h);
+        let at = texts
+            .iter()
+            .filter(|(text, _, _)| text == "OK")
+            .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
+            .map(|(_, rect, _)| rect.center())
+            .unwrap_or_else(|| panic!("zoom {zoom}: the dialog's OK is painted; shapes {}", said(h)));
+        finger_tap(h, at);
+        frames(h, 8);
+        assert!(
+            phone::popup_over(&h.ctx).is_none(),
+            "zoom {zoom}: a tap on the dialog's own OK at {at:?} answers the dialog (it is still up); shapes {}",
+            said(h)
+        );
+    };
+    // At its own size a tap on the window's own OK answers it.
+    open_at(&mut h, 1.0);
+    tap_ok_closes(&mut h, 1.0);
+    // Pinched to half, the same tap still answers it — the finger lands where the window is drawn.
+    open_at(&mut h, 0.5);
+    tap_ok_closes(&mut h, 0.5);
+    // And the effect list is pressable at half size: its row switches the page. "Technique" stands only on
+    // Bevel & Emboss's page, so its coming and going reads the switch back.
+    open_at(&mut h, 0.5);
+    let has_technique = |h: &egui_kittest::Harness<'_, Box<crate::PhotocraftApp>>| painted(h).0.iter().any(|(text, _, _)| text == "Technique");
+    let at = centre_of(&h, "Stroke").unwrap_or_else(|| panic!("the Stroke row is painted; shapes {}", said(&h)));
+    finger_tap(&mut h, at);
+    frames(&mut h, 4);
+    assert!(!has_technique(&h), "a tap on the Stroke row at {at:?} leaves Bevel & Emboss's page; shapes {}", said(&h));
+    let at = centre_of(&h, "Bevel & Emboss").unwrap_or_else(|| panic!("the Bevel & Emboss row is painted; shapes {}", said(&h)));
+    finger_tap(&mut h, at);
+    frames(&mut h, 4);
+    assert!(has_technique(&h), "a tap on the Bevel & Emboss row at {at:?} brings its page up; shapes {}", said(&h));
+}
+
+#[test]
 fn the_layer_style_dialog_scrolls_to_its_true_end() {
     // Craft's dialog body is one scroll of its own — its own trial runs a tall body under a footer that stays in
     // view. The wheel a finger's swipe asks for must reach it: the page's rows move with the wheel, the scroll runs
