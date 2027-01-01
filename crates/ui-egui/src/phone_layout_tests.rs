@@ -2481,7 +2481,7 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
         // The pinched window is still finding its place for a few passes (its transform settles against the
         // glass); the tap must be aimed at the row's centre as it stands when the finger lands, so wait until
         // the window and the row stand still between passes.
-        let mut stood = None;
+        let mut stood = (crate::phone_windows::dialog_rect(&h.ctx), centre_of(&h, "Stroke"));
         for _ in 0..60 {
             h.step();
             let now = (crate::phone_windows::dialog_rect(&h.ctx), centre_of(&h, "Stroke"));
