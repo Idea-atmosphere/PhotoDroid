@@ -2522,8 +2522,8 @@ fn the_pinched_layer_style_dialog_takes_its_own_taps() {
         .iter()
         .filter(|e| e.contains(&format!("at=({:.0},{:.0})", at.x, at.y)))
         .collect();
-    if near.len() > 10 {
-        near.drain(..near.len() - 10);
+    if near.len() > 3 {
+        near.drain(..near.len() - 3);
     }
     assert!(
         heading_of(&h).as_deref() == Some("Stroke"),
