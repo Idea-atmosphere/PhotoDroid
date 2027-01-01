@@ -59,6 +59,24 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
         let root_map = crate::primitives::sensing::root_layer(&ctx, cx.core.id)
             .and_then(|layer| crate::runtime::egui::areas::layer_map(&ctx, layer));
         let on_root = |at: Pos2| root_map.map_or(at, |map| map.to_layer(at));
+        // The body transform duplicates the root layer's own transform when the container's transform is the
+        // layer's pinch (the phone's pinched dialog: the window layer and the dialog body carry the same zoom).
+        // Applying both would un-zoom the point twice, off by a row at any zoom but the window's own.
+        let xf = if let (Some(body), Some(root)) = (xf, root_map) {
+            let near = |a: Pos2, b: Pos2| {
+                let d = a - b;
+                d.x.abs() < 0.5 && d.y.abs() < 0.5
+            };
+            if near(body.to_screen(Pos2::ZERO), root.to_screen(Pos2::ZERO))
+                && near(body.to_screen(Pos2::new(1.0, 1.0)), root.to_screen(Pos2::new(1.0, 1.0)))
+            {
+                None
+            } else {
+                xf
+            }
+        } else {
+            xf
+        };
         // A screen point in the layout's logical coordinates, relative to the rows' rect.
         let local = |at: Pos2| {
             let p = xf.map_or(on_root(at), |map| map.to_layer(on_root(at))) - rect.min.to_vec2();
