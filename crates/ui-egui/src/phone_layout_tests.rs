@@ -2259,16 +2259,28 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
             .iter()
             .find(|(text, _, _)| text == "Layer Style")
             .unwrap_or_else(|| panic!("zoom {zoom}: the title bar is painted; shapes {said:?}"));
-        // The dialog's own dark surface: the largest filled rect drawn over the title's centre.
+        // A button's painted label may carry the ellipsis the framework adds ("New Style…").
+        let named = |text: &str, label: &str| text.trim().trim_end_matches('…') == label;
+        // The dialog's own dark surface: the smallest filled rect that holds the whole title text and stands
+        // over both the effect list and the page. The panel behind the dialog also covers the title's centre
+        // where the title stands on the screen, but at 1.0x and 0.75x the title runs off the glass past it, and
+        // at 0.5x the panel is the larger of the two rects that qualify.
+        let over = |label: &str| {
+            texts
+                .iter()
+                .find(|(text, _, _)| named(text, label))
+                .unwrap_or_else(|| panic!("zoom {zoom}: {label:?} is painted; shapes {said:?}"))
+                .1
+                .center()
+        };
+        let (list_at, page_at) = (over("Bevel & Emboss"), over("Opacity"));
         let background = fills
             .iter()
-            .filter(|(rect, _, _)| rect.contains(center_of(title.1)))
-            .max_by(|(a, _, _), (b, _, _)| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
+            .filter(|(rect, _, _)| rect.contains_rect(title.1) && rect.contains(list_at) && rect.contains(page_at))
+            .min_by(|(a, _, _), (b, _, _)| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
             .unwrap_or_else(|| panic!("zoom {zoom}: the dialog paints its surface; shapes {said:?}"))
             .0;
         let near = |a: f32, b: f32| (a - b).abs() <= 2.0;
-        // A button's painted label may carry the ellipsis the framework adds ("New Style…").
-        let named = |text: &str, label: &str| text.trim().trim_end_matches('…') == label;
         for label in LABELS {
             // The dialog's own instance of the label: painted inside the dialog's surface. The phone's own
             // floating OK/Cancel row stands over the surface at 1.0x, so the side column's first (topmost) wins.
