@@ -134,15 +134,15 @@ impl<C: Collection> ItemsHooks<'_, '_, C> {
             let picked = layout.hit(local(start.origin), offset);
             // TEMP-PROBE: the Down-branch pick under a transformed root layer (origin, offset, hit sweep, rects).
             if root_map.is_some() {
+                let org = local(start.origin);
+                let sweep: Vec<String> = [132.0, 154.0, 176.0, 198.0, 220.0]
+                    .iter()
+                    .map(|&y| format!("{:?}", layout.hit(Pos2::new(org.x, y), offset)))
+                    .collect();
+                let r3 = layout.rect(3, offset);
+                let r4 = layout.rect(4, offset);
                 let mut log = crate::runtime::pointer::PRESS_PROBE.lock().unwrap_or_else(|e| e.into_inner());
                 if log.len() < 400 {
-                    let org = local(start.origin);
-                    let sweep: Vec<String> = [132.0, 154.0, 176.0, 198.0, 220.0]
-                        .iter()
-                        .map(|&y| format!("{:?}", layout.hit(Pos2::new(org.x, y), offset)))
-                        .collect();
-                    let r3 = layout.rect(3, offset);
-                    let r4 = layout.rect(4, offset);
                     log.push(format!(
                         "pp-hit raw={picked:?} org=({:.1},{:.1}) off={:.1} sweep=[{}] r3={:.0}+{:.0} r4={:.0}+{:.0} cs={:.0}",
                         org.x,
