@@ -2267,11 +2267,13 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
             .unwrap_or_else(|| panic!("zoom {zoom}: the dialog paints its surface; shapes {said:?}"))
             .0;
         let near = |a: f32, b: f32| (a - b).abs() <= 2.0;
+        // A button's painted label may carry the ellipsis the framework adds ("New Style…").
+        let named = |text: &str, label: &str| text.trim().trim_end_matches('…') == label;
         for label in LABELS {
             // The dialog's own instance of the label: painted inside the dialog's surface. The phone's own
             // floating OK/Cancel row stands over the surface at 1.0x, so the side column's first (topmost) wins.
             let inside: Vec<&(String, egui::Rect, egui::Rect)> =
-                texts.iter().filter(|(text, rect, _)| text == label && background.contains(center_of(*rect))).collect();
+                texts.iter().filter(|(text, rect, _)| named(text, label) && background.contains(center_of(*rect))).collect();
             let item = inside
                 .iter()
                 .min_by(|a, b| a.1.top().total_cmp(&b.1.top()))
