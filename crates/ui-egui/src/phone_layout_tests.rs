@@ -2223,8 +2223,11 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
     // bar gone, the effect names cut mid-word, the footer's slider sliced through, and a sliver of the blue OK
     // button showing past the dark frame. The dialog's clip rect was the phone screen in *untransformed*
     // coordinates, applied before the layer's pinch transform scaled the already-cropped rectangle down, and the
-    // transform itself was applied a frame late. The assertions here read the painted shapes' rects and clips in
-    // screen space — what the user sees — not the layout rects behind them.
+    // transform itself was applied a frame late. The follow-up: with the content un-cropped, the frame itself
+    // ended a screen-width into the window (its reserved surface painter took the same untransformed screen
+    // clip), so the labels and buttons stood outside the dark frame that was supposed to hold them. The
+    // assertions here read the painted shapes' rects and clips in screen space — what the user sees — not the
+    // layout rects behind them.
     let mut app = app_on(400, 500);
     app.run("type.create", serde_json::json!({"text": "Edit me", "size": 48, "x": 60, "y": 200})).unwrap();
     let ctx = app.ctx().clone();
@@ -2274,12 +2277,17 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
                 .center()
         };
         let (list_at, page_at) = (over("Bevel & Emboss"), over("Opacity"));
-        let background = fills
+        let (background, background_clip) = fills
             .iter()
             .filter(|(rect, _, _)| rect.contains_rect(title.1) && rect.contains(list_at) && rect.contains(page_at))
             .min_by(|(a, _, _), (b, _, _)| (a.width() * a.height()).total_cmp(&(b.width() * b.height())))
-            .unwrap_or_else(|| panic!("zoom {zoom}: the dialog paints its surface; shapes {said:?}"))
-            .0;
+            .map(|(rect, _, clip)| (*rect, *clip))
+            .unwrap_or_else(|| panic!("zoom {zoom}: the dialog paints its surface; shapes {said:?}"));
+        // What shows of the frame: the surface inside the clip it was painted under. The follow-up device bug:
+        // the surface's painter clipped to the screen rect in *local* coordinates, so below 1x the frame ended
+        // a screen-width into the window while every control painted on past it — texts standing outside the
+        // dark frame. The frame that shows must hold everything of the dialog that shows.
+        let shown_frame = background.intersect(background_clip);
         let near = |a: f32, b: f32| (a - b).abs() <= 2.0;
         for label in LABELS {
             // The dialog's own instance of the label: painted inside the dialog's surface. The phone's own
@@ -2306,6 +2314,14 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
                 same,
                 "zoom {zoom}: {label:?} paints {rect:?} clipped to {clip:?} (shows {visible:?}); its part on the screen {screen:?} is {on_screen:?}; shapes {said:?}"
             );
+            // And the part of it on the screen stands inside the part of the frame that shows: no text of the
+            // dialog paints past the edge of the surface behind it.
+            if on_screen.is_positive() {
+                assert!(
+                    shown_frame.contains_rect(on_screen),
+                    "zoom {zoom}: {label:?} at {rect:?} stands outside the dialog's shown frame {shown_frame:?} (surface {background:?} under clip {background_clip:?}); shapes {said:?}"
+                );
+            }
             if whole {
                 assert!(
                     screen.expand(1.0).contains_rect(*rect),
@@ -2329,6 +2345,14 @@ fn the_zoomed_layer_style_dialog_paints_whole_inside_its_frame() {
             background.expand(2.0).contains_rect(button),
             "zoom {zoom}: the OK button {button:?} stands wholly inside the dialog's surface {background:?}; shapes {said:?}"
         );
+        // The part of the button on the screen stands inside the part of the frame that shows.
+        let button_part = button.intersect(screen);
+        if button_part.is_positive() {
+            assert!(
+                shown_frame.contains_rect(button_part),
+                "zoom {zoom}: the OK button {button:?} stands outside the dialog's shown frame {shown_frame:?} (surface {background:?} under clip {background_clip:?}); shapes {said:?}"
+            );
+        }
         (background, title.1)
     };
 

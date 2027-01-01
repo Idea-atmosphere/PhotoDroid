@@ -130,7 +130,14 @@ impl SurfaceSlot {
     pub(crate) fn reserve(ui: &Ui, layer: bool) -> Self {
         let mut painter = ui.painter().clone();
         if layer {
-            painter.set_clip_rect(ui.ctx().content_rect());
+            // `content_rect` is in screen space, but a transformed layer (the phone's pinch-zoomed dialog) paints
+            // in its own space: the clip that lets the surface show over the whole window is the screen rect mapped
+            // through the inverse transform, as the layer's own clip is (`areas::show_layer`). Unmapped, it cuts
+            // the surface to a screen-sized rect in local coordinates at any zoom below 1, so the content — laid
+            // out at the window's full size and clipped only by the glass — stands outside the frame it paints.
+            let clip = ui.ctx().content_rect();
+            let clip = ui.ctx().layer_transform_to_global(ui.layer_id()).map_or(clip, |transform| transform.inverse() * clip);
+            painter.set_clip_rect(clip);
         }
         let slot = painter.add(Shape::Noop);
         SurfaceSlot { painter, slot }
